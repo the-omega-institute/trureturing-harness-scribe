@@ -23,6 +23,8 @@
     <Description>Authoritative, self-contained truth-graph and truth-export read/write/verify API for the trureturing golden ledger. Owns the shared wire records, canonical read/write, release integrity, and logical collection access; sits at the bottom of the dependency graph and depends only on the .NET base class library.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../verification/resource-manifest.rs" LogicalName="resource-manifest.rs" />
+    <Compile Include="../../verification/NativeArtifactManifest.cs" Link="Verification/NativeArtifactManifest.cs" />
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
     <AdditionalFiles Include="../Architecture/BannedSymbols.txt" />
     <AdditionalFiles Include="../Architecture/BannedSymbols.Determinism.txt" />

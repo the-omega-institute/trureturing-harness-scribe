@@ -1,28 +1,28 @@
 using System.Diagnostics;
 using System.Text;
 
-namespace StrataLint.Scribe;
+namespace Trureturing.Verification;
 
-internal sealed class NativeResourceManifest : IDisposable
+internal sealed class NativeArtifactManifest : IDisposable
 {
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private readonly DirectoryInfo temporary;
     private readonly string verifier;
 
-    private NativeResourceManifest(DirectoryInfo temporary, string verifier)
+    private NativeArtifactManifest(DirectoryInfo temporary, string verifier)
     {
         this.temporary = temporary;
         this.verifier = verifier;
     }
 
-    internal static NativeResourceManifest Build()
+    internal static NativeArtifactManifest Build()
     {
         var temp = Directory.CreateTempSubdirectory("scribe-resource-manifest-");
         try
         {
             var source = Path.Combine(temp.FullName, "resource_manifest.rs");
-            using (var resource = typeof(NativeResourceManifest).Assembly.GetManifestResourceStream("resource-manifest.rs")
-                ?? throw new InvalidOperationException("Missing resource manifest verifier source."))
+            using (var resource = typeof(NativeArtifactManifest).Assembly.GetManifestResourceStream("resource-manifest.rs")
+                ?? throw new InvalidOperationException("Missing artifact manifest verifier source."))
             using (var output = File.Create(source))
                 resource.CopyTo(output);
 
@@ -34,13 +34,13 @@ internal sealed class NativeResourceManifest : IDisposable
                 ?? throw new InvalidOperationException("Could not start the pinned Rust compiler.");
             child.WaitForExit();
             if (child.ExitCode != 0)
-                throw new InvalidOperationException("Resource verification requires Rust 1.95.0.");
-            return new NativeResourceManifest(temp, executable);
+                throw new InvalidOperationException("Artifact verification requires Rust 1.95.0.");
+            return new NativeArtifactManifest(temp, executable);
         }
         catch (System.ComponentModel.Win32Exception error)
         {
             temp.Delete(recursive: true);
-            throw new InvalidOperationException("Resource verification requires rustup and Rust 1.95.0.", error);
+            throw new InvalidOperationException("Artifact verification requires rustup and Rust 1.95.0.", error);
         }
         catch
         {
@@ -52,7 +52,7 @@ internal sealed class NativeResourceManifest : IDisposable
     public void Dispose() => temporary.Delete(recursive: true);
 
     // The archive reader supplies the original UTF-8 path identities and measured SHA-256.
-    internal bool Accepts(IReadOnlyList<ScribeResourcePackEntry> required,
+    internal bool Accepts(IEnumerable<KeyValuePair<string, string>> required,
         IReadOnlyDictionary<string, string> present)
     {
         var start = new ProcessStartInfo(verifier)
@@ -62,11 +62,11 @@ internal sealed class NativeResourceManifest : IDisposable
             StandardInputEncoding = new UTF8Encoding(false),
         };
         using var child = Process.Start(start)
-            ?? throw new InvalidOperationException("Could not start the resource manifest verifier.");
+            ?? throw new InvalidOperationException("Could not start the artifact manifest verifier.");
         using (var input = child.StandardInput)
         {
-            foreach (var row in required)
-                Write(input, "required", row.Path, row.Sha256);
+            foreach (var (path, digest) in required)
+                Write(input, "required", path, digest);
             foreach (var (path, digest) in present)
                 Write(input, "present", path, digest);
         }
@@ -75,7 +75,7 @@ internal sealed class NativeResourceManifest : IDisposable
         {
             0 => true,
             1 => false,
-            _ => throw new InvalidOperationException("The resource manifest verifier could not read the archive observations."),
+            _ => throw new InvalidOperationException("The artifact manifest verifier could not read the archive observations."),
         };
     }
 

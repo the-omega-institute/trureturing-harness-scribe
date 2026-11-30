@@ -9,7 +9,13 @@ public static class TruthReleasePublicationVerification
 {
     public static VerifiedTruthRelease Verify(
         string bundleDirectory,
-        TruthReleasePublication publication)
+        TruthReleasePublication publication) => Verify(bundleDirectory, publication, false);
+
+    public static VerifiedTruthRelease VerifyNative(string bundleDirectory, TruthReleasePublication publication) =>
+        Verify(bundleDirectory, publication, true);
+
+    private static VerifiedTruthRelease Verify(string bundleDirectory, TruthReleasePublication publication,
+        bool native)
     {
         ArgumentNullException.ThrowIfNull(bundleDirectory);
         ArgumentNullException.ThrowIfNull(publication);
@@ -18,9 +24,9 @@ public static class TruthReleasePublicationVerification
         // bypass the exact schema or the bundle_ref == release_digest invariant.
         var publicationBytes = TruthReleasePublicationJsonWriter.Write(publication);
         var validated = TruthReleasePublicationReader.Read(publicationBytes.AsSpan());
-        var verified = TruthReleaseVerification.Verify(
-            bundleDirectory,
-            validated.ReleaseDigest);
+        var verified = native
+            ? TruthReleaseVerification.VerifyNative(bundleDirectory, validated.ReleaseDigest)
+            : TruthReleaseVerification.Verify(bundleDirectory, validated.ReleaseDigest);
 
         if (!string.Equals(
                 verified.Manifest.Source.SourceCommit,

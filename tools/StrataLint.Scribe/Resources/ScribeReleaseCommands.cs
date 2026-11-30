@@ -1,3 +1,4 @@
+using Trureturing.Verification;
 namespace StrataLint.Scribe;
 
 internal static class ScribeReleaseCommands
@@ -114,7 +115,7 @@ internal static class ScribeReleaseCommands
             return 2;
         }
         var packBytes = File.ReadAllBytes(Path.Combine(directory, ScribeResourceBundle.ResourceName));
-        using var verifier = NativeResourceManifest.Build();
+        using var verifier = NativeArtifactManifest.Build();
         using var packStream = new MemoryStream(packBytes, writable: false);
         var pack = ScribeResourcePack.Open(packStream, verifier);
         foreach (var entry in pack.Manifest.Entries) _ = pack.Read(entry.Gid);

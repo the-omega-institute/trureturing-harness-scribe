@@ -1,3 +1,4 @@
+using Trureturing.Verification;
 using System.Collections.Immutable;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -91,7 +92,7 @@ public sealed class ScribeResourcePack
     /// <summary>Reads a pack without taking ownership of the caller's stream.</summary>
     public static ScribeResourcePack Open(Stream stream) => Open(stream, null);
 
-    internal static ScribeResourcePack Open(Stream stream, NativeResourceManifest? verifier)
+    internal static ScribeResourcePack Open(Stream stream, NativeArtifactManifest? verifier)
     {
         ArgumentNullException.ThrowIfNull(stream);
         try
@@ -133,7 +134,7 @@ public sealed class ScribeResourcePack
     }
 
     private static ScribeResourcePack ReadReleaseResources(ScribeResourcePackManifest manifest,
-        IReadOnlyDictionary<string, ZipArchiveEntry> physical, NativeResourceManifest verifier)
+        IReadOnlyDictionary<string, ZipArchiveEntry> physical, NativeArtifactManifest verifier)
     {
         var payloads = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var observed = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -144,7 +145,7 @@ public sealed class ScribeResourcePack
             observed.Add(path, Digest(bytes));
         }
 
-        if (!verifier.Accepts(manifest.Entries, observed))
+        if (!verifier.Accepts(manifest.Entries.Select(entry => KeyValuePair.Create(entry.Path, entry.Sha256)), observed))
         {
             RequireMatchingResources(manifest, observed);
             throw Error(ScribeResourcePackErrorCode.InvalidManifest, "The native verifier rejected the resource manifest.");
