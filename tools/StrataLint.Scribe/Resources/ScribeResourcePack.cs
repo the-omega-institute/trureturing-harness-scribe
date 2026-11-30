@@ -89,7 +89,9 @@ public sealed class ScribeResourcePack
     }
 
     /// <summary>Reads a pack without taking ownership of the caller's stream.</summary>
-    public static ScribeResourcePack Open(Stream stream)
+    public static ScribeResourcePack Open(Stream stream) => Open(stream, null);
+
+    internal static ScribeResourcePack Open(Stream stream, NativeResourceManifest? verifier)
     {
         ArgumentNullException.ThrowIfNull(stream);
         try
@@ -101,6 +103,8 @@ public sealed class ScribeResourcePack
             var manifest = ScribeResourcePackManifestCodec.Decode(ReadEntry(manifestEntry));
             var physical = zip.Entries.Where(item => item.FullName != "manifest.json")
                 .ToDictionary(item => item.FullName, StringComparer.Ordinal);
+            if (verifier is not null)
+                return ReadReleaseResources(manifest, physical, verifier);
             var expected = manifest.Entries.Select(item => item.Path).ToHashSet(StringComparer.Ordinal);
             var missing = expected.Except(physical.Keys, StringComparer.Ordinal).FirstOrDefault();
             if (missing is not null)
@@ -126,6 +130,45 @@ public sealed class ScribeResourcePack
             throw new ScribeResourcePackException(ScribeResourcePackErrorCode.InvalidArchive,
                 "The input is not a readable zip resource pack.", exception);
         }
+    }
+
+    private static ScribeResourcePack ReadReleaseResources(ScribeResourcePackManifest manifest,
+        IReadOnlyDictionary<string, ZipArchiveEntry> physical, NativeResourceManifest verifier)
+    {
+        var payloads = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var observed = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (path, archiveEntry) in physical)
+        {
+            var bytes = ReadEntry(archiveEntry);
+            payloads.Add(path, bytes);
+            observed.Add(path, Digest(bytes));
+        }
+
+        if (!verifier.Accepts(manifest.Entries, observed))
+        {
+            RequireMatchingResources(manifest, observed);
+            throw Error(ScribeResourcePackErrorCode.InvalidManifest, "The native verifier rejected the resource manifest.");
+        }
+
+        var resources = manifest.Entries.ToDictionary(entry => entry.Gid, entry => payloads[entry.Path],
+            StringComparer.Ordinal);
+        var totalBytes = payloads.Values.Sum(bytes => bytes.LongLength);
+        return new ScribeResourcePack(manifest with { TotalUncompressedBytes = totalBytes }, resources);
+    }
+
+    private static void RequireMatchingResources(ScribeResourcePackManifest manifest,
+        IReadOnlyDictionary<string, string> observed)
+    {
+        var expected = manifest.Entries.Select(item => item.Path).ToHashSet(StringComparer.Ordinal);
+        var missing = expected.Except(observed.Keys, StringComparer.Ordinal).FirstOrDefault();
+        if (missing is not null)
+            throw Error(ScribeResourcePackErrorCode.MissingEntry, $"Missing resource: {missing}.");
+        var extra = observed.Keys.Except(expected, StringComparer.Ordinal).FirstOrDefault();
+        if (extra is not null)
+            throw Error(ScribeResourcePackErrorCode.UnexpectedEntry, $"Unexpected resource: {extra}.");
+        foreach (var entry in manifest.Entries)
+            if (!string.Equals(observed[entry.Path], entry.Sha256, StringComparison.Ordinal))
+                throw Error(ScribeResourcePackErrorCode.EntryDigestMismatch, $"Resource digest differs: {entry.Path}.");
     }
 
     public DocumentDefinition Read(string gid)

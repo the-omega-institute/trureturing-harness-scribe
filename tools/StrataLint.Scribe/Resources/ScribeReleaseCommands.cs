@@ -114,11 +114,14 @@ internal static class ScribeReleaseCommands
             return 2;
         }
         var packBytes = File.ReadAllBytes(Path.Combine(directory, ScribeResourceBundle.ResourceName));
-        var pack = ScribeResourcePack.Open(packBytes);
+        using var verifier = NativeResourceManifest.Build();
+        using var packStream = new MemoryStream(packBytes, writable: false);
+        var pack = ScribeResourcePack.Open(packStream, verifier);
         foreach (var entry in pack.Manifest.Entries) _ = pack.Read(entry.Gid);
         var embeddedPackBytes = ScribeResourceBundle.ReadPackBytes(
             File.ReadAllBytes(Path.Combine(directory, ScribeResourceBundle.FileName)));
-        var bundle = ScribeResourcePack.Open(embeddedPackBytes);
+        using var bundleStream = new MemoryStream(embeddedPackBytes, writable: false);
+        var bundle = ScribeResourcePack.Open(bundleStream, verifier);
         foreach (var entry in bundle.Manifest.Entries) _ = bundle.Read(entry.Gid);
         var mismatches = new List<string>();
         if (!embeddedPackBytes.AsSpan().SequenceEqual(packBytes))

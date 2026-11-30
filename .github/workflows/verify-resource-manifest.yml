@@ -1,0 +1,18 @@
+name: Verify resource manifest
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal
+          curl -fsSL 'https://github.com/verus-lang/verus/releases/download/release/0.2026.04.24.f8e1704/verus-0.2026.04.24.f8e1704-x86-linux.zip' -o "$RUNNER_TEMP/verus.zip"
+          echo "36b3268ed3a70d948d0d7cb59a5397c54c52e519fc4a644311dadec02d240ce9  $RUNNER_TEMP/verus.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/verus.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/verus-x86-linux/verus" --no-cheating --no-external-by-default --edition=2021 --crate-name resource_manifest verification/resource-manifest.rs -o "$RUNNER_TEMP/verified-resource-manifest"

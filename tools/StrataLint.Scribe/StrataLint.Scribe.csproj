@@ -14,6 +14,7 @@
           Link="Scripting/Microsoft.CodeAnalysis.CSharp.BannedApiAnalyzers.dll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Architecture/BannedSymbols*.txt" Link="Scripting/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Architecture/ScribeScriptAllowlist.txt" Link="Scripting/ScribeScriptAllowlist.txt" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="../../verification/resource-manifest.rs" LogicalName="resource-manifest.rs" />
     <EmbeddedResource Include="Vendor/Katex/katex.min.js" LogicalName="katex.min.js" />
     <PackageReference Include="Jint" />
     <PackageReference Include="QuestPDF" />
