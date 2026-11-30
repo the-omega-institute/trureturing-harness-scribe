@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Installed in bin/ with the locked producer source at the archive root.
+set -euo pipefail
+component=$(cd "$(dirname "$0")/.." && pwd -P)
+case "${1:-}" in
+  emit)
+    exec bash "$component/tools/scripts/scribe.sh" emit ;;
+  release)
+    root=$(git rev-parse --show-toplevel)
+    project="$component/tools/StrataLint.Scribe/StrataLint.Scribe.csproj"
+    case "$(pwd -P)" in "$root") ;; *) cd "$root" ;; esac
+    dotnet restore "$project" --locked-mode
+    dotnet build "$project" --no-restore -c Release
+    cli="$component/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll"
+    output="$root/Generated/scribe-release"
+    rm -rf -- "$output"
+    dotnet "$cli" resources release --out "$output"
+    dotnet "$cli" resources verify-release --dir "$output"
+    printf 'SCRIBE_RELEASE verified %s\n' "$output" ;;
+  *) echo 'Usage: trureturing-scribe emit|release' >&2; exit 2 ;;
+esac
