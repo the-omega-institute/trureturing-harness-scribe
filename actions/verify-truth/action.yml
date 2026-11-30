@@ -7,10 +7,15 @@ inputs:
   digest:
     description: Independently expected sha256 release identity, when supplied
     required: false
+outputs:
+  record-sha256:
+    description: SHA-256 of the byte-identical verified publication record
+    value: ${{ steps.verify.outputs.record-sha256 }}
 runs:
   using: composite
   steps:
-    - shell: bash
+    - id: verify
+      shell: bash
       env:
         ASSETS: ${{ inputs.assets }}
         EXPECTED: ${{ inputs.digest }}
