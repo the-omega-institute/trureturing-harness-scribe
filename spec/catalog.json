@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "repository": "chrono-harness/chrono-harness-template",
+  "requirements": [
+    {
+      "id": "template/issue-65",
+      "title": "让绿色模板的新仓无需 Python 即可完成首次安装",
+      "requires": [
+        "main/section-2",
+        "distribution/section-12-1"
+      ],
+      "text": "让绿色模板的新仓无需 Python 即可完成首次安装",
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-template/issues/65",
+        "https://github.com/chrono-harness/chrono-harness-main/issues/15#issuecomment-7216802916"
+      ]
+    }
+  ],
+  "deliveries": []
+}
