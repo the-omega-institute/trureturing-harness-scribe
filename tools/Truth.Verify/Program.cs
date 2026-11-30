@@ -7,7 +7,19 @@ if (args is not [var directory, var expected])
 }
 try
 {
-    var verified = TruthReleaseVerification.VerifyNative(directory, expected);
+    VerifiedTruthRelease verified;
+    var record = new FileInfo(Path.Combine(directory, "truth-release-publication.v1.json"));
+    if (record.LinkTarget is not null)
+        throw new FormatException("the publication record must be a regular file.");
+    if (record.Exists)
+    {
+        var publication = TruthReleasePublicationReader.Read(File.ReadAllBytes(record.FullName));
+        if (publication.ReleaseDigest != expected)
+            throw new FormatException("publication digest differs from the external release identity.");
+        verified = TruthReleasePublicationVerification.VerifyNative(directory, publication);
+    }
+    else
+        verified = TruthReleaseVerification.VerifyNative(directory, expected);
     Console.WriteLine(verified.ReleaseDigest);
     return 0;
 }
