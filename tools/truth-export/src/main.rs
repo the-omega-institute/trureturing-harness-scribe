@@ -1,4 +1,5 @@
 mod canonical;
+mod markers;
 
 use canonical::ordinal;
 use serde::Deserialize;
@@ -140,9 +141,10 @@ fn project(row: Row, ids: Vec<String>, state_root: &Path) -> Result<(String, Val
             ("statement_id".into(), json!(d.statement_id)),
         ]);
         if let Some(a) = annotations.remove(&(d.name_key.clone(), d.kind.clone())) {
-            let marker = a.libraries.as_ref().is_some_and(|ls| {
-                !ls.is_empty() && ls.iter().all(|v| v == "OmegaInit" || v == "OmegaMath")
-            }) && a.axioms.as_ref().is_some_and(Vec::is_empty);
+            let marker = markers::omega_only_axiom_free(
+                a.libraries.as_deref().unwrap_or_default(),
+                a.axioms.as_ref().is_some_and(Vec::is_empty),
+            );
             if marker {
                 entry.insert("omega_only_axiom_free".into(), Value::Bool(true));
             }
