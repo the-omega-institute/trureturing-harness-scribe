@@ -58,3 +58,26 @@ jobs:
         run: |
           rustup run 1.95.0 rustc --edition=2021 verification/publication.rs -o "$RUNNER_TEMP/truth-admit"
           python3 tests/truth_publication.py "$RUNNER_TEMP/truth-admit" "$RUNNER_TEMP/publication-assets/truth-release-publication.v1.json"
+      - name: Obtain the immutable frozen state used for the historical report
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: the-omega-institute/trureturing
+          ref: 5ad2c386f72d1b7f2996b499ab79ac4d1c9d97ea
+          path: historical-source
+          sparse-checkout: Golden/Frozen/state
+          persist-credentials: false
+      - id: exporter
+        uses: ./actions/setup-truth-export
+      - name: Regenerate the published export from its frozen state and Lean report
+        env:
+          EXPORTER: ${{ steps.exporter.outputs.executable }}
+        run: |
+          set -euo pipefail
+          dotnet run --file tools/truth-export/tests/encoding/Generate.cs -- "$RUNNER_TEMP/relaxed-json-bmp.bin"
+          cmp tools/truth-export/src/relaxed-json-bmp.bin "$RUNNER_TEMP/relaxed-json-bmp.bin"
+          bundle="$RUNNER_TEMP/original"
+          commit=$(git -C historical-source rev-parse HEAD)
+          tree=$(git -C historical-source rev-parse 'HEAD^{tree}')
+          "$EXPORTER" historical-source/Golden/Frozen/state "$bundle/truth-graph.v1.json" "$bundle/raw-lean-report.json" "$commit" "$tree" "$RUNNER_TEMP/regenerated.json"
+          cmp "$RUNNER_TEMP/regenerated.json" "$bundle/truth-export.v1.json"
+          echo "9bc2a6443d864a8ed5af2fdaecc7307a43f8976f4163d1433eaedcb5938d9c7e  $RUNNER_TEMP/regenerated.json" | sha256sum -c -

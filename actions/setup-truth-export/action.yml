@@ -1,0 +1,17 @@
+name: Build the pinned Truth exporter
+description: Provide the Rust exporter for the release assembler's frozen snapshot and Lean report
+outputs:
+  executable:
+    description: Path to the compiled exporter
+    value: ${{ steps.build.outputs.executable }}
+runs:
+  using: composite
+  steps:
+    - id: build
+      shell: bash
+      run: |
+        set -euo pipefail
+        target=$(mktemp -d "$RUNNER_TEMP/truth-export.XXXXXXXX")
+        rustup toolchain install 1.95.0 --profile minimal
+        cargo +1.95.0 build --locked --release --manifest-path "$GITHUB_ACTION_PATH/../../tools/truth-export/Cargo.toml" --target-dir "$target"
+        echo "executable=$target/release/trureturing-truth-export" >> "$GITHUB_OUTPUT"
