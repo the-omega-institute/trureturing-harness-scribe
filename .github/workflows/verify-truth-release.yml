@@ -54,3 +54,7 @@ jobs:
         with:
           assets: ${{ runner.temp }}/publication-assets
           digest: sha256:c83b8fc4631bb15a2e19f19b32d99837815b8ab4a8904f488de1591472b0f44b
+      - name: Replay the checked publication decision from the released record
+        run: |
+          rustup run 1.95.0 rustc --edition=2021 verification/publication.rs -o "$RUNNER_TEMP/truth-admit"
+          python3 tests/truth_publication.py "$RUNNER_TEMP/truth-admit" "$RUNNER_TEMP/publication-assets/truth-release-publication.v1.json"

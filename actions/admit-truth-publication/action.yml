@@ -1,0 +1,37 @@
+name: Admit a verified Truth artifact for publication
+description: Check release identity and the protected workflow context before publishing
+inputs:
+  assets:
+    description: Directory downloaded from the verified build artifact
+    required: true
+  source:
+    description: Source commit independently selected from the published report
+    required: true
+  producer:
+    description: Producer commit pinned by the workflow
+    required: true
+  record-sha256:
+    description: SHA-256 of the publication record returned by the offline verifier
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ASSETS: ${{ inputs.assets }}
+        SOURCE: ${{ inputs.source }}
+        PRODUCER: ${{ inputs.producer }}
+        VERIFIED_RECORD: ${{ inputs.record-sha256 }}
+        UPSTREAM_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      run: |
+        set -euo pipefail
+        workspace=$(mktemp -d "$RUNNER_TEMP/truth-publication.XXXXXXXX")
+        trap 'rm -rf "$workspace"' EXIT
+        rustup toolchain install 1.95.0 --profile minimal
+        rustup run 1.95.0 rustc --edition=2021 "$GITHUB_ACTION_PATH/../../verification/publication.rs" -o "$workspace/admit"
+        record="$ASSETS/truth-release-publication.v1.json"
+        observed=$(sha256sum "$record")
+        "$workspace/admit" "$GITHUB_REPOSITORY" "$GITHUB_REF" "$GITHUB_REF_PROTECTED" \
+          "$GITHUB_EVENT_NAME" "$UPSTREAM_REPO" "$CONCLUSION" "$SOURCE" "$PRODUCER" "$VERIFIED_RECORD" \
+          "$(jq -er .source_commit "$record")" "$(jq -er .producer_commit "$record")" "${observed%% *}"

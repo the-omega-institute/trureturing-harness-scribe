@@ -16,3 +16,4 @@ jobs:
           echo "36b3268ed3a70d948d0d7cb59a5397c54c52e519fc4a644311dadec02d240ce9  $RUNNER_TEMP/verus.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/verus.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/verus-x86-linux/verus" --no-cheating --no-external-by-default --edition=2021 --crate-name resource_manifest verification/resource-manifest.rs -o "$RUNNER_TEMP/verified-resource-manifest"
+          "$RUNNER_TEMP/verus-x86-linux/verus" --no-cheating --no-external-by-default --edition=2021 --crate-name truth_publication verification/publication.rs -o "$RUNNER_TEMP/verified-publication"

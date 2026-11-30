@@ -1,6 +1,8 @@
 """Pass the exact published archive and its independent record to the offline verifier."""
 
+import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -30,7 +32,11 @@ def verify(assets, verifier, expected):
         if (root / record_name).read_bytes() != record:
             raise ValueError("the separate publication record differs from the bundled record")
         subprocess.run(["dotnet", verifier, root, digest], check=True)
+    return hashlib.sha256(record).hexdigest()
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]), Path(sys.argv[2]).resolve(), sys.argv[3])
+    record_hash = verify(Path(sys.argv[1]), Path(sys.argv[2]).resolve(), sys.argv[3])
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with open(output, "a", encoding="utf-8") as stream:
+            print("record-sha256=" + record_hash, file=stream)
