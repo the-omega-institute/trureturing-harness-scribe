@@ -43,3 +43,14 @@ jobs:
             dotnet "$verifier" "$candidate" "sha256:$digest" || status=$?
             test "$status" -eq 2
           done
+      - name: Consume the producer action with the published external record
+        shell: bash
+        run: |
+          digest=c83b8fc4631bb15a2e19f19b32d99837815b8ab4a8904f488de1591472b0f44b
+          mkdir "$RUNNER_TEMP/publication-assets"
+          mv "$RUNNER_TEMP/truth.tar.gz" "$RUNNER_TEMP/publication-assets/truth-release-$digest.tar.gz"
+          curl -fsSL "https://github.com/the-omega-institute/trureturing/releases/download/truth-release-$digest/truth-release-publication.v1.json" -o "$RUNNER_TEMP/publication-assets/truth-release-publication.v1.json"
+      - uses: ./actions/verify-truth
+        with:
+          assets: ${{ runner.temp }}/publication-assets
+          digest: sha256:c83b8fc4631bb15a2e19f19b32d99837815b8ab4a8904f488de1591472b0f44b
