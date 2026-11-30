@@ -5,6 +5,7 @@
     <AssemblyName>StrataLint.Scribe</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../verification/NativeArtifactManifest.cs" Link="Verification/NativeArtifactManifest.cs" />
     <ProjectReference Include="../StrataLint.Engine/StrataLint.Engine.csproj" />
     <ProjectReference Include="../Trureturing.Truth/Trureturing.Truth.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" GeneratePathProperty="true" />

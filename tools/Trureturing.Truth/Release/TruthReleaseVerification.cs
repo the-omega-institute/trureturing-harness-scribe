@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Trureturing.Verification;
 
 namespace Trureturing.Truth;
 
@@ -31,7 +32,18 @@ public static class TruthReleaseVerification
     /// (which must come from outside the bundle) and, only if every check passes, mints a
     /// <see cref="VerifiedTruthRelease"/>. Throws <see cref="FormatException"/> on any inconsistency.
     /// </summary>
-    public static VerifiedTruthRelease Verify(string bundleDirectory, string expectedReleaseDigest)
+    public static VerifiedTruthRelease Verify(string bundleDirectory, string expectedReleaseDigest) =>
+        Verify(bundleDirectory, expectedReleaseDigest, null);
+
+    /// <summary>Checks release membership and every measured digest with the native manifest verifier.</summary>
+    public static VerifiedTruthRelease VerifyNative(string bundleDirectory, string expectedReleaseDigest)
+    {
+        using var verifier = NativeArtifactManifest.Build();
+        return Verify(bundleDirectory, expectedReleaseDigest, verifier);
+    }
+
+    private static VerifiedTruthRelease Verify(string bundleDirectory, string expectedReleaseDigest,
+        NativeArtifactManifest? verifier)
     {
         ArgumentNullException.ThrowIfNull(bundleDirectory);
         ArgumentNullException.ThrowIfNull(expectedReleaseDigest);
@@ -60,35 +72,30 @@ public static class TruthReleaseVerification
         //    duplicates. (A mere count check lets five manifest slots collapse onto one filename while
         //    five unrelated SHA256SUMS entries go unverified.)
         var artifacts = ListArtifacts(manifest.Artifacts);
-        var files = new List<string>(artifacts.Count);
         foreach (var artifact in artifacts)
-        {
             RequireSafeBundleName(artifact.File);
-            files.Add(artifact.File);
-        }
-
-        var fileSet = new HashSet<string>(files, StringComparer.Ordinal);
-        if (fileSet.Count != files.Count)
+        var entries = artifacts.Select(a => KeyValuePair.Create(a.File, StripDigestPrefix(a.Sha256))).ToArray();
+        if (verifier is null || !verifier.Accepts(entries, sums))
         {
-            throw new FormatException("manifest lists the same artifact filename more than once.");
+            var names = entries.Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+            if (names.Count != entries.Length)
+                throw new FormatException("manifest lists the same artifact filename more than once.");
+            if (!names.SetEquals(sums.Keys))
+                throw new FormatException("SHA256SUMS does not cover exactly the manifest's artifact files.");
+            foreach (var (file, digest) in entries)
+                if (sums[file] != digest)
+                    throw new FormatException($"artifact '{file}' hash disagrees between SHA256SUMS and the manifest.");
+            if (verifier is not null)
+                throw new FormatException("native verifier rejected the release checksum manifest.");
         }
 
-        if (!fileSet.SetEquals(sums.Keys))
-        {
-            throw new FormatException("SHA256SUMS does not cover exactly the manifest's artifact files.");
-        }
-
-        // 5. Check each manifest digest against SHA256SUMS. The raw report is hashed when streamed below.
+        var observed = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var artifact in artifacts)
         {
-            var manifestHex = StripDigestPrefix(artifact.Sha256);
-            if (!string.Equals(sums[artifact.File], manifestHex, StringComparison.Ordinal))
-            {
-                throw new FormatException($"artifact '{artifact.File}' hash disagrees between SHA256SUMS and the manifest.");
-            }
-
-            if (artifact != manifest.Artifacts.RawLeanReport)
-                RequireArtifactHash(artifact, Sha256Sums.HashHex(ReadContainedBytes(bundleDirectory, artifact.File)));
+            if (artifact == manifest.Artifacts.RawLeanReport) continue;
+            var actual = Sha256Sums.HashHex(ReadContainedBytes(bundleDirectory, artifact.File));
+            if (verifier is null) RequireArtifactHash(artifact, actual);
+            else observed.Add(artifact.File, actual);
         }
 
         // 6. Require the composition-bearing artifacts to describe one source revision. The graph
@@ -109,7 +116,18 @@ public static class TruthReleaseVerification
 
         var reportArtifact = manifest.Artifacts.RawLeanReport;
         using var rawReport = File.OpenRead(ContainedFilePath(bundleDirectory, reportArtifact.File));
-        RequireArtifactHash(reportArtifact, TruthReleaseRawLeanReportValidator.HashAndValidate(rawReport, truthExport));
+        var reportDigest = TruthReleaseRawLeanReportValidator.HashAndValidate(rawReport, truthExport);
+        if (verifier is null)
+            RequireArtifactHash(reportArtifact, reportDigest);
+        else
+        {
+            observed.Add(reportArtifact.File, reportDigest);
+            if (!verifier.Accepts(entries, observed))
+            {
+                foreach (var artifact in artifacts) RequireArtifactHash(artifact, observed[artifact.File]);
+                throw new FormatException("native verifier rejected the observed release artifacts.");
+            }
+        }
 
         return VerifiedTruthRelease.Create(manifest, expectedReleaseDigest, bundleDirectory);
     }
