@@ -15,3 +15,7 @@ jobs:
       - run: rustup toolchain install 1.95.0 --profile minimal
       - run: dotnet restore tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --locked-mode
       - run: dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --no-restore -c Release
+      - name: Verify resource fetch against the built Scribe reader
+        run: |
+          rustup run 1.95.0 rustc --edition=2021 --crate-name resource_fetch verification/resource-fetch.rs -o "$RUNNER_TEMP/resource-fetch"
+          python3 tests/resource_fetch.py "$RUNNER_TEMP/resource-fetch" "$PWD/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll"
