@@ -15,3 +15,18 @@ jobs:
       - run: rustup toolchain install 1.95.0 --profile minimal
       - run: dotnet restore tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --locked-mode
       - run: dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --no-restore -c Release
+      - name: Read fork Lean inputs from the installed command
+        shell: bash
+        run: |
+          set -euo pipefail
+          consumer=$(mktemp -d)
+          git -C "$consumer" init -q
+          cp global.json "$consumer/"
+          mkdir "$consumer/Blueprint"
+          cd "$consumer"
+          status=0
+          printf 'README.md\0' | "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs --paths-from - > modules || status=$?
+          test "$status" -eq 2 && test ! -s modules
+          status=0
+          "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs --paths-from missing > modules || status=$?
+          test "$status" -eq 2 && test ! -s modules
