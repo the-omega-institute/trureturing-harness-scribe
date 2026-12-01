@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+component=$(cd "$(dirname "$0")/.." && pwd -P)
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+project="$component/tools/StrataLint.Scribe/StrataLint.Scribe.csproj"
+dotnet restore "$project" --locked-mode
+dotnet build "$project" --no-restore -c Release
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+rustup run 1.95.0 rustc --edition=2021 --crate-name resource_fetch "$component/verification/resource-fetch.rs" -o "$scratch/resource-fetch"
+"$scratch/resource-fetch" fetch "$component/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll" "$@"

@@ -18,3 +18,6 @@ jobs:
           "$RUNNER_TEMP/verus-x86-linux/verus" --no-cheating --no-external-by-default --edition=2021 --crate-name resource_manifest verification/resource-manifest.rs -o "$RUNNER_TEMP/verified-resource-manifest"
           "$RUNNER_TEMP/verus-x86-linux/verus" --no-cheating --no-external-by-default --edition=2021 --crate-name truth_publication verification/publication.rs -o "$RUNNER_TEMP/verified-publication"
           "$RUNNER_TEMP/verus-x86-linux/verus" --no-cheating --no-external-by-default --edition=2021 --crate-type=lib --crate-name truth_markers tools/truth-export/src/markers.rs -o "$RUNNER_TEMP/verified-markers.rlib"
+          "$RUNNER_TEMP/verus-x86-linux/verus" --no-cheating --no-external-by-default --edition=2021 --crate-type=lib --crate-name resource_fetch verification/resource-fetch.rs -o "$RUNNER_TEMP/verified-fetch.rlib"
+          rustup run 1.95.0 rustc --edition=2021 --crate-name resource_fetch --test verification/resource-fetch.rs -o "$RUNNER_TEMP/test-fetch"
+          "$RUNNER_TEMP/test-fetch"
