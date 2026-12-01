@@ -1,0 +1,64 @@
+using System.Diagnostics;
+
+namespace StrataLint.Scribe.Tests;
+
+public sealed class SelectedEmissionTests
+{
+    [Theory]
+    [InlineData("explicit", 2, "projection manifest has no declarations array")]
+    [InlineData("untracked", 2, "projection manifest has no declarations array")]
+    [InlineData("tracked", 2, "projection manifest has no declarations array")]
+    [InlineData("ignored", 2, "Scribe Lean input scope is empty")]
+    [InlineData("missing", 2, "PATHS must be a readable regular file")]
+    [InlineData("bad-base", 128, "absent-revision")]
+    public void SelectsPathsBeforeReadingLeanInputs(string scenario, int exit, string diagnostic)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root.FullName, "Blueprint"));
+            File.WriteAllText(Path.Combine(root.FullName, "global.json"), "{}");
+            const string projection = "Golden/Projection/selected scope.json";
+            var file = Path.Combine(root.FullName, projection);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "{}");
+            void Git(params string[] arguments)
+            {
+                var start = new ProcessStartInfo("git") { WorkingDirectory = root.FullName };
+                foreach (var argument in arguments) start.ArgumentList.Add(argument);
+                using var git = Process.Start(start)!;
+                git.WaitForExit();
+                Assert.Equal(0, git.ExitCode);
+            }
+
+            Git("init", "--quiet");
+            if (scenario == "tracked") Git("add", projection);
+            if (scenario == "ignored") File.WriteAllText(Path.Combine(root.FullName, ".gitignore"), projection + "\n");
+            Git("-c", "user.name=Scribe", "-c", "user.email=scribe@example.invalid",
+                "-c", "commit.gpgsign=false", "commit", "--allow-empty", "--quiet", "-m", "fixture");
+            Git("update-ref", "refs/remotes/origin/dev", "HEAD");
+            if (scenario == "tracked") File.AppendAllText(file, "\n");
+
+            var start = new ProcessStartInfo("dotnet") { WorkingDirectory = root.FullName, RedirectStandardError = true };
+            start.ArgumentList.Add(typeof(ScribeCli).Assembly.Location);
+            start.ArgumentList.Add("emit-selected");
+            start.Environment.Remove("PATHS");
+            start.Environment.Remove("BASE");
+            if (scenario is "explicit" or "missing")
+            {
+                start.Environment["PATHS"] = "chosen paths";
+                start.Environment["BASE"] = "absent-revision";
+                if (scenario == "explicit")
+                    File.WriteAllText(Path.Combine(root.FullName, "chosen paths"), "README.md\0" + projection + "\0");
+            }
+            if (scenario == "bad-base") start.Environment["BASE"] = "absent-revision";
+
+            using var child = Process.Start(start)!;
+            var error = child.StandardError.ReadToEnd();
+            child.WaitForExit();
+            Assert.Equal(exit, child.ExitCode);
+            Assert.Contains(diagnostic, error, StringComparison.Ordinal);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+}
