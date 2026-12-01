@@ -23,3 +23,5 @@ jobs:
           "$RUNNER_TEMP/verus-x86-linux/verus" --no-cheating --no-external-by-default --edition=2021 --crate-type=lib --crate-name resource_publication verification/resource-publication.rs -o "$RUNNER_TEMP/verified-resource-publication.rlib"
           rustup run 1.95.0 rustc --edition=2021 --test --crate-name resource_publication verification/resource-publication.rs -o "$RUNNER_TEMP/test-resource-publication"
           "$RUNNER_TEMP/test-resource-publication"
+          rustup run 1.95.0 rustc --edition=2021 --crate-name resource_publication verification/resource-publication.rs -o "$RUNNER_TEMP/resource-publication"
+          bash verification/test-resource-publication.sh "$RUNNER_TEMP/resource-publication"

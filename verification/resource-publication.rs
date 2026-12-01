@@ -31,6 +31,8 @@ mod native {
     use super::same_tag;
     use std::{
         env,
+        fs::OpenOptions,
+        io::Write,
         path::Path,
         process::{Command, ExitCode},
     };
@@ -149,8 +151,12 @@ mod native {
         let tag = format!("{prefix}-{digest}");
         let directory = Path::new("Generated/scribe-release");
         let mut command = Command::new("chrono-host-release");
+        command.arg("publish-assets");
+        if let Some(events) = env::var_os("SCRIBE_RELEASE_EVENTS") {
+            command.arg("--events").arg(events);
+        }
         command
-            .args(["publish-assets", &repo, &tag, target])
+            .args([&repo, &tag, target])
             .arg(directory.join("scribe-resources.zip"))
             .arg(directory.join("StrataLint.Scribe.ResourceBundle.dll"))
             .args(["--", "dotnet"])
@@ -167,6 +173,14 @@ mod native {
             ]);
         let reply = text(command)?;
         let action = outcome(&reply, &tag)?;
+        if let Some(path) = env::var_os("GITHUB_OUTPUT") {
+            let mut output = OpenOptions::new()
+                .append(true)
+                .open(path)
+                .map_err(|e| (1, format!("Cannot open GitHub step output: {e}")))?;
+            writeln!(output, "digest={digest}")
+                .map_err(|e| (1, format!("Cannot write GitHub step output: {e}")))?;
+        }
         println!("SCRIBE_RELEASE {action} tag={tag} digest={digest}");
         Ok(())
     }
