@@ -9,6 +9,7 @@ public static class ScribeCli
     [
         "content-check",
         "emit",
+        "emit-selected",
         "filemap",
         "lean-inputs",
         "resources",
@@ -38,6 +39,8 @@ public static class ScribeCli
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
         try
         {
+            if (arguments is ["emit-selected"])
+                return SelectedEmission.Run(FindRepositoryRoot(workingDirectory), error);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var manifest, "--base", var revision])
                 return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadPaths(manifest, input), output, revision);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var changed])
@@ -169,7 +172,7 @@ public static class ScribeCli
 
     private const string Usage =
         "usage: dotnet run --project tools/StrataLint.Scribe -- "
-        + "filemap [--check] | lean-inputs [--affected] --paths-from <file|-> [--base <revision>] | emit --paths-from <file|-> [--scoped] [--check] "
+        + "emit-selected | filemap [--check] | lean-inputs [--affected] --paths-from <file|-> [--base <revision>] | emit --paths-from <file|-> [--scoped] [--check] "
         + "| content-check --scoped [--report <file>] --targets-from <file> --paths-from <file> "
         + "| resources pack --out <file> | resources verify --pack <file> "
         + "| resources release --out <directory> "
