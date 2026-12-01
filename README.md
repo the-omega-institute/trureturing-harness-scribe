@@ -25,4 +25,6 @@ Verus checks the declaration marker emitted by the Rust exporter. It is present 
 
 `bin/trureturing-scribe-publish --target COMMIT [--prefix NAME]` builds the ZIP and managed carrier in the consuming checkout. The C# reader verifies both local files. The publisher supplies their paths and a read-only C# validation command to `chrono-host-release publish-assets`. Successful publication and reuse report the tag and canonical manifest digest. `SCRIBE_RELEASE_REPO` selects the destination repository and defaults to `GITHUB_REPOSITORY` or `the-omega-institute/trureturing`.
 
+For a protected temporary publication, pass `--verification-branch BRANCH` with `SCRIBE_RELEASE_EVENTS` and `GITHUB_OUTPUT`. After the C# resource build and local validation, Host Release resolves the branch and writes the exact `target_commit` for cleanup before it requests a draft. The Scribe publisher writes the verified `digest` on successful publication or reuse.
+
 Set `SCRIBE_RELEASE_EVENTS` to a fresh path to request a creation journal from Host Release. The transport records ownership before asset validation so the verification job can use the journal after a failed publication. In GitHub Actions the Scribe publisher appends the verified `digest` to the step outputs after confirming the requested tag.

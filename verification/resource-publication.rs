@@ -105,6 +105,8 @@ mod native {
     fn publish(component: &Path, args: &[String]) -> Result<(), Failure> {
         let mut prefix = None;
         let mut target = None;
+        let mut branch_output = None;
+        let events = env::var_os("SCRIBE_RELEASE_EVENTS");
         for pair in args.chunks(2) {
             match pair {
                 [option, value]
@@ -115,12 +117,21 @@ mod native {
                 [option, value]
                     if option == "--target" && target.is_none() && !value.is_empty() =>
                 {
+                    if !hex(value, 40) {
+                        return Err((2, "InvalidTarget: requires a full commit SHA".into()));
+                    }
                     target = Some(value.as_str())
+                }
+                [option, branch] if option == "--verification-branch" && target.is_none() && !branch.is_empty() => {
+                    branch_output = Some(env::var_os("GITHUB_OUTPUT")
+                        .filter(|s| !s.is_empty() && events.as_ref().is_some_and(|e| !e.is_empty()))
+                        .ok_or((2, "A verification branch requires SCRIBE_RELEASE_EVENTS and GITHUB_OUTPUT".into()))?);
+                    target = Some(branch.as_str())
                 }
                 _ => {
                     return Err((
                         2,
-                        "Expected --target COMMIT and optional --prefix NAME".into(),
+                        "Expected --target COMMIT or --verification-branch BRANCH, and optional --prefix NAME".into(),
                     ))
                 }
             }
@@ -129,9 +140,7 @@ mod native {
         if !name(prefix) || !prefix.as_bytes()[0].is_ascii_alphanumeric() || prefix.contains("..") {
             return Err((2, "InvalidPrefix".into()));
         }
-        let target = target
-            .filter(|v| hex(v, 40))
-            .ok_or((2, "InvalidTarget: requires a full commit SHA".into()))?;
+        let target = target.ok_or((2, "Missing publication target".into()))?;
         let repo = ["SCRIBE_RELEASE_REPO", "GITHUB_REPOSITORY"]
             .iter()
             .find_map(|k| env::var(k).ok().filter(|s| !s.is_empty()))
@@ -152,8 +161,11 @@ mod native {
         let directory = Path::new("Generated/scribe-release");
         let mut command = Command::new("chrono-host-release");
         command.arg("publish-assets");
-        if let Some(events) = env::var_os("SCRIBE_RELEASE_EVENTS") {
+        if let Some(events) = events {
             command.arg("--events").arg(events);
+        }
+        if let Some(path) = branch_output {
+            command.arg("--branch-target-output").arg(path);
         }
         command
             .args([&repo, &tag, target])
