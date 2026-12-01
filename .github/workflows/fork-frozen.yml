@@ -1,0 +1,53 @@
+name: Package fork frozen verifier
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/fork-frozen.yml'
+      - 'bin/trureturing-fork-frozen'
+      - 'tools/**'
+      - 'tests/fork_frozen.py'
+      - 'Directory.*.props'
+      - 'global.json'
+      - 'verification/bytes.rs'
+  push:
+    tags: ['fork-frozen-v*']
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux-x86_64
+          - runner: ubuntu-24.04-arm
+            platform: linux-aarch64
+          - runner: macos-15
+            platform: macos-aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          global-json-file: global.json
+      - name: Build and exercise the archived verifier
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal
+          archive="$RUNNER_TEMP/trureturing-fork-frozen-$PLATFORM.tar.gz"
+          tools/truth-export/package-fork.sh "$archive"
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          package="$RUNNER_TEMP/trureturing-fork-frozen"
+          python3 tests/fork_frozen.py "$package/libexec/trureturing-truth-export"
+          status=0
+          "$package/bin/trureturing-fork-frozen" "$RUNNER_TEMP/absent-request.json" || status=$?
+          test "$status" -eq 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: trureturing-fork-frozen-${{ matrix.platform }}
+          path: ${{ runner.temp }}/trureturing-fork-frozen-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error

@@ -1,4 +1,6 @@
 mod canonical;
+mod fork;
+mod frozen_bindings;
 mod markers;
 
 use canonical::ordinal;
@@ -186,6 +188,9 @@ fn read<T: serde::de::DeserializeOwned>(path: &str) -> Result<T> {
 
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args == ["compare-frozen-bindings"] {
+        return fork::verify(std::io::stdin().lock());
+    }
     let [state, graph, report, source, tree, output] = args.as_slice() else {
         return Err("usage: trureturing-truth-export FROZEN_STATE TRUTH_GRAPH RAW_LEAN_REPORT SOURCE_COMMIT SOURCE_TREE OUTPUT".into());
     };

@@ -10,6 +10,7 @@ public static class ScribeCli
         "content-check",
         "emit",
         "filemap",
+        "fork-frozen-inputs",
         "lean-inputs",
         "resources",
         "resources release",
@@ -38,6 +39,8 @@ public static class ScribeCli
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
         try
         {
+            if (arguments is ["fork-frozen-inputs", var request])
+                return ForkFrozenBindings.Write(FindRepositoryRoot(workingDirectory), request, output);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var manifest, "--base", var revision])
                 return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadPaths(manifest, input), output, revision);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var changed])
