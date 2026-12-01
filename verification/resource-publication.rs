@@ -1,0 +1,224 @@
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures result == (
+    expected.len() == observed.len() &&
+    forall|i:int| 0 <= i < expected.len() ==> (#[trigger] expected[i]) == observed[i]),
+))]
+fn same_tag(expected: &[u8], observed: &[u8]) -> bool {
+    if expected.len() != observed.len() {
+        return false;
+    }
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= expected.len(), expected.len() == observed.len(),
+            forall|j:int| 0 <= j < i ==> (#[trigger] expected[j]) == observed[j],
+        decreases expected.len() - i,
+    ))]
+    while i < expected.len() {
+        if expected[i] != observed[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[cfg(not(verus_keep_ghost))]
+mod native {
+    use super::same_tag;
+    use std::{
+        env,
+        path::Path,
+        process::{Command, ExitCode},
+    };
+
+    type Failure = (u8, String);
+
+    fn hex(value: &str, length: usize) -> bool {
+        value.len() == length
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }
+
+    fn name(value: &str) -> bool {
+        !value.is_empty()
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+    }
+
+    fn text(mut command: Command) -> Result<String, Failure> {
+        let output = command.output().map_err(|e| (1, e.to_string()))?;
+        if !output.status.success() {
+            return Err((
+                output
+                    .status
+                    .code()
+                    .and_then(|n| u8::try_from(n).ok())
+                    .unwrap_or(1),
+                format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                ),
+            ));
+        }
+        String::from_utf8(output.stdout).map_err(|e| (1, e.to_string()))
+    }
+
+    fn resource_digest(report: &str) -> Result<&str, Failure> {
+        let mut records = report
+            .lines()
+            .filter_map(|l| l.strip_prefix("resources verify-release: entries="));
+        let parsed = records.next().and_then(|s| s.split_once(" totalSha256="));
+        if let Some((count, digest)) = parsed {
+            if records.next().is_none() && count.parse::<u64>().is_ok() && hex(digest, 64) {
+                return Ok(digest);
+            }
+        }
+        Err((
+            1,
+            "Missing or ambiguous verified resource release digest".into(),
+        ))
+    }
+
+    fn outcome<'a>(report: &'a str, tag: &str) -> Result<&'a str, Failure> {
+        if let Some((action, observed)) = report.trim_end_matches(['\r', '\n']).split_once(' ') {
+            if matches!(action, "reused" | "published")
+                && same_tag(tag.as_bytes(), observed.as_bytes())
+            {
+                return Ok(action);
+            }
+        }
+        Err((
+            1,
+            "The publication receipt does not match the requested tag".into(),
+        ))
+    }
+
+    fn publish(component: &Path, args: &[String]) -> Result<(), Failure> {
+        let mut prefix = None;
+        let mut target = None;
+        for pair in args.chunks(2) {
+            match pair {
+                [option, value]
+                    if option == "--prefix" && prefix.is_none() && !value.is_empty() =>
+                {
+                    prefix = Some(value.as_str())
+                }
+                [option, value]
+                    if option == "--target" && target.is_none() && !value.is_empty() =>
+                {
+                    target = Some(value.as_str())
+                }
+                _ => {
+                    return Err((
+                        2,
+                        "Expected --target COMMIT and optional --prefix NAME".into(),
+                    ))
+                }
+            }
+        }
+        let prefix = prefix.unwrap_or("scribe-resources");
+        if !name(prefix) || !prefix.as_bytes()[0].is_ascii_alphanumeric() || prefix.contains("..") {
+            return Err((2, "InvalidPrefix".into()));
+        }
+        let target = target
+            .filter(|v| hex(v, 40))
+            .ok_or((2, "InvalidTarget: requires a full commit SHA".into()))?;
+        let repo = ["SCRIBE_RELEASE_REPO", "GITHUB_REPOSITORY"]
+            .iter()
+            .find_map(|k| env::var(k).ok().filter(|s| !s.is_empty()))
+            .unwrap_or_else(|| "the-omega-institute/trureturing".into());
+        if !repo
+            .split_once('/')
+            .is_some_and(|(owner, project)| name(owner) && name(project))
+        {
+            return Err((2, "InvalidRepositoryName".into()));
+        }
+
+        let mut build = Command::new(component.join("bin/trureturing-scribe"));
+        build.arg("release");
+        let report = text(build)?;
+        let digest = resource_digest(&report)?;
+        print!("{report}");
+        let tag = format!("{prefix}-{digest}");
+        let directory = Path::new("Generated/scribe-release");
+        let mut command = Command::new("chrono-host-release");
+        command
+            .args(["publish-assets", &repo, &tag, target])
+            .arg(directory.join("scribe-resources.zip"))
+            .arg(directory.join("StrataLint.Scribe.ResourceBundle.dll"))
+            .args(["--", "dotnet"])
+            .arg(
+                component.join("tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll"),
+            )
+            .args([
+                "resources",
+                "verify-release",
+                "--dir",
+                "{dir}",
+                "--total-sha256",
+                digest,
+            ]);
+        let reply = text(command)?;
+        let action = outcome(&reply, &tag)?;
+        println!("SCRIBE_RELEASE {action} tag={tag} digest={digest}");
+        Ok(())
+    }
+
+    pub fn run() -> ExitCode {
+        let args: Vec<_> = env::args().skip(1).collect();
+        let result = match args.split_first() {
+            Some((component, options)) => publish(Path::new(component), options),
+            None => Err((2, "Missing installed component root".into())),
+        };
+        match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err((code, reason)) => {
+                eprintln!("{reason}");
+                code.into()
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn receipt_requires_the_complete_requested_tag_and_known_action() {
+            assert_eq!(
+                outcome("published pack-abc\n", "pack-abc").unwrap(),
+                "published"
+            );
+            assert_eq!(outcome("reused pack-abc\n", "pack-abc").unwrap(), "reused");
+            for bad in [
+                "published pack-ab",
+                "published pack-abc-2",
+                "draft pack-abc",
+                "reused pack-abc\npublished pack-abc",
+            ] {
+                assert!(outcome(bad, "pack-abc").is_err());
+            }
+        }
+        #[test]
+        fn only_the_verified_resource_pair_names_the_release() {
+            let sha = "ab".repeat(32);
+            let line = format!("resources verify-release: entries=7 totalSha256={sha}\n");
+            assert_eq!(resource_digest(&line).unwrap(), sha);
+            assert!(resource_digest(&format!("{line}{line}")).is_err());
+            assert!(resource_digest(&line.replace("verify-release", "release")).is_err());
+            assert!(resource_digest(&line.replace("entries=7", "entries=unparsed")).is_err());
+            assert!(resource_digest(&line.replace(&sha, &sha.to_uppercase())).is_err());
+        }
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+fn main() -> std::process::ExitCode {
+    native::run()
+}

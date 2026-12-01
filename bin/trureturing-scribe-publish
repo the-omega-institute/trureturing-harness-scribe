@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+component=$(cd "$(dirname "$0")/.." && pwd -P)
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+rustup run 1.95.0 rustc --edition=2021 --crate-name resource_publication "$component/verification/resource-publication.rs" -o "$scratch/resource-publication"
+"$scratch/resource-publication" "$component" "$@"
