@@ -37,6 +37,7 @@ def main(binary, dll):
         check([*fetched[:3], "0" * 64, *fetched[4:]], env, 1)
         check([*fetched, "--prefix", "bad..tag"], env, 2)
         check([*fetched, "--out", "duplicate"], env, 2)
+        check([*fetched[:4], "--out", ""], env, 2)
         check(verify(digest), env, 0)
         assert (directory / "status").read_text() == f"resources verify: entries=0 totalSha256={digest}\n"
         check(verify("0" * 64), env, 1)

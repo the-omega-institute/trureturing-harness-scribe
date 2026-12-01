@@ -103,8 +103,10 @@ mod native {
         let mut destination = None;
         for pair in args.chunks(2) {
             match pair {
-                [opt, val] if opt == "--prefix" && prefix.is_none() => prefix = Some(val.as_str()),
-                [opt, val] if opt == "--out" && destination.is_none() => {
+                [opt, val] if opt == "--prefix" && !val.is_empty() && prefix.is_none() => {
+                    prefix = Some(val.as_str())
+                }
+                [opt, val] if opt == "--out" && !val.is_empty() && destination.is_none() => {
                     destination = Some(val.as_str())
                 }
                 _ => {
@@ -133,7 +135,6 @@ mod native {
             return Err((2, "InvalidRepositoryName: requires OWNER/REPO".into()));
         }
         let directory = destination
-            .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| Path::new("Generated/scribe-resources").join(digest));
         let pack = directory.join(ASSET);
