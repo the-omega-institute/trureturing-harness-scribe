@@ -3,7 +3,7 @@
 set -euo pipefail
 component=$(cd "$(dirname "$0")/.." && pwd -P)
 case "${1:-}" in
-  emit|filemap|release|lean-inputs)
+  emit|filemap|release|lean-inputs|content-check)
     root=$(git rev-parse --show-toplevel)
     project="$component/tools/StrataLint.Scribe/StrataLint.Scribe.csproj"
     case "$(pwd -P)" in "$root") ;; *) cd "$root" ;; esac
@@ -17,7 +17,7 @@ case "${1:-}" in
       dotnet restore "$project" --locked-mode
       dotnet build "$project" --no-restore -c Release
     }
-    if [[ "$1" == lean-inputs ]]; then
+    if [[ "$1" == lean-inputs || "$1" == content-check ]]; then
       build_cli >&2
       exec dotnet "$cli" "$@"
     fi
@@ -30,5 +30,5 @@ case "${1:-}" in
     dotnet "$cli" resources release --out "$output"
     dotnet "$cli" resources verify-release --dir "$output"
     printf 'SCRIBE_RELEASE verified %s\n' "$output" ;;
-  *) echo 'Usage: trureturing-scribe emit|release|filemap [--check]|lean-inputs --paths-from FILE' >&2; exit 2 ;;
+  *) echo 'Usage: trureturing-scribe emit|release|filemap [--check]|lean-inputs --paths-from FILE|content-check --scoped [--report FILE] --targets-from FILE --paths-from FILE' >&2; exit 2 ;;
 esac
