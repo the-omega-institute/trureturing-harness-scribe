@@ -30,3 +30,25 @@ jobs:
           status=0
           "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs --paths-from missing > modules || status=$?
           test "$status" -eq 2 && test ! -s modules
+      - name: Check scoped content from a consumer checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          consumer=$(mktemp -d)
+          git -C "$consumer" init -q
+          cp global.json "$consumer/"
+          cd "$consumer"
+          mkdir Blueprint
+          : > targets
+          : > paths
+          command=("$GITHUB_WORKSPACE/bin/trureturing-scribe" content-check --scoped)
+          manifests=(--targets-from targets --paths-from paths)
+          "${command[@]}" "${manifests[@]}" > result
+          printf '%s\n' 'content-check: definitions=0' 'markdown: judged=0 formula(s)=0 red=0' > expected
+          diff -u expected result
+          printf '{}\n' > report.json
+          status=0
+          "${command[@]}" --report report.json "${manifests[@]}" > result 2> diagnostic || status=$?
+          test "$status" -eq 2
+          test ! -s result
+          grep -F 'omit --report when the Lean target manifest is empty' diagnostic
