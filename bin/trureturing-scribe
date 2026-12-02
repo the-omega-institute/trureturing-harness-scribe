@@ -3,12 +3,15 @@
 set -euo pipefail
 component=$(cd "$(dirname "$0")/.." && pwd -P)
 case "${1:-}" in
-  emit)
-    exec bash "$component/tools/scripts/scribe.sh" emit ;;
-  filemap|release)
+  emit|filemap|release)
     root=$(git rev-parse --show-toplevel)
     project="$component/tools/StrataLint.Scribe/StrataLint.Scribe.csproj"
     case "$(pwd -P)" in "$root") ;; *) cd "$root" ;; esac
+    if [[ "$1" == emit ]]; then
+      dotnet restore "$project" --locked-mode --verbosity quiet
+      dotnet build "$project" --no-restore -c Release --nologo --verbosity quiet
+      exec dotnet "$component/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll" emit-selected
+    fi
     dotnet restore "$project" --locked-mode
     dotnet build "$project" --no-restore -c Release
     cli="$component/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll"
