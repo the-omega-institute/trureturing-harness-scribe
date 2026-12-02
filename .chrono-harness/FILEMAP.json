@@ -325,6 +325,26 @@
       ]
     },
     {
+      "path": ".config/mise/conf.d/scribe.toml",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:.github/workflows/file-checks.yml"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": ".config/mise/conf.d/selected-chrono-harness.toml",
       "owner": "host",
       "surface": "membership",
@@ -451,6 +471,22 @@
       "surface": "product",
       "cost": "unmeasured",
       "edges": []
+    },
+    {
+      "path": ".github/workflows/file-checks.yml",
+      "owner": "host",
+      "surface": "membership",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:setup-proof"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
     },
     {
       "path": ".github/workflows/issue-roadmap.yml",
@@ -617,6 +653,10 @@
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "file:.config/mise/conf.d/scribe.toml"
         }
       ]
     },
