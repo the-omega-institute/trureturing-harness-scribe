@@ -11,6 +11,7 @@ public static class ScribeCli
         "emit",
         "emit-selected",
         "filemap",
+        "fork-frozen-inputs",
         "lean-inputs",
         "resources",
         "resources release",
@@ -39,6 +40,8 @@ public static class ScribeCli
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
         try
         {
+            if (arguments is ["fork-frozen-inputs", var request])
+                return ForkFrozenBindings.Write(FindRepositoryRoot(workingDirectory), request, output);
             if (arguments is ["emit-selected"])
                 return SelectedEmission.Run(FindRepositoryRoot(workingDirectory), error);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var manifest, "--base", var revision])

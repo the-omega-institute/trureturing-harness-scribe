@@ -68,6 +68,10 @@ jobs:
           persist-credentials: false
       - id: exporter
         uses: ./actions/setup-truth-export
+      - name: Check fork frozen declaration bindings
+        env:
+          EXPORTER: ${{ steps.exporter.outputs.executable }}
+        run: python3 tests/fork_frozen.py "$EXPORTER"
       - name: Regenerate the published export from its frozen state and Lean report
         env:
           EXPORTER: ${{ steps.exporter.outputs.executable }}
