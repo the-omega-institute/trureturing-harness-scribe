@@ -3,17 +3,20 @@
 set -euo pipefail
 component=$(cd "$(dirname "$0")/.." && pwd -P)
 case "${1:-}" in
-  emit)
-    exec bash "$component/tools/scripts/scribe.sh" emit ;;
-  filemap|release|lean-inputs)
+  emit|filemap|release|lean-inputs)
     root=$(git rev-parse --show-toplevel)
     project="$component/tools/StrataLint.Scribe/StrataLint.Scribe.csproj"
     case "$(pwd -P)" in "$root") ;; *) cd "$root" ;; esac
+    cli="$component/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll"
+    if [[ "$1" == emit ]]; then
+      dotnet restore "$project" --locked-mode --verbosity quiet
+      dotnet build "$project" --no-restore -c Release --nologo --verbosity quiet
+      exec dotnet "$cli" emit-selected
+    fi
     build_cli() {
       dotnet restore "$project" --locked-mode
       dotnet build "$project" --no-restore -c Release
     }
-    cli="$component/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll"
     if [[ "$1" == lean-inputs ]]; then
       build_cli >&2
       exec dotnet "$cli" "$@"
