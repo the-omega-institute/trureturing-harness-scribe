@@ -66,15 +66,39 @@ public sealed class PublishedScribeInputsTests
     }
 
     [Fact]
+    public void BindsTheCompleteCompiledProjectWithOneDigest()
+    {
+        var files = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "ProducerInputs", "compiled-checksums.txt"))
+            .Select(row => row.Split('|'))
+            .ToDictionary(fields => fields[0].Replace('\\', '/').Replace("../../StrataLint.Scribe/", "tools/StrataLint.Scribe/", StringComparison.Ordinal),
+                fields => fields[1].ToLowerInvariant(), StringComparer.Ordinal);
+        Assert.Contains("tools/StrataLint.Scribe/Projection/PublishedScribeInputs.cs", files.Keys);
+        Assert.DoesNotContain("verification/NativeArtifactManifest.cs", files.Keys);
+        var records = files.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => pair.Key + "\0" + pair.Value + "\n");
+        var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(records))));
+        var bound = PublishedScribeInputs.Read(Snapshot(Asset, KatexSha256, digest));
+        Assert.Equal(files.Keys.Append(Asset).Order(StringComparer.Ordinal), bound.Order(StringComparer.Ordinal));
+        var wrong = Assert.Throws<InvalidDataException>(() =>
+            PublishedScribeInputs.Read(Snapshot(Asset, KatexSha256, new string('0', 64))));
+        Assert.Contains("compiled Scribe project source checksum does not match", wrong.Message);
+    }
+
+    [Fact]
     public void RejectsChangedBytes()
     {
         var snapshot = Snapshot(Asset, new string('0', 64));
         Assert.Throws<InvalidDataException>(() => PublishedScribeInputs.Read(snapshot));
     }
 
-    private static RepositorySnapshot Snapshot(string path, string sha256)
+    private static RepositorySnapshot Snapshot(string path, string sha256, string? compiled = null)
     {
-        var json = JsonSerializer.Serialize(new { schema = "scribe-published-inputs-v1", sources = new[] { new { path, sha256 } } });
+        var fields = new Dictionary<string, object>
+        {
+            ["schema"] = "scribe-published-inputs-v1", ["sources"] = new[] { new { path, sha256 } }
+        };
+        if (compiled is not null) fields["compiled_project_sources_sha256"] = compiled;
+        var json = JsonSerializer.Serialize(fields);
         var entry = new RawRepositoryEntry(PublishedScribeInputs.ManifestPath, [.. Encoding.UTF8.GetBytes(json)]);
         var result = SnapshotDecoder.Decode(RawRepositorySnapshot.Create([entry]));
         return Assert.IsType<SnapshotDecodeOutcome.Decoded>(result).Snapshot;

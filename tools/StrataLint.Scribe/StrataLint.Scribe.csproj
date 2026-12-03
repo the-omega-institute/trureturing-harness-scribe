@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
     <RootNamespace>StrataLint.Scribe</RootNamespace>
     <AssemblyName>StrataLint.Scribe</AssemblyName>
+    <DebugType>embedded</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../verification/NativeArtifactManifest.cs" Link="Verification/NativeArtifactManifest.cs" />

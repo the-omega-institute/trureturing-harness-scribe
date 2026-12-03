@@ -63,6 +63,7 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
                 throw new InvalidDataException($"{InputManifest}: missing inspector_sources");
             selections.Add((inspector, false));
             var current = snapshot.Files.Keys.Select(file => file.Value).ToArray();
+            var available = current.Concat(publishedSources).Distinct(StringComparer.Ordinal).ToArray();
             var possible = current.Concat(changes.Paths.Select(file => file.Value)).Distinct(StringComparer.Ordinal).ToArray();
             var inputs = new HashSet<string>(StringComparer.Ordinal) { path, InputManifest, EngineeringProjectSchema.ManifestPath };
             var bindingRequired = false;
@@ -79,7 +80,7 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
                     bool Matches(string source) => glob.IsMatch(source) && !exclude.Any(item => item.IsMatch(source));
                     if (published && include.Pattern == bindingPath && !include.Optional && Matches(bindingPath))
                         bindingRequired = true;
-                    if (!include.Optional && !current.Any(Matches))
+                    if (!include.Optional && !(published ? available : current).Any(Matches))
                         throw new InvalidDataException($"{InputManifest}: required registration has no files after exclusions: {include.Pattern}");
                     inputs.UnionWith(possible.Where(Matches));
                 }
@@ -87,8 +88,8 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
             if (publishedSources.Count != 0 && !bindingRequired)
                 throw new InvalidDataException($"{bindingPath}: published source binding must be a required literal input of {producer.Scope}");
             inputs.UnionWith(publishedSources);
-            var registry = EngineeringProjectRegistry.Read(snapshot, publishedProjects);
-            inputs.UnionWith(registry.ProjectInputs(producer.Projects, current, changes.Paths.Select(file => file.Value)));
+            var registry = EngineeringProjectRegistry.Read(snapshot, publishedSources);
+            inputs.UnionWith(registry.ProjectInputs(producer.Projects, available, changes.Paths.Select(file => file.Value)));
             return inputs;
         }
         catch (Exception exception) when (exception is JsonException or FormatException)
