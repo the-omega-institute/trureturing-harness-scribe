@@ -7,6 +7,22 @@ namespace StrataLint.Scribe.Tests;
 
 public sealed class ResourceManifestTests
 {
+    [Fact]
+    public void FileMapReaderReportsTheResourceHandlerWithoutARepository()
+    {
+        var workingDirectory = Path.GetPathRoot(AppContext.BaseDirectory)!;
+        var output = new StringWriter();
+        var error = new StringWriter();
+        Assert.Equal(0, ScribeCli.Run(["resources", "--filemap-reader"], workingDirectory, output, error));
+        Assert.Equal("StrataLint.Scribe.ScribeResourceCommands" + Environment.NewLine, output.ToString());
+        Assert.Empty(error.ToString());
+
+        output.GetStringBuilder().Clear();
+        Assert.Equal(2, ScribeCli.Run(["resources", "--filemap-reader", "extra"], workingDirectory, output, error));
+        Assert.Empty(output.ToString());
+        Assert.Equal(ScribeResourceCommands.Usage + Environment.NewLine, error.ToString());
+    }
+
     [Theory]
     [InlineData("empty", 0, "")]
     [InlineData("missing", 2, "MissingEntry")]
