@@ -9,6 +9,12 @@ internal static class ScribeResourceCommands
     internal static int Run(IReadOnlyList<string> arguments, string workingDirectory,
         Func<string> repositoryRoot, TextWriter output, TextWriter error)
     {
+        if (arguments is ["resources", "--filemap-reader"])
+        {
+            output.WriteLine(typeof(ScribeResourceCommands).FullName);
+            return 0;
+        }
+
         if (arguments.Count > 1 && arguments[1] is "release" or "verify-release")
             return ScribeReleaseCommands.Run(arguments, workingDirectory, repositoryRoot, output, error);
 

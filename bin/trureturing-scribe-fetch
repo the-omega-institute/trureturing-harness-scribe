@@ -1,12 +1,39 @@
 #!/usr/bin/env bash
 set -euo pipefail
 component=$(cd "$(dirname "$0")/.." && pwd -P)
-root=$(git rev-parse --show-toplevel)
-cd "$root"
 project="$component/tools/StrataLint.Scribe/StrataLint.Scribe.csproj"
-dotnet restore "$project" --locked-mode
-dotnet build "$project" --no-restore -c Release
+mode=fetch
+if [[ ${1:-} == --filemap-actors ]]; then
+  if [[ $# != 1 ]]; then
+    printf 'Usage: trureturing-scribe-fetch --filemap-actors\n' >&2
+    exit 2
+  fi
+  mode=filemap-actors
+  shift
+  cd "$component"
+  export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
+  export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
+  # Resolve the locked dependencies from the local package cache without remote feeds or audit.
+  if ! build_log=$(
+    dotnet restore "$project" --locked-mode --source "$component" -p:NuGetAudit=false 2>&1 &&
+    dotnet build "$project" --no-restore -c Release 2>&1
+  ); then
+    printf 'FilemapActorsFailed: %s\n' "$build_log" >&2
+    exit 1
+  fi
+else
+  root=$(git rev-parse --show-toplevel)
+  cd "$root"
+  dotnet restore "$project" --locked-mode
+  dotnet build "$project" --no-restore -c Release
+fi
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
-rustup run 1.95.0 rustc --edition=2021 --crate-name resource_fetch "$component/verification/resource-fetch.rs" -o "$scratch/resource-fetch"
-"$scratch/resource-fetch" fetch "$component/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll" "$@"
+rustup run 1.95.0 rustc --edition=2021 --crate-name resource_fetch "$component/verification/resource-fetch.rs" -o "$scratch/resource-fetch" || {
+  compile_exit=$?
+  if [[ $mode == filemap-actors ]]; then
+    exit 1
+  fi
+  exit "$compile_exit"
+}
+"$scratch/resource-fetch" "$mode" "$component/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll" "$@"

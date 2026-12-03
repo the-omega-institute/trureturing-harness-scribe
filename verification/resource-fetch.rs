@@ -39,11 +39,78 @@ mod native {
         process::{Command, ExitCode},
     };
 
+    const COMMAND: &str = "trureturing-scribe-fetch";
     const ASSET: &str = "scribe-resources.zip";
     type Failure = (u8, String);
 
     fn io(error: std::io::Error) -> Failure {
         (1, error.to_string())
+    }
+
+    fn reader_identity(report: &[u8]) -> Option<&str> {
+        let name = std::str::from_utf8(report).ok()?.strip_suffix('\n')?;
+        let name = name.strip_suffix('\r').unwrap_or(name);
+        // An ASCII namespace-qualified type name can be embedded in JSON as written.
+        if !name.contains('.') {
+            return None;
+        }
+        name.split('.')
+            .all(|part| {
+                let mut bytes = part.bytes();
+                bytes
+                    .next()
+                    .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+                    && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            })
+            .then_some(name)
+    }
+
+    fn filemap_actors_json(
+        code: Option<i32>,
+        stdout: &[u8],
+        stderr: &[u8],
+    ) -> Result<String, Failure> {
+        if code != Some(0) {
+            let diagnostic = String::from_utf8_lossy(stderr);
+            // Older Scribe readers return their resource-command usage for this option.
+            if code == Some(2)
+                && stdout.is_empty()
+                && diagnostic.starts_with(
+                    "usage: resources pack --out <file> | resources verify --pack <file>",
+                )
+            {
+                return Err((
+                    3,
+                    "UnsupportedFilemapReader: resources --filemap-reader".into(),
+                ));
+            }
+            return Err((
+                1,
+                format!(
+                    "FilemapActorsFailed: reader exit {code:?}: {}",
+                    diagnostic.trim_end()
+                ),
+            ));
+        }
+        let reader = reader_identity(stdout).ok_or((
+            4,
+            "MalformedFilemapReader: expected one qualified type name".into(),
+        ))?;
+        Ok(format!(
+            r#"{{"producer":"{COMMAND}","packVerifier":"{reader}"}}"#
+        ))
+    }
+
+    fn filemap_actors(dll: &str) -> Result<(), Failure> {
+        let output = Command::new("dotnet")
+            .args([dll, "resources", "--filemap-reader"])
+            .output()
+            .map_err(|error| (1, format!("FilemapActorsFailed: {error}")))?;
+        println!(
+            "{}",
+            filemap_actors_json(output.status.code(), &output.stdout, &output.stderr)?
+        );
+        Ok(())
     }
 
     fn observed_digest(report: &str) -> Option<&str> {
@@ -185,6 +252,7 @@ mod native {
     pub fn run() -> ExitCode {
         let args: Vec<_> = env::args().skip(1).collect();
         let result = match args.as_slice() {
+            [mode, dll] if mode == "filemap-actors" => filemap_actors(dll),
             [mode, dll, digest, status, path] if mode == "verify" => {
                 match verify(dll, digest, Path::new(path)) {
                     Ok(summary) => fs::write(status, summary).map_err(io),
@@ -196,7 +264,7 @@ mod native {
             [mode, dll, digest, options @ ..] if mode == "fetch" => fetch(dll, digest, options),
             _ => Err((
                 2,
-                "Usage: trureturing-scribe-fetch HEX64 [--prefix NAME] [--out DIRECTORY]".into(),
+                format!("Usage: {COMMAND} HEX64 [--prefix NAME] [--out DIRECTORY]"),
             )),
         };
         match result {
@@ -211,6 +279,49 @@ mod native {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn filemap_actors_reports_the_reader_identity_from_stdout() {
+            for report in [
+                b"Example.PackVerifier\n".as_slice(),
+                b"Example.PackVerifier\r\n",
+            ] {
+                assert_eq!(
+                    filemap_actors_json(Some(0), report, b"").unwrap(),
+                    r#"{"producer":"trureturing-scribe-fetch","packVerifier":"Example.PackVerifier"}"#
+                );
+            }
+        }
+
+        #[test]
+        fn filemap_actors_distinguishes_failed_unsupported_and_malformed_readers() {
+            let legacy_usage = b"usage: resources pack --out <file> | resources verify --pack <file> | resources release --out <directory>\n";
+            assert_eq!(
+                filemap_actors_json(Some(2), b"", legacy_usage)
+                    .unwrap_err()
+                    .0,
+                3
+            );
+            assert_eq!(
+                filemap_actors_json(Some(2), b"", b"runtime error")
+                    .unwrap_err()
+                    .0,
+                1
+            );
+            assert_eq!(filemap_actors_json(None, b"", b"").unwrap_err().0, 1);
+            for report in [
+                b"".as_slice(),
+                b"Name\n",
+                b"Example..Name\n",
+                b"Example.Name\"\n",
+                b"Example.Name\nsecond line\n",
+                b"Example.Name",
+                b"Example.\xff\n",
+            ] {
+                assert_eq!(filemap_actors_json(Some(0), report, b"").unwrap_err().0, 4);
+            }
+        }
+
         #[test]
         fn only_the_canonical_verified_summary_binds_the_requested_digest() {
             let digest = "ab".repeat(32);
