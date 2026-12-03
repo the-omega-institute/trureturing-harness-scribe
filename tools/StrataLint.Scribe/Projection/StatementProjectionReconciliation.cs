@@ -14,7 +14,8 @@ public static class StatementProjectionReconciliation
             return true;
         }
 
-        var implementation = ReportProducerScope.RegisteredInputs(snapshot, ProducerRegistration, changes);
+        var implementation = ReportProducerScope.RegisteredInputs(snapshot, ProducerRegistration, changes,
+            PublishedScribeInputs.ManifestPath, PublishedScribeInputs.Read(snapshot));
         return changes.Paths.Any(path =>
             path.Value.StartsWith(FixtureRoot, StringComparison.Ordinal)
                 && path.Value.EndsWith(".json", StringComparison.Ordinal)

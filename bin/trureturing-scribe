@@ -37,5 +37,5 @@ case "${1:-}" in
     dotnet "$cli" resources release --out "$output"
     dotnet "$cli" resources verify-release --dir "$output"
     printf 'SCRIBE_RELEASE verified %s\n' "$output" ;;
-  *) echo 'Usage: trureturing-scribe emit|release|filemap [--check|--generated-artifacts|--actor-bindings|--release-actor-binding|--sdk-actor-binding]|lean-inputs --paths-from FILE' >&2; exit 2 ;;
+  *) echo 'Usage: trureturing-scribe emit|release|filemap [--check|--generated-artifacts|--actor-bindings|--release-actor-binding|--sdk-actor-binding|--report-producer-binding]|lean-inputs --paths-from FILE' >&2; exit 2 ;;
 esac
