@@ -4,9 +4,13 @@ set -euo pipefail
 component=$(cd "$(dirname "$0")/.." && pwd -P)
 case "${1:-}" in
   emit|filemap|release|lean-inputs)
-    root=$(git rev-parse --show-toplevel)
     project="$component/tools/StrataLint.Scribe/StrataLint.Scribe.csproj"
-    case "$(pwd -P)" in "$root") ;; *) cd "$root" ;; esac
+    if [[ "$1" == filemap && "${2:-}" == --actor-bindings ]]; then
+      cd "$component"
+    else
+      root=$(git rev-parse --show-toplevel)
+      cd "$root"
+    fi
     cli="$component/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll"
     if [[ "$1" == emit ]]; then
       dotnet restore "$project" --locked-mode --verbosity quiet
