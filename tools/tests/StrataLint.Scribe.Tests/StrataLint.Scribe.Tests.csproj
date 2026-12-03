@@ -18,4 +18,15 @@
     <None Include="../../StrataLint.Scribe/StrataLint.Scribe.csproj;../../StrataLint.Scribe/packages.lock.json"
           Link="ProducerInputs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="RecordScribeSourceChecksums" AfterTargets="Build">
+    <ItemGroup>
+      <ScribeSource Include="../../StrataLint.Scribe/**/*.cs"
+                   Exclude="../../StrataLint.Scribe/bin/**;../../StrataLint.Scribe/obj/**" />
+    </ItemGroup>
+    <GetFileHash Files="@(ScribeSource)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="ScribeChecksum" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(TargetDir)ProducerInputs/compiled-checksums.txt"
+                      Lines="@(ScribeChecksum->'%(Identity)|%(FileHash)')" Overwrite="true" />
+  </Target>
 </Project>
