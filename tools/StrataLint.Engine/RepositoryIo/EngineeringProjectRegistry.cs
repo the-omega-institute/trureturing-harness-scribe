@@ -12,11 +12,14 @@ internal sealed class EngineeringProjectRegistry
 
     internal IReadOnlyList<EngineeringProjectRegistration> Projects { get; }
 
-    internal static EngineeringProjectRegistry Read(RepositorySnapshot snapshot)
+    internal static EngineeringProjectRegistry Read(RepositorySnapshot snapshot) => Read(snapshot, []);
+
+    internal static EngineeringProjectRegistry Read(RepositorySnapshot snapshot, IEnumerable<string> publishedProjects)
     {
         if (!snapshot.TryGetFile(EngineeringProjectSchema.ManifestPath, out var manifest))
             throw new InvalidDataException($"missing engineering project registration: {EngineeringProjectSchema.ManifestPath}");
-        return Read(manifest.Text, snapshot.Files.Keys.Select(path => path.Value));
+        var paths = snapshot.Files.Keys.Select(path => path.Value);
+        return Read(manifest.Text, paths.Concat(publishedProjects));
     }
 
     internal static EngineeringProjectRegistry Read(IReadOnlyList<EngineeringSource> files)
