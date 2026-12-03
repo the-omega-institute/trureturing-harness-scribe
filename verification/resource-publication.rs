@@ -26,9 +26,32 @@ fn same_tag(expected: &[u8], observed: &[u8]) -> bool {
     true
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(copy => ensures
+    if verification {
+        copy.0@ == "verification pack"@ &&
+        copy.1@ == "This pack verifies Scribe publication and download."@
+    } else {
+        copy.0@ == "resource pack"@ &&
+        copy.1@ == "This pack contains verified Scribe resources."@
+    },
+))]
+fn page_copy(verification: bool) -> (&'static str, &'static str) {
+    if verification {
+        (
+            "verification pack",
+            "This pack verifies Scribe publication and download.",
+        )
+    } else {
+        (
+            "resource pack",
+            "This pack contains verified Scribe resources.",
+        )
+    }
+}
+
 #[cfg(not(verus_keep_ghost))]
 mod native {
-    use super::same_tag;
+    use super::{page_copy, same_tag};
     use std::{
         env,
         fs::OpenOptions,
@@ -102,7 +125,11 @@ mod native {
         ))
     }
 
-    fn publish(component: &Path, args: &[String]) -> Result<(), Failure> {
+    fn publish(component: &Path, args: &[String]) -> Result<u8, Failure> {
+        let (update_page, args) = match args {
+            [flag, rest @ ..] if flag == "--release-page" => (true, rest),
+            _ => (false, args),
+        };
         let mut prefix = None;
         let mut target = None;
         let mut branch_output = None;
@@ -161,6 +188,7 @@ mod native {
         let directory = Path::new("Generated/scribe-release");
         let mut command = Command::new("chrono-host-release");
         command.arg("publish-assets");
+        let verification = branch_output.is_some();
         if let Some(events) = events {
             command.arg("--events").arg(events);
         }
@@ -185,7 +213,9 @@ mod native {
             ]);
         let reply = text(command)?;
         let action = outcome(&reply, &tag)?;
-        if let Some(path) = env::var_os("GITHUB_OUTPUT") {
+        if let Some(path) =
+            env::var_os("GITHUB_OUTPUT").filter(|path| !update_page || !path.is_empty())
+        {
             let mut output = OpenOptions::new()
                 .append(true)
                 .open(path)
@@ -194,7 +224,22 @@ mod native {
                 .map_err(|e| (1, format!("Cannot write GitHub step output: {e}")))?;
         }
         println!("SCRIBE_RELEASE {action} tag={tag} digest={digest}");
-        Ok(())
+        if update_page {
+            let (label, description) = page_copy(verification);
+            let title = format!("Scribe {label} · {}", &digest[..8]);
+            let intro = format!(
+                "{description} [Download the latest Truth snapshot and DAG](https://github.com/{repo}/releases/latest)."
+            );
+            let status = Command::new("chrono-host-release")
+                .args(["update-release-page", &repo, &tag, &title, &intro])
+                .status()
+                .map_err(|error| (1, error.to_string()))?;
+            return Ok(status
+                .code()
+                .and_then(|n| u8::try_from(n).ok())
+                .unwrap_or(1));
+        }
+        Ok(0)
     }
 
     pub fn run() -> ExitCode {
@@ -204,7 +249,7 @@ mod native {
             None => Err((2, "Missing installed component root".into())),
         };
         match result {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(code) => code.into(),
             Err((code, reason)) => {
                 eprintln!("{reason}");
                 code.into()

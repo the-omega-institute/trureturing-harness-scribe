@@ -27,4 +27,6 @@ Verus checks the declaration marker emitted by the Rust exporter. It is present 
 
 For a protected temporary publication, pass `--verification-branch BRANCH` with `SCRIBE_RELEASE_EVENTS` and `GITHUB_OUTPUT`. After the C# resource build and local validation, Host Release resolves the branch and writes the exact `target_commit` for cleanup before it requests a draft. The Scribe publisher writes the verified `digest` on successful publication or reuse.
 
+From the consuming checkout root, call `trureturing-scribe-publish --release-page --prefix "$PREFIX" --target "$TARGET"` to add the Scribe title and Truth download link to the verified public release. For a temporary publication, pass `--verification-branch "$VERIFY_BRANCH"` in place of the target. Pin a Host Release build that provides `update-release-page`. The publisher emits its publication receipt before updating the page and returns the page command's exit status. The invocation without `--release-page` uses the existing `publish-assets` interface.
+
 Set `SCRIBE_RELEASE_EVENTS` to a fresh path to request a creation journal from Host Release. The transport records ownership before asset validation so the verification job can use the journal after a failed publication. In GitHub Actions the Scribe publisher appends the verified `digest` to the step outputs after confirming the requested tag.
