@@ -40,7 +40,7 @@ public static class ScribeCli
         try
         {
             if (arguments is ["filemap", "--generated-artifacts"])
-                return FileMapEmitter.WriteGeneratedArtifacts(FindRepositoryRoot(workingDirectory), output);
+                return FileMapEmitter.WriteGeneratedArtifacts(GitRepositorySnapshotReader.WorktreeRoot(workingDirectory), output);
             if (arguments is ["emit-selected"])
                 return SelectedEmission.Run(FindRepositoryRoot(workingDirectory), error);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var manifest, "--base", var revision])
