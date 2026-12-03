@@ -1,0 +1,2 @@
+[tools]
+dotnet = '{% set project = read_json(path="../../../global.json") %}{{ project.sdk.version }}'

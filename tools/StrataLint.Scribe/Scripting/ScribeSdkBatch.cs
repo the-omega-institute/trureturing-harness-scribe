@@ -21,11 +21,12 @@ internal sealed class ScribeSdkBatch : IDisposable
     internal static ScribeSdkBatch Create(string repositoryRoot, ImmutableArray<string> paths)
     {
         var root = Path.GetFullPath(repositoryRoot);
-        var configurationPaths = new[] { "Directory.Build.props", ".editorconfig", "Directory.Packages.props", "global.json",
-            "tools/Architecture/BannedSymbols.txt", "tools/Architecture/BannedSymbols.Determinism.txt",
-            "tools/Architecture/BannedSymbols.Guid.txt" };
-        foreach (var path in configurationPaths)
-            if (!File.Exists(Path.Combine(root, path)))
+        var configurationPaths = new[] { "Directory.Build.props", ".editorconfig", "Directory.Packages.props", "global.json" };
+        var hostRules = Path.Combine(root, "tools", "Architecture");
+        var ruleDirectory = Path.Exists(hostRules) ? hostRules : Path.Combine(AppContext.BaseDirectory, "Scripting");
+        var rulePaths = ScribeScriptHost.RulePaths(ruleDirectory);
+        foreach (var path in configurationPaths.Select(path => Path.Combine(root, path)).Concat(rulePaths))
+            if (!File.Exists(path))
                 throw new FileNotFoundException("SDK admission configuration is missing: " + path);
         var constants = typeof(ScribeScriptHost).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(attribute => attribute.Key == "ScribeScriptDefineConstants").Value;
@@ -73,8 +74,8 @@ internal sealed class ScribeSdkBatch : IDisposable
                         new XElement("HintPath", path), new XElement("Private", "false")))),
                     new XElement("ItemGroup", analyzers.Select(path =>
                         new XElement("Analyzer", new XAttribute("Include", path)))),
-                    new XElement("ItemGroup", configurationPaths.Where(path => path.StartsWith("tools/Architecture/", StringComparison.Ordinal))
-                        .Select(path => new XElement("AdditionalFiles", new XAttribute("Include", Path.Combine(root, path))))));
+                    new XElement("ItemGroup", rulePaths.Select(path =>
+                        new XElement("AdditionalFiles", new XAttribute("Include", path)))));
                 project.Save(projectPath);
                 File.WriteAllText(Path.Combine(projectDirectory, "packages.lock.json"),
                     "{\"version\":1,\"dependencies\":{\"net10.0\":{}}}");

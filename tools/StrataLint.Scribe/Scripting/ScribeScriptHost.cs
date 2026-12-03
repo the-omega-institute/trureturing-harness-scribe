@@ -193,8 +193,8 @@ public static class ScribeScriptHost
         if (analyzers.IsEmpty)
             return (null, null, MakeFailure(entry, ScribeScriptFailureCode.HostConfiguration, "banned API analyzer is unavailable"));
         var directory = Path.Combine(AppContext.BaseDirectory, "Scripting");
-        var additionalFiles = new[] { "BannedSymbols.txt", "BannedSymbols.Determinism.txt", "BannedSymbols.Guid.txt" }
-            .Select(name => (AdditionalText)new RuleText(Path.Combine(directory, name))).ToImmutableArray();
+        var additionalFiles = RulePaths(directory)
+            .Select(path => (AdditionalText)new RuleText(path)).ToImmutableArray();
         var analyzerOptions = new AnalyzerOptions(additionalFiles);
         foreach (var tree in trees.Where(tree => sources.Contains(tree.FilePath, StringComparer.Ordinal)))
         {
@@ -309,6 +309,10 @@ public static class ScribeScriptHost
     private static string NamespaceMetadataName(INamespaceSymbol symbol) => symbol.IsGlobalNamespace
         ? string.Empty
         : NamespaceMetadataName(symbol.ContainingNamespace) + symbol.MetadataName + ".";
+
+    internal static string[] RulePaths(string directory) =>
+        new[] { "BannedSymbols.txt", "BannedSymbols.Determinism.txt", "BannedSymbols.Guid.txt" }
+            .Select(name => Path.Combine(directory, name)).ToArray();
 
     private sealed class RuleText(string path) : AdditionalText
     {

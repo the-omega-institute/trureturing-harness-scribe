@@ -1,0 +1,66 @@
+{
+  "schema": "chrono-ci-check/v3",
+  "judge": {
+    "program": ".chrono-harness/bin/chrono-judge-ci",
+    "args": [],
+    "timeout_seconds": 2400,
+    "output_limit_bytes": 8388608
+  },
+  "report_path": ".chrono-harness/state/collection/check.json",
+  "policy": {
+    "execution_diagnostics": "chrono-log-stderr/v1",
+    "filemap": ".chrono-harness/FILEMAP.json",
+    "projects": ".chrono-harness/projects.json",
+    "artifacts": [
+      ".chrono-harness/bin/",
+      ".chrono-harness/state/",
+      ".chrono-harness/pr.json",
+      ".chrono-harness/pr-reminders.sqlite3",
+      ".chrono-harness/pr-reminders.sqlite3-journal",
+      ".chrono-harness/pr-reminders.sqlite3-wal",
+      ".chrono-harness/pr-reminders.sqlite3-shm",
+      "tools/StrataLint.Scribe/bin/",
+      "tools/StrataLint.Scribe/obj/",
+      "tools/StrataLint.Engine/bin/",
+      "tools/StrataLint.Engine/obj/",
+      "tools/StrataLint.Engineering/bin/",
+      "tools/StrataLint.Engineering/obj/",
+      "tools/StrataLint.Runtime/bin/",
+      "tools/StrataLint.Runtime/obj/",
+      "tools/Trureturing.Truth/bin/",
+      "tools/Trureturing.Truth/obj/",
+      "tools/tests/StrataLint.Scribe.Tests/bin/",
+      "tools/tests/StrataLint.Scribe.Tests/obj/"
+    ],
+    "required_inputs": [
+      ".chrono-harness/ci/check.json",
+      ".chrono-harness/config.json"
+    ],
+    "operation_timeout_seconds": 600,
+    "operation_output_limit_bytes": 2097152,
+    "environment": {},
+    "registration_config": ".chrono-harness/config.json",
+    "facts_config": ".chrono-harness/config.json",
+    "units": {
+      "setup": {
+        "tests": [
+          "test:setup-proof"
+        ],
+        "report_path": ".chrono-harness/state/setup/check.json"
+      },
+      "scribe": {
+        "tests": [
+          "test:scribe-tests"
+        ],
+        "report_path": ".chrono-harness/state/scribe/check.json"
+      },
+      "resource-publication": {
+        "tests": [
+          "test:resource-publication-tests"
+        ],
+        "report_path": ".chrono-harness/state/resource-publication/check.json"
+      }
+    },
+    "shared_operations": {}
+  }
+}
