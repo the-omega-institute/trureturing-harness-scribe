@@ -19,3 +19,22 @@ jobs:
         run: |
           rustup run 1.95.0 rustc --edition=2021 --crate-name resource_fetch verification/resource-fetch.rs -o "$RUNNER_TEMP/resource-fetch"
           python3 tests/resource_fetch.py "$RUNNER_TEMP/resource-fetch" "$PWD/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll"
+      - name: Package and exercise the installed fetch outside the source checkout
+        run: |
+          name=trureturing-scribe-fetch
+          stage="$RUNNER_TEMP/package"
+          mkdir -p "$stage" "$RUNNER_TEMP/offline"
+          git archive --prefix="$name/" HEAD | tar -x -C "$stage"
+          dotnet publish tools/StrataLint.Scribe/StrataLint.Scribe.csproj --no-restore -c Release --no-self-contained -p:UseAppHost=false -o "$stage/$name/lib/scribe"
+          tar -C "$stage" -czf "$RUNNER_TEMP/$name.tar.gz" "$name"
+          cd "$RUNNER_TEMP/offline"
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz"
+          export NUGET_PACKAGES="$RUNNER_TEMP/empty-package-cache"
+          actual=$("$PWD/$name/bin/$name" --filemap-actors)
+          test "$actual" = '{"producer":"trureturing-scribe-fetch","packVerifier":"StrataLint.Scribe.ScribeResourceCommands"}'
+          python3 "$GITHUB_WORKSPACE/tests/resource_fetch.py" "$RUNNER_TEMP/resource-fetch" "$PWD/$name/lib/scribe/StrataLint.Scribe.dll"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: scribe-fetch-package
+          path: ${{ runner.temp }}/trureturing-scribe-fetch.tar.gz
+          if-no-files-found: error
