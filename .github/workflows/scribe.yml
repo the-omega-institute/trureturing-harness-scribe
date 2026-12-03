@@ -52,3 +52,22 @@ jobs:
           test "$status" -eq 2
           test ! -s result
           grep -F 'omit --report when the Lean target manifest is empty' diagnostic
+      - name: Check the supplied content DLL from outside its consumer checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          consumer=$(mktemp -d)
+          git -C "$consumer" init -q
+          cp global.json "$consumer/"
+          mkdir "$consumer/Blueprint"
+          : > "$consumer/targets"
+          : > "$consumer/paths"
+          dll="$GITHUB_WORKSPACE/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll"
+          export TRURETURING_SCRIBE_CONTENT_ROOT="$consumer"
+          "$GITHUB_WORKSPACE/bin/scribe-content-checks" "" "$dll" paths targets > "$consumer/result"
+          printf '%s\n' 'content-check: definitions=0' 'markdown: judged=0 formula(s)=0 red=0' > "$consumer/expected"
+          diff -u "$consumer/expected" "$consumer/result"
+          status=0
+          "$GITHUB_WORKSPACE/bin/scribe-content-checks" "" "$consumer/missing.dll" paths targets > "$consumer/result" 2> "$consumer/err" || status=$?
+          test "$status" -eq 2 && test ! -s "$consumer/result"
+          grep -Fx 'scribe-content-checks: candidate DLL missing' "$consumer/err"

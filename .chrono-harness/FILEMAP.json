@@ -638,6 +638,13 @@
       "edges": []
     },
     {
+      "path": "bin/scribe-content-checks",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
       "path": "bin/trureturing-scribe",
       "owner": "host",
       "surface": "product",
