@@ -37,6 +37,22 @@ public sealed class FileMapInventoryTests
         Assert.Equal("StrataLint.Scribe.ScribeReleaseCommands", binding.Value.GetString());
     }
 
+    [Fact]
+    public void ReportsTheCompiledSdkAdmissionAndBatchTypes()
+    {
+        using var output = new StringWriter();
+        using var errors = new StringWriter();
+
+        var exit = ScribeCli.Run(["filemap", "--sdk-actor-binding"], Path.GetTempPath(), output, errors);
+
+        Assert.True(exit == 0, errors.ToString());
+        Assert.Empty(errors.ToString());
+        using var result = JsonDocument.Parse(output.ToString());
+        Assert.Equal(2, result.RootElement.EnumerateObject().Count());
+        Assert.Equal("StrataLint.Scribe.ScribeSdkAdmission", result.RootElement.GetProperty("ScribeSdkAdmission").GetString());
+        Assert.Equal("StrataLint.Scribe.ScribeSdkBatch", result.RootElement.GetProperty("ScribeSdkBatch").GetString());
+    }
+
     [Theory]
     [InlineData("--release-actor-binding", "filemap")]
     [InlineData("filemap", "--release-actor-binding", "extra")]
@@ -44,7 +60,9 @@ public sealed class FileMapInventoryTests
     [InlineData("filemap", "--release-actor-binding", "--actor-bindings")]
     [InlineData("filemap", "--actor-bindings", "--release-actor-binding")]
     [InlineData("filemap", "--check", "--release-actor-binding")]
-    public void RejectsInvalidReleaseActorQueryArguments(params string[] arguments)
+    [InlineData("filemap", "--sdk-actor-binding", "--check")]
+    [InlineData("filemap", "--actor-bindings", "--sdk-actor-binding")]
+    public void RejectsInvalidActorQueryArguments(params string[] arguments)
     {
         using var output = new StringWriter();
         using var errors = new StringWriter();

@@ -57,6 +57,15 @@ public static class ScribeCli
                 }));
                 return 0;
             }
+            if (arguments is ["filemap", "--sdk-actor-binding"])
+            {
+                output.WriteLine(JsonSerializer.Serialize(new
+                {
+                    ScribeSdkAdmission = typeof(ScribeSdkAdmission).FullName,
+                    ScribeSdkBatch = typeof(ScribeSdkBatch).FullName,
+                }));
+                return 0;
+            }
             if (arguments is ["filemap", "--generated-artifacts"])
                 return FileMapEmitter.WriteGeneratedArtifacts(GitRepositorySnapshotReader.WorktreeRoot(workingDirectory), output);
             if (arguments is ["emit-selected"])
@@ -192,7 +201,7 @@ public static class ScribeCli
 
     private const string Usage =
         "usage: dotnet run --project tools/StrataLint.Scribe -- "
-        + "emit-selected | filemap [--check|--generated-artifacts|--actor-bindings|--release-actor-binding] "
+        + "emit-selected | filemap [--check|--generated-artifacts|--actor-bindings|--release-actor-binding|--sdk-actor-binding] "
         + "| lean-inputs [--affected] --paths-from <file|-> [--base <revision>] | emit --paths-from <file|-> [--scoped] [--check] "
         + "| content-check --scoped [--report <file>] --targets-from <file> --paths-from <file> "
         + "| resources pack --out <file> | resources verify --pack <file> "

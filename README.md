@@ -21,6 +21,8 @@ Run `bin/trureturing-scribe filemap --actor-bindings` to read the compiled imple
 
 Run `bin/trureturing-scribe filemap --release-actor-binding` from any working directory. It writes `{"ScribeReleaseCommands":"StrataLint.Scribe.ScribeReleaseCommands"}` to stdout and sends build diagnostics to stderr. The FILEMAP consumer can use this binding for `produced_by`, `consumed_by`, and `verified_by` under `Generated/scribe-release/**` only.
 
+Run `bin/trureturing-scribe filemap --sdk-actor-binding` to read the compiled types of `ScribeSdkAdmission` and `ScribeSdkBatch`. The former starts the SDK and evaluates its diagnostics. The latter creates the temporary projects under `build/scribe-sdk/`, reads their SARIF logs, and removes the batch directory.
+
 `bin/trureturing-scribe lean-inputs --paths-from FILE` runs the C# selector in a consumer checkout and writes one dotted Lean module per line. Use `-` to read the path manifest from standard input. Build and restore diagnostics go to stderr. SDK admission reads the fork’s architecture rules when that directory is present and otherwise uses the three rule files shipped with the renderer.
 
 The `actions/admit-truth-publication` action checks the downloaded record before the host uses its publishing credentials. The build's offline verifier supplies the SHA-256 of that exact record. The workflow supplies the report source commit and producer pin independently. The production Rust decision also consumes the protected-dev, repository and workflow-run observations. For a workflow completion event it requires success in the same repository. Scheduled and manual runs use the existing protected-branch conditions. An ineligible record exits 1. Invalid arguments exit 2.
