@@ -20,6 +20,9 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
     };
 
     internal static ReportProducerScope Read(RepositorySnapshot snapshot, string path)
+        => Read(snapshot, path, null);
+
+    private static ReportProducerScope Read(RepositorySnapshot snapshot, string path, IReadOnlySet<string>? publishedProjects)
     {
         try
         {
@@ -34,7 +37,7 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
             if (producer.Projects.Any(project => !project.EndsWith(".csproj", StringComparison.Ordinal)))
                 throw new InvalidDataException($"invalid producer project registration: {path}");
             foreach (var input in inputs)
-                if (!snapshot.TryGetFile(input, out _))
+                if (!snapshot.TryGetFile(input, out _) && publishedProjects?.Contains(input) != true)
                     throw new InvalidDataException($"producer {path} references absent input: {input}");
             _ = ScopeElement(NativeManifest(snapshot), producer.Scope);
             return producer;
@@ -48,7 +51,9 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
     internal static IReadOnlySet<string> RegisteredInputs(RepositorySnapshot snapshot, string path, RawChangeSet changes,
         string bindingPath, IReadOnlySet<string> publishedSources)
     {
-        var producer = Read(snapshot, path);
+        var publishedProjects = publishedSources.Where(source => source.EndsWith(".csproj", StringComparison.Ordinal))
+            .ToHashSet(StringComparer.Ordinal);
+        var producer = Read(snapshot, path, publishedProjects);
         try
         {
             var manifest = NativeManifest(snapshot);
@@ -82,7 +87,7 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
             if (publishedSources.Count != 0 && !bindingRequired)
                 throw new InvalidDataException($"{bindingPath}: published source binding must be a required literal input of {producer.Scope}");
             inputs.UnionWith(publishedSources);
-            var registry = EngineeringProjectRegistry.Read(snapshot);
+            var registry = EngineeringProjectRegistry.Read(snapshot, publishedProjects);
             inputs.UnionWith(registry.ProjectInputs(producer.Projects, current, changes.Paths.Select(file => file.Value)));
             return inputs;
         }
