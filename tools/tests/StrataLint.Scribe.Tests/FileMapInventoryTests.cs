@@ -22,6 +22,41 @@ public sealed class FileMapInventoryTests
     }
 
     [Fact]
+    public void ReportsOnlyTheCompiledReleaseCommandType()
+    {
+        using var output = new StringWriter();
+        using var errors = new StringWriter();
+
+        var exit = ScribeCli.Run(["filemap", "--release-actor-binding"], Path.GetTempPath(), output, errors);
+
+        Assert.True(exit == 0, errors.ToString());
+        Assert.Empty(errors.ToString());
+        using var result = JsonDocument.Parse(output.ToString());
+        var binding = Assert.Single(result.RootElement.EnumerateObject());
+        Assert.Equal("ScribeReleaseCommands", binding.Name);
+        Assert.Equal("StrataLint.Scribe.ScribeReleaseCommands", binding.Value.GetString());
+    }
+
+    [Theory]
+    [InlineData("--release-actor-binding", "filemap")]
+    [InlineData("filemap", "--release-actor-binding", "extra")]
+    [InlineData("filemap", "--release-actor-binding", "--release-actor-binding")]
+    [InlineData("filemap", "--release-actor-binding", "--actor-bindings")]
+    [InlineData("filemap", "--actor-bindings", "--release-actor-binding")]
+    [InlineData("filemap", "--check", "--release-actor-binding")]
+    public void RejectsInvalidReleaseActorQueryArguments(params string[] arguments)
+    {
+        using var output = new StringWriter();
+        using var errors = new StringWriter();
+
+        var exit = ScribeCli.Run(arguments, Path.GetTempPath(), output, errors);
+
+        Assert.Equal(2, exit);
+        Assert.Empty(output.ToString());
+        Assert.StartsWith("usage:", errors.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ListsRegisteredDocumentsFromTheWorkingTreeWithoutInstallingTheToolsArchive()
     {
         var root = Directory.CreateTempSubdirectory();
