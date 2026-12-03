@@ -6,6 +6,22 @@ namespace StrataLint.Scribe.Tests;
 public sealed class FileMapInventoryTests
 {
     [Fact]
+    public void ReportsTheCompiledTypesForTheTwoScribeFileMapRoles()
+    {
+        using var output = new StringWriter();
+        using var errors = new StringWriter();
+
+        var exit = ScribeCli.Run(["filemap", "--actor-bindings"], Path.GetTempPath(), output, errors);
+
+        Assert.Equal(0, exit);
+        Assert.Equal("", errors.ToString());
+        using var result = JsonDocument.Parse(output.ToString());
+        Assert.Equal(2, result.RootElement.EnumerateObject().Count());
+        Assert.Equal("StrataLint.Scribe.ScribeEmitter", result.RootElement.GetProperty("ScribeEmitter").GetString());
+        Assert.Equal("StrataLint.Scribe.ScribeScriptHost", result.RootElement.GetProperty("ScribeCompiler").GetString());
+    }
+
+    [Fact]
     public void ListsRegisteredDocumentsFromTheWorkingTreeWithoutInstallingTheToolsArchive()
     {
         var root = Directory.CreateTempSubdirectory();
