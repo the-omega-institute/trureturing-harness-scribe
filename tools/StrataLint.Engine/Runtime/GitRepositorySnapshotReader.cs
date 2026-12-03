@@ -12,6 +12,13 @@ internal static class GitRepositorySnapshotReader
     private const int MaximumGitOutputBytes = 64 * 1024 * 1024;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
+    internal static string WorktreeRoot(string workingDirectory)
+    {
+        var path = Git(workingDirectory, "rev-parse", "--show-toplevel");
+        // Git writes the absolute path followed by a single LF.
+        return StrictUtf8.GetString(path.AsSpan(0, path.Length - 1));
+    }
+
     // readContents only projects regular bodies, never entries or link bytes.
     // FILEMAP policy bytes are retained for the same structural validation and
     // effective inventory as the full reader. pathspecs bound enumeration itself:

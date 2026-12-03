@@ -17,37 +17,14 @@ public sealed class FileMapInventoryTests
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                 File.WriteAllText(file, bytes);
             }
-            void Git(params string[] args)
-            {
-                var start = new ProcessStartInfo("git") { WorkingDirectory = root.FullName };
-                foreach (var arg in args) start.ArgumentList.Add(arg);
-                using var git = Process.Start(start)!;
-                git.WaitForExit();
-                Assert.Equal(0, git.ExitCode);
-            }
-
-            Git("init", "--quiet");
+            Git(root.FullName, "init", "--quiet");
             Write("global.json", "{}");
             Write(".gitignore", "Blueprint/Ignored.scribe.cs\n");
             Write("Meta/tools-release.json", """{"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}""");
-            Write("Meta/FILEMAP.toml", """
-                schema_version = 6
-                files = [
-                  { pattern = "Blueprint/*.scribe.cs", exclude = ["Blueprint/Helper.scribe.cs"], kind = "data", admission_plane = "content", produced_by = "none", consumed_by = ["ScribeEmitter"], verified_by = ["ScribeCompiler"], artifact_id = "none", runtime_disposition = "committed-source" },
-                ]
-                [residence_policy]
-                case_id = "RESIDENCE-EPOCH"
-                desired = "data-must-live-outside-tools"
-                known_violation_count = 0
-                status = "closed"
-                [evidence.artifact_kinds."md"]
-                profile = "opaque-text"
-                selectors = ["result"]
-                path_selectors = ["formal"]
-                """ + "\n");
+            Write("Meta/FILEMAP.toml", Manifest);
             foreach (var name in new[] { "Tracked", "Missing", "New", "Helper", "Ignored" })
                 Write("Blueprint/" + name + ".scribe.cs", "");
-            Git("add", "Blueprint/Tracked.scribe.cs", "Blueprint/Missing.scribe.cs");
+            Git(root.FullName, "add", "Blueprint/Tracked.scribe.cs", "Blueprint/Missing.scribe.cs");
             File.Delete(Path.Combine(root.FullName, "Blueprint/Missing.scribe.cs"));
 
             using var output = new StringWriter();
@@ -71,4 +48,66 @@ public sealed class FileMapInventoryTests
             root.Delete(recursive: true);
         }
     }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void UsesTheNestedGitCheckoutWhenProjectMarkersAreMissing(bool hasSdk, bool hasBlueprint)
+    {
+        var outer = Directory.CreateTempSubdirectory();
+        try
+        {
+            Git(outer.FullName, "init", "--quiet");
+            File.WriteAllText(Path.Combine(outer.FullName, "global.json"), "{}");
+            File.WriteAllText(Path.Combine(outer.CreateSubdirectory("Meta").FullName, "FILEMAP.toml"), Manifest);
+            File.WriteAllText(Path.Combine(outer.CreateSubdirectory("Blueprint").FullName, "Outer.scribe.cs"), "");
+
+            var inner = outer.CreateSubdirectory("candidate");
+            Git(inner.FullName, "init", "--quiet");
+            var meta = inner.CreateSubdirectory("Meta");
+            File.WriteAllText(Path.Combine(meta.FullName, "FILEMAP.toml"), Manifest);
+            if (hasSdk) File.WriteAllText(Path.Combine(inner.FullName, "global.json"), "{}");
+            if (hasBlueprint)
+                File.WriteAllText(Path.Combine(inner.CreateSubdirectory("Blueprint").FullName, "Inner.scribe.cs"), "");
+
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            var exit = ScribeCli.Run(["filemap", "--generated-artifacts"], meta.FullName, output, error);
+            Assert.True(exit == 0, error.ToString());
+            using var result = JsonDocument.Parse(output.ToString());
+            var paths = result.RootElement.EnumerateArray().Select(item => item.GetProperty("path").GetString());
+            string[] fixedPaths = ["Generated/FILEMAP.md", "tools/Generated/scribe-emissions.v1.json"];
+            Assert.Equal(hasBlueprint ? ["Blueprint/Inner.md", .. fixedPaths] : fixedPaths, paths);
+        }
+        finally
+        {
+            outer.Delete(recursive: true);
+        }
+    }
+
+    private static void Git(string root, params string[] arguments)
+    {
+        var start = new ProcessStartInfo("git") { WorkingDirectory = root };
+        foreach (var arg in arguments) start.ArgumentList.Add(arg);
+        using var git = Process.Start(start)!;
+        git.WaitForExit();
+        Assert.Equal(0, git.ExitCode);
+    }
+
+    private const string Manifest = """
+        schema_version = 6
+        files = [
+          { pattern = "Blueprint/*.scribe.cs", exclude = ["Blueprint/Helper.scribe.cs"], kind = "data", admission_plane = "content", produced_by = "none", consumed_by = ["ScribeEmitter"], verified_by = ["ScribeCompiler"], artifact_id = "none", runtime_disposition = "committed-source" },
+        ]
+        [residence_policy]
+        case_id = "RESIDENCE-EPOCH"
+        desired = "data-must-live-outside-tools"
+        known_violation_count = 0
+        status = "closed"
+        [evidence.artifact_kinds."md"]
+        profile = "opaque-text"
+        selectors = ["result"]
+        path_selectors = ["formal"]
+        """ + "\n";
 }
