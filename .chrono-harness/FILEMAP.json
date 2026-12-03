@@ -182,6 +182,10 @@
         {
           "kind": "test-execution",
           "to": "test:setup-proof"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:resource-publication-tests"
         }
       ],
       "verification": {
@@ -512,7 +516,12 @@
       "owner": "host",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": []
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:resource-publication-tests"
+        }
+      ]
     },
     {
       "path": ".github/workflows/verify-truth-release.yml",
@@ -643,6 +652,26 @@
       "surface": "product",
       "cost": "unmeasured",
       "edges": []
+    },
+    {
+      "path": "bin/trureturing-scribe-publish",
+      "owner": "resource-publication",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:resource-publication-tests"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "file:verification/resource-publication.rs"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "file:bin/trureturing-scribe"
+        }
+      ]
     },
     {
       "path": "global.json",
@@ -3426,6 +3455,39 @@
           "to": "test:scribe-tests"
         }
       ]
+    },
+    {
+      "path": "verification/resource-publication.rs",
+      "owner": "resource-publication",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:resource-publication-tests"
+        }
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "verification/resource-publication.rs",
+            "operation": "verify.resource-publication-source"
+          }
+        ]
+      }
+    },
+    {
+      "path": "verification/test-resource-publication.sh",
+      "owner": "resource-publication-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:resource-publication-tests"
+        }
+      ]
     }
   ],
   "project_edges": [],
@@ -3446,6 +3508,18 @@
       ],
       "timeout_seconds": 600,
       "output_limit_bytes": 2097152
+    },
+    "test:resource-publication-tests": {
+      "operations": [
+        "verify.resource-publication-source",
+        "prepare.resource-publication-tests",
+        "build.resource-publication-tests",
+        "test.resource-publication-native",
+        "build.resource-publication-cli",
+        "test.resource-publication-cli"
+      ],
+      "timeout_seconds": 300,
+      "output_limit_bytes": 2097152
     }
   },
   "cost_models": {
@@ -3464,6 +3538,10 @@
     },
     {
       "test": "scribe-tests",
+      "cost": "unmeasured"
+    },
+    {
+      "test": "resource-publication-tests",
       "cost": "unmeasured"
     }
   ]

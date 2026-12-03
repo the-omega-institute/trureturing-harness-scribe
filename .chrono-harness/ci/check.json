@@ -53,6 +53,12 @@
           "test:scribe-tests"
         ],
         "report_path": ".chrono-harness/state/scribe/check.json"
+      },
+      "resource-publication": {
+        "tests": [
+          "test:resource-publication-tests"
+        ],
+        "report_path": ".chrono-harness/state/resource-publication/check.json"
       }
     },
     "shared_operations": {}

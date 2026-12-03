@@ -19,7 +19,8 @@
   "integration": {
     "tests": [
       "setup-proof",
-      "scribe-tests"
+      "scribe-tests",
+      "resource-publication-tests"
     ],
     "bind": [
       "base",

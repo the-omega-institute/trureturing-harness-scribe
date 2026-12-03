@@ -6,7 +6,9 @@
     "setup",
     "setup-proof",
     "scribe",
-    "scribe-tests"
+    "scribe-tests",
+    "resource-publication",
+    "resource-publication-tests"
   ],
   "projects": [
     {
@@ -117,6 +119,99 @@
           "tool": "sh",
           "argv": [
             ".chrono-harness/verification/check.sh"
+          ]
+        }
+      }
+    },
+    {
+      "id": "resource-publication",
+      "language": "sh",
+      "path": "bin/trureturing-scribe-publish",
+      "test_script": "resource-publication-tests",
+      "actions": {
+        "verify": {
+          "operation": "verify.resource-publication-source",
+          "tool": "verus",
+          "argv": [
+            "--crate-type=lib",
+            "--no-cheating",
+            "--no-external-by-default",
+            "--num-threads",
+            "2",
+            "--output-json",
+            "--compile",
+            "--emit=link={operation_state}/verify.resource-publication-source.rlib,dep-info={operation_state}/verify.resource-publication-source.rlib.d",
+            "verification/resource-publication.rs",
+            "-o",
+            "{operation_state}/verify.resource-publication-source.rlib",
+            "-Zchecksum-hash-algorithm=sha256"
+          ],
+          "output_contract": {
+            "version": "0.2026.04.24.f8e1704",
+            "commit": "f8e17045c4ac17a02e566b8997070f2eecc255be"
+          }
+        }
+      }
+    },
+    {
+      "id": "resource-publication-tests",
+      "language": "sh",
+      "path": "verification/test-resource-publication.sh",
+      "tests_for": "resource-publication",
+      "actions": {
+        "prepare": {
+          "operation": "prepare.resource-publication-tests",
+          "tool": "sh",
+          "argv": [
+            "-c",
+            "mkdir -p .chrono-harness/state/resource-publication"
+          ]
+        },
+        "build-tests": {
+          "operation": "build.resource-publication-tests",
+          "tool": "rustup",
+          "argv": [
+            "run",
+            "1.95.0",
+            "rustc",
+            "--edition=2021",
+            "--test",
+            "--crate-name",
+            "resource_publication",
+            "verification/resource-publication.rs",
+            "-o",
+            ".chrono-harness/state/resource-publication/test-resource-publication"
+          ]
+        },
+        "test-native": {
+          "operation": "test.resource-publication-native",
+          "tool": "sh",
+          "argv": [
+            "-c",
+            "exec .chrono-harness/state/resource-publication/test-resource-publication"
+          ]
+        },
+        "build-cli": {
+          "operation": "build.resource-publication-cli",
+          "tool": "rustup",
+          "argv": [
+            "run",
+            "1.95.0",
+            "rustc",
+            "--edition=2021",
+            "--crate-name",
+            "resource_publication",
+            "verification/resource-publication.rs",
+            "-o",
+            ".chrono-harness/state/resource-publication/resource-publication"
+          ]
+        },
+        "execute": {
+          "operation": "test.resource-publication-cli",
+          "tool": "bash",
+          "argv": [
+            "verification/test-resource-publication.sh",
+            ".chrono-harness/state/resource-publication/resource-publication"
           ]
         }
       }

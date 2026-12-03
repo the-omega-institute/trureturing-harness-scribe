@@ -209,6 +209,24 @@
         "--version"
       ],
       "expected_version": null
+    },
+    {
+      "id": "bash",
+      "program": "bash",
+      "resolution": "PATH-once",
+      "version_argv": [
+        "--version"
+      ],
+      "expected_version": null
+    },
+    {
+      "id": "rustup",
+      "program": "rustup",
+      "resolution": "PATH-once",
+      "version_argv": [
+        "--version"
+      ],
+      "expected_version": null
     }
   ],
   "semantic_fields": [],
@@ -336,6 +354,12 @@
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/obj/",
       "owner": "scribe-tests",
+      "kind": "build-output",
+      "tracked": false
+    },
+    {
+      "path": ".chrono-harness/state/resource-publication/",
+      "owner": "resource-publication-tests",
       "kind": "build-output",
       "tracked": false
     }
