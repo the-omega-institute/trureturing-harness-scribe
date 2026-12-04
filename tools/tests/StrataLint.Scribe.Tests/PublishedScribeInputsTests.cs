@@ -56,6 +56,54 @@ public sealed class PublishedScribeInputsTests
             SnapshotDecoder.Decode(RawRepositorySnapshot.Create([catalog]))).Snapshot;
         var error = Assert.Throws<InvalidDataException>(() => EngineeringProjectRegistry.Read(missing, [project]));
         Assert.Contains(other, error.Message);
+
+        const string producer = "Meta/ReportProducers/lean-report.json";
+        var declaration = RawRepositoryEntry.FromText(producer, JsonSerializer.Serialize(
+            new { schema = "report-producer-scope-v2", registration = "lean-report-inputs.json", scope = "lean-report", projects = new[] { other } }));
+        var changes = RawChangeSet.Create([project, other]);
+        var scope = """{"producer_scopes":{"lean-report":{"include":[],"exclude":[]}},"inspector_sources":{"include":[],"exclude":[]}}""";
+        IReadOnlySet<string> Inputs(string native)
+        {
+            var entry = RawRepositoryEntry.FromText(ReportProducerScope.InputManifest, native);
+            var candidate = Assert.IsType<SnapshotDecodeOutcome.Decoded>(
+                SnapshotDecoder.Decode(RawRepositorySnapshot.Create([catalog, otherProject, declaration, entry]))).Snapshot;
+            return ReportProducerScope.RegisteredInputs(candidate, producer, changes, "unused", new HashSet<string>(),
+                null, "", "", null, engineeringProjectInventory: new HashSet<string> { project });
+        }
+        var selected = Inputs(scope);
+        Assert.Contains(other, selected);
+        Assert.DoesNotContain(project, selected);
+        var independent = """{"producer_scopes":{"lean-report":{"include":[],"exclude":[]}},"inspector_sources":{"include":[{"pattern":"tools/StrataLint.Scribe/*.csproj","optional":false}],"exclude":[]}}""";
+        Assert.Contains("no files after exclusions", Assert.Throws<InvalidDataException>(() => Inputs(independent)).Message);
+    }
+
+    [Theory]
+    [InlineData("100644", "tools/Core/Core.csproj", true)]
+    [InlineData("100755", "tools/Test/Test.csproj", true)]
+    [InlineData("120000", "tools/Core/Core.csproj", false)]
+    [InlineData("100644", "tools/../Core.csproj", false)]
+    [InlineData("100644", "tools/Core/Core.cs", false)]
+    public void EngineeringInventoryAuthenticatesOriginalProjectIdentities(string mode, string path, bool valid)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var line = $"{mode}\t{new string('1', 64)}\t{path}\n";
+            var filename = Path.Combine(directory.FullName, "engineering-project-files.txt");
+            File.WriteAllText(filename, line);
+            var hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(filename)));
+            var binding = JsonSerializer.Serialize(new { schema = "engineering-project-inventory-v1", manifest_sha256 = hash });
+            if (valid)
+                Assert.Equal([path], PublishedLeanProject.ReadEngineeringInventory(directory.FullName, binding));
+            else
+                Assert.Throws<InvalidDataException>(() => PublishedLeanProject.ReadEngineeringInventory(directory.FullName, binding));
+            File.AppendAllText(filename, line);
+            Assert.Throws<InvalidDataException>(() => PublishedLeanProject.ReadEngineeringInventory(directory.FullName, binding));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Fact]
@@ -82,6 +130,7 @@ public sealed class PublishedScribeInputsTests
     [InlineData(PublishedLeanProject.AnalyzerManifest)]
     [InlineData(PublishedLeanProject.InspectorManifest)]
     [InlineData(PublishedLeanProject.InspectorModulesManifest)]
+    [InlineData(PublishedLeanProject.EngineeringInventoryManifest)]
     [InlineData(PublishedLeanProject.ReportShellManifest)]
     public void RegisteringRuntimeInputsRequiresThePublishedRuntime(string manifest)
     {
