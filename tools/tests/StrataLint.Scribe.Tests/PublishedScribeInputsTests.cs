@@ -81,6 +81,7 @@ public sealed class PublishedScribeInputsTests
     [InlineData(PublishedLeanProject.LeanLockManifest)]
     [InlineData(PublishedLeanProject.AnalyzerManifest)]
     [InlineData(PublishedLeanProject.InspectorManifest)]
+    [InlineData(PublishedLeanProject.ReportShellManifest)]
     public void RegisteringRuntimeInputsRequiresThePublishedRuntime(string manifest)
     {
         var entry = RawRepositoryEntry.FromText(manifest, "{}");
@@ -155,6 +156,15 @@ public sealed class PublishedScribeInputsTests
         {
             root.Delete(true);
         }
+    }
+
+    [Fact]
+    public void ReportShellsRequireTheRegisteredWorkspaceProfile()
+    {
+        var snapshot = Snapshot(Asset, KatexSha256);
+        const string binding = """{"schema":"report-shell-inputs-v1","provenance_sha256":"","files_sha256":""}""";
+        var error = Assert.Throws<InvalidDataException>(() => PublishedLeanProject.ReadReportShellFiles(snapshot, null, binding));
+        Assert.Contains(PublishedLeanProject.ReportWorkspaceProfile, error.Message);
     }
 
     [Fact]

@@ -23,10 +23,18 @@ case "${1:-}" in
         runtime=$(mise -q -C "$root" exec http:trureturing-compiled-judge-runtime -- /bin/sh -c 'command -v trureturing-compiled-judge-runtime')
         export TRURETURING_LEAN_MANAGED_RUNTIME="${runtime%/*}"
       fi
+      if [[ -f "$root/Meta/ReportProducers/report-shell-inputs.json" ]]; then
+        workspace=$(mise -q -C "$root/Meta/frozen-workspace" exec http:trureturing-compiled-judge-runtime -- /bin/sh -c 'command -v trureturing-compiled-judge-runtime')
+        export TRURETURING_SCRIBE_REPORT_WORKSPACE="${workspace%/*}"
+      fi
       exec dotnet "$cli" "$@"
     fi
     build_cli
     if [[ "$1" == filemap ]]; then
+      if [[ -f "$root/Meta/ReportProducers/report-shell-inputs.json" ]]; then
+        workspace=$(mise -q -C "$root/Meta/frozen-workspace" exec http:trureturing-compiled-judge-runtime -- /bin/sh -c 'command -v trureturing-compiled-judge-runtime')
+        export TRURETURING_SCRIBE_REPORT_WORKSPACE="${workspace%/*}"
+      fi
       exec dotnet "$cli" "$@"
     fi
     output="$root/Generated/scribe-release"

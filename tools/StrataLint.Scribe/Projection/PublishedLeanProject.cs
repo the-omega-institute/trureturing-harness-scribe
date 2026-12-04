@@ -20,6 +20,9 @@ internal static class PublishedLeanProject
     internal const string TruthBuildManifest = "Meta/ReportProducers/truth-build-inputs.json";
     internal const string LeanLockManifest = "Meta/ReportProducers/lean-build-lock.json";
     internal const string AnalyzerManifest = "Meta/ReportProducers/managed-analyzer-inputs.json";
+    internal const string ReportShellManifest = "Meta/ReportProducers/report-shell-inputs.json";
+    internal const string ReportWorkspaceProfile = "Meta/frozen-workspace/mise.toml";
+    internal const string ReportWorkspaceEnvironment = "TRURETURING_SCRIBE_REPORT_WORKSPACE";
     internal const string InspectorManifest = "Meta/ReportProducers/inspector-report-inputs.json";
     internal const string SourcesPattern = "tools/StrataLint.Lean/**/*.cs";
     internal const string ProjectPath = "tools/StrataLint.Lean/StrataLint.Lean.csproj";
@@ -55,6 +58,7 @@ internal static class PublishedLeanProject
         "tools/Architecture/BannedSymbols.Determinism.txt",
         "tools/Architecture/BannedSymbols.Guid.txt",
     ];
+    private sealed record ReportShellBinding(string Schema, string ProvenanceSha256, string FilesSha256);
     private sealed record InspectorBinding(string Schema, string ManifestSha256, string FilesSha256);
     private sealed record AnalyzerBinding(string Schema, Dictionary<string, string> Files);
     private sealed record BuildInputs(string Schema, string LockSha256, string? ProjectSha256 = null);
@@ -73,6 +77,7 @@ internal static class PublishedLeanProject
         var dependencies = Dependencies.Where(project => snapshot.TryGetFile(project.Manifest, out _)).ToArray();
         var builds = BuildProjects.Where(project => snapshot.TryGetFile(project.Manifest, out _)).ToArray();
         var hasAnalyzers = snapshot.TryGetFile(AnalyzerManifest, out var analyzerEntry);
+        var hasShells = snapshot.TryGetFile(ReportShellManifest, out var shellEntry);
         var hasInspector = snapshot.TryGetFile(InspectorManifest, out var inspectorEntry);
         var hasSelector = snapshot.TryGetFile(SelectorManifest, out var selectorEntry);
         if (!snapshot.TryGetFile(ManifestPath, out var declaration))
@@ -81,13 +86,14 @@ internal static class PublishedLeanProject
             if (dependencies.Length != 0) throw new InvalidDataException($"{dependencies[0].Manifest}: missing runtime registration {ManifestPath}");
             if (builds.Length != 0) throw new InvalidDataException($"{builds[0].Manifest}: missing runtime registration {ManifestPath}");
             if (hasAnalyzers) throw new InvalidDataException($"{AnalyzerManifest}: missing runtime registration {ManifestPath}");
+            if (hasShells) throw new InvalidDataException($"{ReportShellManifest}: missing runtime registration {ManifestPath}");
             if (hasInspector) throw new InvalidDataException($"{InspectorManifest}: missing runtime registration {ManifestPath}");
             if (hasSelector) throw new InvalidDataException($"{SelectorManifest}: missing runtime registration {ManifestPath}");
             return null;
         }
         if (string.IsNullOrEmpty(runtime))
         {
-            if (!hasSources && !hasInspector && !hasAnalyzers && builds.Length == 0 && dependencies.Length == 0 && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
+            if (!hasSources && !hasShells && !hasInspector && !hasAnalyzers && builds.Length == 0 && dependencies.Length == 0 && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
                 return null;
             throw new InvalidDataException($"{ManifestPath}: missing installed Lean managed runtime");
         }
@@ -168,6 +174,12 @@ internal static class PublishedLeanProject
                 moduleSources = ReadInspectorFiles(snapshot, runtime, inspectorEntry!.Text, inputs);
                 inputs.Add(InspectorManifest);
             }
+            if (hasShells)
+            {
+                inputs.UnionWith(ReadReportShellFiles(snapshot, Environment.GetEnvironmentVariable(ReportWorkspaceEnvironment), shellEntry!.Text));
+                inputs.Add(ReportWorkspaceProfile);
+                inputs.Add(ReportShellManifest);
+            }
             return new(inputs, sources, moduleSources);
         }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or BadImageFormatException)
@@ -211,6 +223,32 @@ internal static class PublishedLeanProject
                 RepositorySnapshot.Create(snapshot.Files.AddRange(decoded.Snapshot.Files), snapshot.PathInventory),
             SnapshotDecodeOutcome.InfrastructureFailure failure => throw new InvalidDataException(failure.Message),
         };
+    }
+
+    internal static string[] ReadReportShellFiles(RepositorySnapshot snapshot, string? workspace, string declaration)
+    {
+        var binding = JsonSerializer.Deserialize<ReportShellBinding>(declaration, Options);
+        if (binding?.Schema != "report-shell-inputs-v1")
+            throw new InvalidDataException($"{ReportShellManifest}: invalid report shell registration");
+        if (!snapshot.TryGetFile(ReportWorkspaceProfile, out _) || string.IsNullOrEmpty(workspace))
+            throw new InvalidDataException($"{ReportShellManifest}: missing installed report workspace or {ReportWorkspaceProfile}");
+        var provenance = File.ReadAllBytes(Path.Combine(workspace, "provenance.json"));
+        if (Convert.ToHexStringLower(SHA256.HashData(provenance)) != binding.ProvenanceSha256)
+            throw new InvalidDataException($"{ReportShellManifest}: report workspace provenance checksum does not match");
+        var files = ReportProducerScope.ReportShellFiles(snapshot);
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var path in files)
+        {
+            var installed = Path.Combine(workspace, path);
+            using var entry = File.OpenRead(installed);
+            if (OperatingSystem.IsWindows()) throw new InvalidDataException($"{ReportShellManifest}: unsupported runtime platform");
+            var executable = (File.GetUnixFileMode(installed) & UnixFileMode.UserExecute) != 0;
+            var hash = Convert.ToHexStringLower(SHA256.HashData(entry));
+            digest.AppendData(Encoding.UTF8.GetBytes(path + "\0" + (executable ? "100755" : "100644") + "\0" + hash + "\n"));
+        }
+        if (Convert.ToHexStringLower(digest.GetHashAndReset()) != binding.FilesSha256)
+            throw new InvalidDataException($"{ReportShellManifest}: report shell input checksum does not match");
+        return files;
     }
 
     private static IReadOnlyDictionary<string, string> AnalyzerDigests(string declaration)
