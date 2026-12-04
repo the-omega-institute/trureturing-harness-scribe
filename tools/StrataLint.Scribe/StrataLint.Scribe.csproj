@@ -16,6 +16,7 @@
           Link="Scripting/Microsoft.CodeAnalysis.CSharp.BannedApiAnalyzers.dll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Architecture/BannedSymbols*.txt" Link="Scripting/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Architecture/ScribeScriptAllowlist.txt" Link="Scripting/ScribeScriptAllowlist.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../libexec/tools-release-members-*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../verification/resource-manifest.rs" LogicalName="resource-manifest.rs" />
     <EmbeddedResource Include="$(MSBuildProjectFullPath)" LogicalName="scribe-build-project.xml" ProducerSource="tools/StrataLint.Scribe/$(MSBuildProjectFile)" />
     <EmbeddedResource Include="packages.lock.json" LogicalName="scribe-packages.lock.json" ProducerSource="tools/StrataLint.Scribe/packages.lock.json" />

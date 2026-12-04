@@ -27,19 +27,32 @@ internal sealed class ToolsRelease
         return File.Exists(path) ? Read(root, File.ReadAllBytes(path)) : null;
     }
 
-    private static ToolsRelease Read(string root, ReadOnlyMemory<byte> pin)
+    private static string ReadDigest(ReadOnlyMemory<byte> pin)
     {
         using var document = JsonDocument.Parse(pin);
         var digest = document.RootElement.GetProperty("sha256").GetString();
-        if (digest is not { Length: 64 } || digest.Any(ch => !char.IsAsciiHexDigitLower(ch)))
+        if (!IsDigest(digest))
             throw new InvalidDataException($"invalid SHA-256 in {PinPath}");
+        return digest!;
+    }
+
+    private static bool IsDigest(string? digest) =>
+        digest is { Length: 64 } && digest.All(char.IsAsciiHexDigitLower);
+
+    private static string ArchivePath(string root, string digest) =>
+        Path.Combine(root, "build", "tools-releases", digest + ".tar.gz");
+
+    internal static ToolsRelease ReadArchive(string path, string digest, bool verifyCachedArchive)
+    {
+        if (!IsDigest(digest)) throw new InvalidDataException("invalid tools archive SHA-256");
         lock (CacheLock)
         {
-            if (Cache.TryGetValue(digest, out var cached)) return cached;
-            var path = Path.Combine(root, "build", "tools-releases", digest + ".tar.gz");
+            Cache.TryGetValue(digest, out var cached);
+            if (cached is not null && !verifyCachedArchive) return cached;
             using var archive = File.OpenRead(path);
             if (Convert.ToHexStringLower(SHA256.HashData(archive)) != digest)
                 throw new InvalidDataException($"tools release digest mismatch: {path}");
+            if (cached is not null) return cached;
             archive.Position = 0;
             using var gzip = new GZipStream(archive, CompressionMode.Decompress);
             using var tar = new TarReader(gzip);
@@ -62,22 +75,92 @@ internal sealed class ToolsRelease
         }
     }
 
+    private static ToolsRelease Read(string root, ReadOnlyMemory<byte> pin, bool verifyCachedArchive = false)
+    {
+        var digest = ReadDigest(pin);
+        return ReadArchive(ArchivePath(root, digest), digest, verifyCachedArchive);
+    }
+
     internal static IEnumerable<(string Path, RawChangeKind Kind)> Changes(string root, string revision)
     {
-        if (revision.Length != 40 || !revision.All(char.IsAsciiHexDigit))
-            throw new InvalidDataException("a tools release change requires the full base commit SHA");
+        RequireFullRevision(revision);
         var previous = GitRepositorySnapshotReader.ReadRevision(root, revision, ["tools"], includeInventory: true);
         var current = GitRepositorySnapshotReader.ReadCurrent(root, pathspecs: ["tools"]);
         return Changes(previous, current);
     }
 
+    internal static IEnumerable<(string Path, RawChangeKind Kind)> PlannerChanges(string root, string revision,
+        Func<string, bool, ImmutableArray<string>?> removedMembers)
+    {
+        RequireFullRevision(revision);
+        var previous = GitRepositorySnapshotReader.ReadRevision(root, revision, ["tools"],
+            includeInventory: true, expandToolsRelease: false);
+        if (previous.Entries.FirstOrDefault(entry => entry.Path == PinPath) is { } pin)
+        {
+            RequireNoTrackedTools(previous);
+            var digest = ReadDigest(pin.Bytes.AsMemory());
+            var archive = ArchivePath(root, digest);
+            if (IsPlannerPathAbsent(Path.Combine(root, PinPath)) && IsPlannerPathAbsent(archive))
+            {
+                var names = GitRepositorySnapshotReader.ReadCurrent(root, readContents: static _ => false,
+                    pathspecs: ["tools"]);
+                if (removedMembers(digest, names.Entries.Any(entry => IsTool(entry.Path))) is { } removed
+                    && IsPlannerPathAbsent(archive))
+                    return removed.Select(path => (path, RawChangeKind.Deleted));
+            }
+        }
+        previous = AtRevision(root, previous, IsTool, static _ => true, verifyCachedArchive: true);
+        return Changes(previous, GitRepositorySnapshotReader.ReadCurrent(root, pathspecs: ["tools"]));
+    }
+
+    internal static bool IsPlannerPathAbsent(string path)
+    {
+        // The leaf probe can report a missing path when an ancestor blocks traversal.
+        // Walk back to the first existing entry and let the comparator handle obstructions.
+        try
+        {
+            for (string? probe = path; probe is not null; probe = Path.GetDirectoryName(probe))
+            {
+                FileAttributes attributes;
+                try { attributes = File.GetAttributes(probe); }
+                catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    continue;
+                }
+
+                if (probe == path || (attributes & FileAttributes.Directory) == 0)
+                    return false;
+                return (attributes & FileAttributes.ReparsePoint) == 0
+                    || Directory.ResolveLinkTarget(probe, returnFinalTarget: true) is { Exists: true };
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+        return false;
+    }
+
+    private static void RequireFullRevision(string revision)
+    {
+        if (revision.Length != 40 || !revision.All(char.IsAsciiHexDigit))
+            throw new InvalidDataException("a tools release change requires the full base commit SHA");
+    }
+
+    internal static bool IsTool(string path) => path.StartsWith("tools/", StringComparison.Ordinal);
+
+    private static void RequireNoTrackedTools(RawRepositorySnapshot snapshot)
+    {
+        if (snapshot.Entries.Any(entry => IsTool(entry.Path)))
+            throw new InvalidDataException("revision contains both tracked tools and a tools release pin");
+    }
+
     internal static IEnumerable<(string Path, RawChangeKind Kind)> Changes(
         RawRepositorySnapshot previous, RawRepositorySnapshot current)
     {
-        const string prefix = "tools/";
-        var oldFiles = previous.Entries.Where(entry => entry.Path.StartsWith(prefix, StringComparison.Ordinal))
+        var oldFiles = previous.Entries.Where(entry => IsTool(entry.Path))
             .ToDictionary(entry => entry.Path, StringComparer.Ordinal);
-        var newFiles = current.Entries.Where(entry => entry.Path.StartsWith(prefix, StringComparison.Ordinal))
+        var newFiles = current.Entries.Where(entry => IsTool(entry.Path))
             .ToDictionary(entry => entry.Path, StringComparer.Ordinal);
         var oldModes = previous.PathInventory.ToDictionary(entry => entry.Path, entry => entry.EffectiveMode, StringComparer.Ordinal);
         var newModes = current.PathInventory.ToDictionary(entry => entry.Path, entry => entry.EffectiveMode, StringComparer.Ordinal);
@@ -94,13 +177,12 @@ internal sealed class ToolsRelease
 
     internal static RawRepositorySnapshot AtRevision(string root, RawRepositorySnapshot snapshot,
         Func<string, bool> select, Func<string, bool> readContents,
-        Action<string, ReadOnlyMemory<byte>>? observeContentDigest = null)
+        Action<string, ReadOnlyMemory<byte>>? observeContentDigest = null, bool verifyCachedArchive = false)
     {
         var pin = snapshot.Entries.FirstOrDefault(entry => entry.Path == PinPath);
         if (pin is null) return snapshot;
-        if (snapshot.Entries.Any(entry => entry.Path.StartsWith("tools/", StringComparison.Ordinal)))
-            throw new InvalidDataException("revision contains both tracked tools and a tools release pin");
-        var release = Read(root, pin.Bytes.AsMemory());
+        RequireNoTrackedTools(snapshot);
+        var release = Read(root, pin.Bytes.AsMemory(), verifyCachedArchive);
         var entries = snapshot.Entries.Where(entry => entry.Path != PinPath || select(entry.Path))
             .Select(entry => entry.Path == PinPath && !readContents(PinPath)
                 ? entry with { Bytes = [], ContentWasRead = false } : entry).ToList();

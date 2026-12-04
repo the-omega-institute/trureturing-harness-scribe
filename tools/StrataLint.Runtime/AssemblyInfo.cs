@@ -17,6 +17,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("StrataLint.RepositoryTopology.Tests")]
 [assembly: InternalsVisibleTo("StrataLint.ResourceObservation.Tests")]
 [assembly: InternalsVisibleTo("StrataLint.Runtime.Tests")]
+[assembly: InternalsVisibleTo("StrataLint.Scribe")]
 [assembly: InternalsVisibleTo("StrataLint.ScriptTests")]
 [assembly: InternalsVisibleTo("StrataLint.TestEvidence")]
 [assembly: InternalsVisibleTo("StrataLint.Tests")]
