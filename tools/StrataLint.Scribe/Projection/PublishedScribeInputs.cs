@@ -2,7 +2,6 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using StrataLint.Engine;
@@ -66,7 +65,6 @@ internal static class PublishedScribeInputs
     {
         const string project = "tools/StrataLint.Scribe/";
         const string reader = project + "Projection/PublishedScribeInputs.cs";
-        var sha256 = new Guid("8829d00f-11b8-4213-878b-770e8597ac16");
         using var binary = new PEReader(File.OpenRead(assembly.Location));
         var embedded = binary.ReadDebugDirectory().Single(entry => entry.Type == DebugDirectoryEntryType.EmbeddedPortablePdb);
         using var symbols = binary.ReadEmbeddedPortablePdbDebugDirectoryData(embedded);
@@ -79,25 +77,6 @@ internal static class PublishedScribeInputs
         // The reader's own compiler document locates this project under checkout and SDK path mappings.
         var anchor = documents.Single(item => item.Name == reader || item.Name.EndsWith("/" + reader, StringComparison.Ordinal));
         var root = anchor.Name[..^reader.Length];
-        var entries = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (name, document) in documents)
-        {
-            if (!name.StartsWith(root + project, StringComparison.Ordinal) || !name.EndsWith(".cs", StringComparison.Ordinal))
-                continue;
-            var path = name[root.Length..];
-            if (path.Split('/').Any(part => part is "obj" or "bin")) continue;
-            if (!RepoPath.TryCreate(path, out _) || metadata.GetGuid(document.HashAlgorithm) != sha256)
-                throw new InvalidDataException($"{ManifestPath}: invalid compiled Scribe source: {path}");
-            var hash = metadata.GetBlobBytes(document.Hash);
-            if (hash.Length != SHA256.HashSizeInBytes || !entries.TryAdd(path, Convert.ToHexStringLower(hash)))
-                throw new InvalidDataException($"{ManifestPath}: invalid or duplicate compiled Scribe source: {path}");
-        }
-
-        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var (path, hash) in entries)
-            digest.AppendData(Encoding.UTF8.GetBytes(path + "\0" + hash + "\n"));
-        if (Convert.ToHexStringLower(digest.GetHashAndReset()) != expected)
-            throw new InvalidDataException($"{ManifestPath}: compiled Scribe project source checksum does not match");
-        return entries.Keys;
+        return CompiledProjectDocuments.Read(metadata, root, project, expected, ManifestPath, "Scribe");
     }
 }
