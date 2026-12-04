@@ -12,9 +12,12 @@ internal static class PublishedLeanProject
     internal const string ManifestPath = "Meta/ReportProducers/lean-managed-project.json";
     internal const string ProfilePath = ".config/mise/conf.d/compiled-judge-runtime.toml";
     internal const string ProjectPath = "tools/StrataLint.Lean/StrataLint.Lean.csproj";
+    internal const string SelectorManifest = "Meta/ReportProducers/lean-report-selector.json";
+    internal const string ReportSelector = "tools/scripts/report/lean-report-selection.py";
     internal const string EnvironmentKey = "TRURETURING_LEAN_MANAGED_RUNTIME";
 
     private sealed record Binding(string Schema, string ProvenanceSha256, Dictionary<string, string> AssemblySha256);
+    private sealed record SelectorBinding(string Schema, string Sha256);
     private sealed record Provenance(string Source, string Revision, string ManagedProject, string DotnetSdk);
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -24,12 +27,18 @@ internal static class PublishedLeanProject
         AllowDuplicateProperties = false,
     };
 
-    internal static string? Read(RepositorySnapshot snapshot, string? runtime)
+    internal static IReadOnlySet<string>? Read(RepositorySnapshot snapshot, string? runtime)
     {
-        if (!snapshot.TryGetFile(ManifestPath, out var declaration)) return null;
+        var hasSelector = snapshot.TryGetFile(SelectorManifest, out var selectorEntry);
+        if (!snapshot.TryGetFile(ManifestPath, out var declaration))
+        {
+            if (hasSelector) throw new InvalidDataException($"{SelectorManifest}: missing runtime registration {ManifestPath}");
+            return null;
+        }
         if (string.IsNullOrEmpty(runtime))
         {
-            if (snapshot.TryGetFile(ProjectPath, out _)) return null;
+            if (snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
+                return null;
             throw new InvalidDataException($"{ManifestPath}: missing installed Lean managed runtime");
         }
         try
@@ -54,7 +63,19 @@ internal static class PublishedLeanProject
             if (Convert.ToHexStringLower(SHA256.HashData(assembly)) != expected
                 || AssemblyName.GetAssemblyName(binary).Name != "StrataLint.Lean")
                 throw new InvalidDataException($"{ManifestPath}: Lean managed assembly does not match {platform}");
-            return origin.ManagedProject;
+            var inputs = new HashSet<string>(StringComparer.Ordinal) { origin.ManagedProject };
+            if (hasSelector)
+            {
+                var selectorBinding = JsonSerializer.Deserialize<SelectorBinding>(selectorEntry!.Text, Options);
+                if (selectorBinding?.Schema != "lean-report-selector-v1")
+                    throw new InvalidDataException($"{SelectorManifest}: invalid Lean report selector registration");
+                using var selector = File.OpenRead(Path.Combine(runtime, ReportSelector));
+                if (Convert.ToHexStringLower(SHA256.HashData(selector)) != selectorBinding.Sha256)
+                    throw new InvalidDataException($"{SelectorManifest}: installed report selector checksum does not match");
+                inputs.Add(ReportSelector);
+                inputs.Add(SelectorManifest);
+            }
+            return inputs;
         }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or BadImageFormatException)
         {
