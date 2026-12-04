@@ -58,7 +58,7 @@ internal static class PublishedLeanProject
         "tools/Architecture/BannedSymbols.Determinism.txt",
         "tools/Architecture/BannedSymbols.Guid.txt",
     ];
-    private sealed record ReportShellBinding(string Schema, string ProvenanceSha256, string FilesSha256);
+    private sealed record ReportShellBinding(string Schema, string ProvenanceSha256, string FilesSha256, string[]? AdditionalScripts = null);
     private sealed record InspectorBinding(string Schema, string ManifestSha256, string FilesSha256);
     private sealed record AnalyzerBinding(string Schema, Dictionary<string, string> Files);
     private sealed record BuildInputs(string Schema, string LockSha256, string? ProjectSha256 = null);
@@ -228,14 +228,15 @@ internal static class PublishedLeanProject
     internal static string[] ReadReportShellFiles(RepositorySnapshot snapshot, string? workspace, string declaration)
     {
         var binding = JsonSerializer.Deserialize<ReportShellBinding>(declaration, Options);
-        if (binding?.Schema != "report-shell-inputs-v1")
+        if (binding is not { Schema: "report-shell-inputs-v1", AdditionalScripts: null }
+            and not { Schema: "report-shell-inputs-v2", AdditionalScripts.Length: > 0 })
             throw new InvalidDataException($"{ReportShellManifest}: invalid report shell registration");
         if (!snapshot.TryGetFile(ReportWorkspaceProfile, out _) || string.IsNullOrEmpty(workspace))
             throw new InvalidDataException($"{ReportShellManifest}: missing installed report workspace or {ReportWorkspaceProfile}");
         var provenance = File.ReadAllBytes(Path.Combine(workspace, "provenance.json"));
         if (Convert.ToHexStringLower(SHA256.HashData(provenance)) != binding.ProvenanceSha256)
             throw new InvalidDataException($"{ReportShellManifest}: report workspace provenance checksum does not match");
-        var files = ReportProducerScope.ReportShellFiles(snapshot);
+        var files = ReportProducerScope.ReportShellFiles(snapshot, binding.AdditionalScripts ?? []);
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var path in files)
         {
