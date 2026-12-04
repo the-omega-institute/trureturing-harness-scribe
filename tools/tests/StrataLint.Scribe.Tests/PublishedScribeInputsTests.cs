@@ -79,6 +79,7 @@ public sealed class PublishedScribeInputsTests
     [InlineData(PublishedLeanProject.EngineBuildManifest)]
     [InlineData(PublishedLeanProject.TruthBuildManifest)]
     [InlineData(PublishedLeanProject.LeanLockManifest)]
+    [InlineData(PublishedLeanProject.AnalyzerManifest)]
     public void RegisteringRuntimeInputsRequiresThePublishedRuntime(string manifest)
     {
         var entry = RawRepositoryEntry.FromText(manifest, "{}");
@@ -86,6 +87,35 @@ public sealed class PublishedScribeInputsTests
             SnapshotDecoder.Decode(RawRepositorySnapshot.Create([entry]))).Snapshot;
         var error = Assert.Throws<InvalidDataException>(() => PublishedLeanProject.Read(snapshot, null));
         Assert.Contains("missing runtime registration", error.Message);
+    }
+
+    [Fact]
+    public void MissingSdkRulesRequireMatchingRegisteredBytesAndKeepLocalRules()
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var rules = ScribeScriptHost.RulePaths(Path.Combine(root, "tools", "Architecture"));
+            var installed = Path.Combine(AppContext.BaseDirectory, "Scripting");
+            var source = ScribeScriptHost.RulePaths(installed);
+            Directory.CreateDirectory(Path.GetDirectoryName(rules[0])!);
+            File.WriteAllText(rules[0], "local policy");
+            Assert.Equal(rules, PublishedLeanProject.ResolveMissingSdkRules(root, rules, installed));
+            var hashes = rules.Zip(source).ToDictionary(pair => Path.GetRelativePath(root, pair.First).Replace('\\', '/'),
+                pair => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(pair.Second))));
+            var manifest = Path.Combine(root, PublishedLeanProject.AnalyzerManifest);
+            Directory.CreateDirectory(Path.GetDirectoryName(manifest)!);
+            string Binding() => JsonSerializer.Serialize(new { schema = "managed-analyzer-inputs-v1", files = hashes });
+            File.WriteAllText(manifest, Binding());
+            Assert.Equal([rules[0], source[1], source[2]], PublishedLeanProject.ResolveMissingSdkRules(root, rules, installed));
+            hashes[Path.GetRelativePath(root, rules[1]).Replace('\\', '/')] = new string('0', 64);
+            File.WriteAllText(manifest, Binding());
+            Assert.Throws<InvalidDataException>(() => PublishedLeanProject.ResolveMissingSdkRules(root, rules, installed));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
     }
 
     [Fact]

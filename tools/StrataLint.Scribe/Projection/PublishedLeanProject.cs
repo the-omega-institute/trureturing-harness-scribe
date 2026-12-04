@@ -18,6 +18,7 @@ internal static class PublishedLeanProject
     internal const string EngineBuildManifest = "Meta/ReportProducers/engine-build-inputs.json";
     internal const string TruthBuildManifest = "Meta/ReportProducers/truth-build-inputs.json";
     internal const string LeanLockManifest = "Meta/ReportProducers/lean-build-lock.json";
+    internal const string AnalyzerManifest = "Meta/ReportProducers/managed-analyzer-inputs.json";
     internal const string SourcesPattern = "tools/StrataLint.Lean/**/*.cs";
     internal const string ProjectPath = "tools/StrataLint.Lean/StrataLint.Lean.csproj";
     internal const string SelectorManifest = "Meta/ReportProducers/lean-report-selector.json";
@@ -45,6 +46,13 @@ internal static class PublishedLeanProject
         new(EngineBuildManifest, "engine-build-inputs-v1", "StrataLint.Engine"),
         new(TruthBuildManifest, "truth-build-inputs-v1", "Trureturing.Truth"),
     ];
+    private static readonly string[] AnalyzerInputs =
+    [
+        "tools/Architecture/BannedSymbols.txt",
+        "tools/Architecture/BannedSymbols.Determinism.txt",
+        "tools/Architecture/BannedSymbols.Guid.txt",
+    ];
+    private sealed record AnalyzerBinding(string Schema, Dictionary<string, string> Files);
     private sealed record BuildInputs(string Schema, string LockSha256, string? ProjectSha256 = null);
     private sealed record Provenance(string Source, string Revision, string ManagedProject, string DotnetSdk);
     private static readonly JsonSerializerOptions Options = new()
@@ -60,18 +68,20 @@ internal static class PublishedLeanProject
         var hasSources = snapshot.TryGetFile(SourcesManifest, out var sourceEntry);
         var dependencies = Dependencies.Where(project => snapshot.TryGetFile(project.Manifest, out _)).ToArray();
         var builds = BuildProjects.Where(project => snapshot.TryGetFile(project.Manifest, out _)).ToArray();
+        var hasAnalyzers = snapshot.TryGetFile(AnalyzerManifest, out var analyzerEntry);
         var hasSelector = snapshot.TryGetFile(SelectorManifest, out var selectorEntry);
         if (!snapshot.TryGetFile(ManifestPath, out var declaration))
         {
             if (hasSources) throw new InvalidDataException($"{SourcesManifest}: missing runtime registration {ManifestPath}");
             if (dependencies.Length != 0) throw new InvalidDataException($"{dependencies[0].Manifest}: missing runtime registration {ManifestPath}");
             if (builds.Length != 0) throw new InvalidDataException($"{builds[0].Manifest}: missing runtime registration {ManifestPath}");
+            if (hasAnalyzers) throw new InvalidDataException($"{AnalyzerManifest}: missing runtime registration {ManifestPath}");
             if (hasSelector) throw new InvalidDataException($"{SelectorManifest}: missing runtime registration {ManifestPath}");
             return null;
         }
         if (string.IsNullOrEmpty(runtime))
         {
-            if (!hasSources && builds.Length == 0 && dependencies.Length == 0 && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
+            if (!hasSources && !hasAnalyzers && builds.Length == 0 && dependencies.Length == 0 && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
                 return null;
             throw new InvalidDataException($"{ManifestPath}: missing installed Lean managed runtime");
         }
@@ -137,9 +147,14 @@ internal static class PublishedLeanProject
                     throw new InvalidDataException($"{project.Manifest}: invalid {project.Project} build registration");
                 var root = $"tools/{project.Assembly}/";
                 if (build.ProjectSha256 is { } projectHash)
-                    inputs.Add(VerifyBuildInput(runtime, root + project.Assembly + ".csproj", projectHash, project));
-                inputs.Add(VerifyBuildInput(runtime, root + "packages.lock.json", build.LockSha256, project));
+                    inputs.Add(VerifyBuildInput(runtime, root + project.Assembly + ".csproj", projectHash, project.Manifest, project.Project));
+                inputs.Add(VerifyBuildInput(runtime, root + "packages.lock.json", build.LockSha256, project.Manifest, project.Project));
                 inputs.Add(project.Manifest);
+            }
+            if (hasAnalyzers)
+            {
+                inputs.UnionWith(ReadAnalyzerInputs(runtime, analyzerEntry!.Text));
+                inputs.Add(AnalyzerManifest);
             }
             return new(inputs, sources);
         }
@@ -149,11 +164,45 @@ internal static class PublishedLeanProject
         }
     }
 
-    private static string VerifyBuildInput(string runtime, string path, string expected, Dependency project)
+    private static IReadOnlyDictionary<string, string> AnalyzerDigests(string declaration)
+    {
+        var binding = JsonSerializer.Deserialize<AnalyzerBinding>(declaration, Options);
+        if (binding?.Schema != "managed-analyzer-inputs-v1" || binding.Files?.Count != AnalyzerInputs.Length)
+            throw new InvalidDataException($"{AnalyzerManifest}: invalid analyzer input registration");
+        foreach (var path in AnalyzerInputs)
+            if (!binding.Files.ContainsKey(path))
+                throw new InvalidDataException($"{AnalyzerManifest}: missing analyzer registration for {path}");
+        return binding.Files;
+    }
+
+    private static IEnumerable<string> ReadAnalyzerInputs(string runtime, string declaration)
+    {
+        var digests = AnalyzerDigests(declaration);
+        return AnalyzerInputs.Select(path => VerifyBuildInput(runtime, path, digests[path], AnalyzerManifest, "analyzer"));
+    }
+
+    internal static string[] ResolveMissingSdkRules(string root, string[] hostPaths, string bundledDirectory)
+    {
+        var manifest = Path.Combine(root, AnalyzerManifest);
+        if (!File.Exists(manifest) || hostPaths.All(File.Exists)) return hostPaths;
+        var digests = AnalyzerDigests(File.ReadAllText(manifest));
+        return hostPaths.Select(hostPath =>
+        {
+            if (File.Exists(hostPath)) return hostPath;
+            var path = Path.GetRelativePath(root, hostPath).Replace(Path.DirectorySeparatorChar, '/');
+            var bundled = Path.Combine(bundledDirectory, Path.GetFileName(hostPath));
+            using var file = File.OpenRead(bundled);
+            if (!digests.TryGetValue(path, out var expected) || Convert.ToHexStringLower(SHA256.HashData(file)) != expected)
+                throw new InvalidDataException($"{AnalyzerManifest}: installed Scribe SDK rule checksum does not match {path}");
+            return bundled;
+        }).ToArray();
+    }
+
+    private static string VerifyBuildInput(string runtime, string path, string expected, string manifest, string owner)
     {
         using var file = File.OpenRead(Path.Combine(runtime, "build-inputs", path));
         if (Convert.ToHexStringLower(SHA256.HashData(file)) != expected)
-            throw new InvalidDataException($"{project.Manifest}: installed {project.Project} build input checksum does not match {path}");
+            throw new InvalidDataException($"{manifest}: installed {owner} build input checksum does not match {path}");
         return path;
     }
 
