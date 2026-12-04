@@ -14,6 +14,7 @@ internal static class PublishedLeanProject
     internal const string ProfilePath = ".config/mise/conf.d/compiled-judge-runtime.toml";
     internal const string SourcesManifest = "Meta/ReportProducers/lean-compiled-sources.json";
     internal const string EngineSourcesManifest = "Meta/ReportProducers/engine-compiled-sources.json";
+    internal const string TruthSourcesManifest = "Meta/ReportProducers/truth-compiled-sources.json";
     internal const string SourcesPattern = "tools/StrataLint.Lean/**/*.cs";
     internal const string ProjectPath = "tools/StrataLint.Lean/StrataLint.Lean.csproj";
     internal const string SelectorManifest = "Meta/ReportProducers/lean-report-selector.json";
@@ -24,8 +25,17 @@ internal static class PublishedLeanProject
     private sealed record SelectorBinding(string Schema, string Sha256);
     internal sealed record Inputs(IReadOnlySet<string> Literals, IReadOnlyDictionary<string, IReadOnlySet<string>> Sources);
     private sealed record SourceBinding(string Schema, string SourcesSha256, Dictionary<string, string> SymbolsSha256);
-    private sealed record EngineBinding(string Schema, string SourcesSha256, Dictionary<string, string> SymbolsSha256,
+    private sealed record DependencyBinding(string Schema, string SourcesSha256, Dictionary<string, string> SymbolsSha256,
         Dictionary<string, string> AssemblySha256);
+    private sealed record Dependency(string Manifest, string Schema, string Assembly)
+    {
+        internal string Project => Assembly[(Assembly.LastIndexOf('.') + 1)..];
+    }
+    private static readonly Dependency[] Dependencies =
+    [
+        new(EngineSourcesManifest, "engine-compiled-sources-v1", "StrataLint.Engine"),
+        new(TruthSourcesManifest, "truth-compiled-sources-v1", "Trureturing.Truth"),
+    ];
     private sealed record Provenance(string Source, string Revision, string ManagedProject, string DotnetSdk);
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -38,18 +48,18 @@ internal static class PublishedLeanProject
     internal static Inputs? Read(RepositorySnapshot snapshot, string? runtime)
     {
         var hasSources = snapshot.TryGetFile(SourcesManifest, out var sourceEntry);
-        var hasEngine = snapshot.TryGetFile(EngineSourcesManifest, out var engineEntry);
+        var dependencies = Dependencies.Where(project => snapshot.TryGetFile(project.Manifest, out _)).ToArray();
         var hasSelector = snapshot.TryGetFile(SelectorManifest, out var selectorEntry);
         if (!snapshot.TryGetFile(ManifestPath, out var declaration))
         {
             if (hasSources) throw new InvalidDataException($"{SourcesManifest}: missing runtime registration {ManifestPath}");
-            if (hasEngine) throw new InvalidDataException($"{EngineSourcesManifest}: missing runtime registration {ManifestPath}");
+            if (dependencies.Length != 0) throw new InvalidDataException($"{dependencies[0].Manifest}: missing runtime registration {ManifestPath}");
             if (hasSelector) throw new InvalidDataException($"{SelectorManifest}: missing runtime registration {ManifestPath}");
             return null;
         }
         if (string.IsNullOrEmpty(runtime))
         {
-            if (!hasSources && !hasEngine && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
+            if (!hasSources && dependencies.Length == 0 && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
                 return null;
             throw new InvalidDataException($"{ManifestPath}: missing installed Lean managed runtime");
         }
@@ -71,7 +81,7 @@ internal static class PublishedLeanProject
                 || origin.Revision is not { Length: 40 } || !origin.Revision.All(char.IsAsciiHexDigitLower))
                 throw new InvalidDataException($"{ManifestPath}: published runtime does not identify the required Lean project");
             using var binary = File.OpenRead(Path.Combine(runtime, "managed", "StrataLint.Lean.dll"));
-            using var lean = VerifyAssembly(binary, "Lean", expected, ManifestPath, platform);
+            using var lean = VerifyAssembly(binary, "StrataLint.Lean", "Lean", expected, ManifestPath, platform);
             var inputs = new HashSet<string>(StringComparer.Ordinal) { origin.ManagedProject };
             if (hasSelector)
             {
@@ -91,20 +101,21 @@ internal static class PublishedLeanProject
                 if (sourceBinding?.Schema != "lean-compiled-sources-v1" || sourceBinding.SymbolsSha256 is null
                     || !sourceBinding.SymbolsSha256.TryGetValue(platform, out var symbolsDigest))
                     throw new InvalidDataException($"{SourcesManifest}: invalid Lean compiler source registration");
-                sources.Add(SourcesPattern, ReadDocuments(lean, runtime, "Lean", symbolsDigest, sourceBinding.SourcesSha256, SourcesManifest));
+                sources.Add(SourcesPattern, ReadDocuments(lean, runtime, "StrataLint.Lean", "Lean", symbolsDigest, sourceBinding.SourcesSha256, SourcesManifest));
                 inputs.Add(SourcesManifest);
             }
-            if (hasEngine)
+            foreach (var project in dependencies)
             {
-                var engine = JsonSerializer.Deserialize<EngineBinding>(engineEntry!.Text, Options);
-                if (engine?.Schema != "engine-compiled-sources-v1" || engine.SymbolsSha256 is null || engine.AssemblySha256 is null
-                    || !engine.SymbolsSha256.TryGetValue(platform, out var symbols) || !engine.AssemblySha256.TryGetValue(platform, out var digest))
-                    throw new InvalidDataException($"{EngineSourcesManifest}: invalid Engine compiler source registration");
-                using var engineBinary = File.OpenRead(Path.Combine(runtime, "managed", "StrataLint.Engine.dll"));
-                using var engineAssembly = VerifyAssembly(engineBinary, "Engine", digest, EngineSourcesManifest, platform);
-                sources.Add("tools/StrataLint.Engine/**/*.cs",
-                    ReadDocuments(engineAssembly, runtime, "Engine", symbols, engine.SourcesSha256, EngineSourcesManifest));
-                inputs.Add(EngineSourcesManifest);
+                var declarationText = snapshot.Files[RepoPath.CreateKnown(project.Manifest)].Text;
+                var source = JsonSerializer.Deserialize<DependencyBinding>(declarationText, Options);
+                if (source?.Schema != project.Schema || source.SymbolsSha256 is null || source.AssemblySha256 is null
+                    || !source.SymbolsSha256.TryGetValue(platform, out var symbols) || !source.AssemblySha256.TryGetValue(platform, out var digest))
+                    throw new InvalidDataException($"{project.Manifest}: invalid {project.Project} compiler source registration");
+                using var dependency = File.OpenRead(Path.Combine(runtime, "managed", project.Assembly + ".dll"));
+                using var pe = VerifyAssembly(dependency, project.Assembly, project.Project, digest, project.Manifest, platform);
+                sources.Add($"tools/{project.Assembly}/**/*.cs",
+                    ReadDocuments(pe, runtime, project.Assembly, project.Project, symbols, source.SourcesSha256, project.Manifest));
+                inputs.Add(project.Manifest);
             }
             return new(inputs, sources);
         }
@@ -114,7 +125,7 @@ internal static class PublishedLeanProject
         }
     }
 
-    private static PEReader VerifyAssembly(Stream assembly, string project, string digest, string manifest, string platform)
+    private static PEReader VerifyAssembly(Stream assembly, string assemblyName, string project, string digest, string manifest, string platform)
     {
         if (Convert.ToHexStringLower(SHA256.HashData(assembly)) != digest)
             throw new InvalidDataException($"{manifest}: {project} managed assembly does not match {platform}");
@@ -123,7 +134,7 @@ internal static class PublishedLeanProject
         try
         {
             var metadata = reader.GetMetadataReader();
-            if (!metadata.IsAssembly || metadata.GetString(metadata.GetAssemblyDefinition().Name) != "StrataLint." + project)
+            if (!metadata.IsAssembly || metadata.GetString(metadata.GetAssemblyDefinition().Name) != assemblyName)
                 throw new InvalidDataException($"{manifest}: {project} managed assembly does not match {platform}");
             return reader;
         }
@@ -134,10 +145,10 @@ internal static class PublishedLeanProject
         }
     }
 
-    private static IReadOnlySet<string> ReadDocuments(PEReader assembly, string runtime, string project, string symbolsDigest,
+    private static IReadOnlySet<string> ReadDocuments(PEReader assembly, string runtime, string assemblyName, string project, string symbolsDigest,
         string sourcesDigest, string manifest)
     {
-        using var stream = File.OpenRead(Path.Combine(runtime, "managed", $"StrataLint.{project}.pdb"));
+        using var stream = File.OpenRead(Path.Combine(runtime, "managed", assemblyName + ".pdb"));
         if (Convert.ToHexStringLower(SHA256.HashData(stream)) != symbolsDigest)
             throw new InvalidDataException($"{manifest}: {project} portable PDB checksum does not match");
         stream.Position = 0;
@@ -147,7 +158,7 @@ internal static class PublishedLeanProject
         var entries = assembly.ReadDebugDirectory().Where(entry => entry.Type == DebugDirectoryEntryType.CodeView).ToArray();
         if (entries.Length != 1 || entries[0].Stamp != id.Stamp || assembly.ReadCodeViewDebugDirectoryData(entries[0]).Guid != id.Guid)
             throw new InvalidDataException($"{manifest}: portable PDB does not belong to the installed {project} assembly");
-        return CompiledProjectDocuments.Read(metadata, "/trureturing-tools/", $"tools/StrataLint.{project}/",
+        return CompiledProjectDocuments.Read(metadata, "/trureturing-tools/", $"tools/{assemblyName}/",
             sourcesDigest, manifest, project).ToHashSet(StringComparer.Ordinal);
     }
 }
