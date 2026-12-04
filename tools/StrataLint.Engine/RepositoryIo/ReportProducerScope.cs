@@ -49,21 +49,25 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
     }
 
     internal static IReadOnlySet<string> RegisteredInputs(RepositorySnapshot snapshot, string path, RawChangeSet changes,
-        string bindingPath, IReadOnlySet<string> publishedSources)
+        string bindingPath, IReadOnlySet<string> publishedSources, string? installedLeanProject,
+        string leanBindingPath, string leanProfilePath)
     {
         var publishedProjects = publishedSources.Where(source => source.EndsWith(".csproj", StringComparison.Ordinal))
             .ToHashSet(StringComparer.Ordinal);
+        if (installedLeanProject is not null) publishedProjects.Add(installedLeanProject);
         var producer = Read(snapshot, path, publishedProjects);
         try
         {
             var manifest = NativeManifest(snapshot);
-            var selections = new List<(JsonElement Element, bool Published)> { (ScopeElement(manifest, "lean-report"), false) };
+            var leanScope = ScopeElement(manifest, "lean-report");
+            var selections = new List<(JsonElement Element, bool Published)> { (leanScope, false) };
             if (producer.Scope == "scribe-content") selections.Add((ScopeElement(manifest, producer.Scope), true));
             if (!manifest.TryGetProperty("inspector_sources", out var inspector))
                 throw new InvalidDataException($"{InputManifest}: missing inspector_sources");
             selections.Add((inspector, false));
             var current = snapshot.Files.Keys.Select(file => file.Value).ToArray();
-            var available = current.Concat(publishedSources).Distinct(StringComparer.Ordinal).ToArray();
+            var scribeInputs = current.Concat(publishedSources).Distinct(StringComparer.Ordinal).ToArray();
+            var available = scribeInputs.Concat(publishedProjects).Distinct(StringComparer.Ordinal).ToArray();
             var possible = current.Concat(changes.Paths.Select(file => file.Value)).Distinct(StringComparer.Ordinal).ToArray();
             var inputs = new HashSet<string>(StringComparer.Ordinal) { path, InputManifest, EngineeringProjectSchema.ManifestPath };
             var bindingRequired = false;
@@ -73,6 +77,14 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
                 if (set?.Include is null || set.Exclude is null)
                     throw new InvalidDataException($"{InputManifest}: invalid producer path set");
                 var exclude = set.Exclude.Select(FileMapGlob.Create).ToArray();
+                var lean = selection.Equals(leanScope) && installedLeanProject is not null;
+                if (lean)
+                {
+                    foreach (var required in new[] { leanBindingPath, leanProfilePath, installedLeanProject! })
+                        if (!set.Include.Any(include => include is { Optional: false } && include.Pattern == required)
+                            || exclude.Any(glob => glob.IsMatch(required)))
+                            throw new InvalidDataException($"{InputManifest}: Lean project requires literal input {required}");
+                }
                 foreach (var include in set.Include)
                 {
                     if (include is null) throw new InvalidDataException($"{InputManifest}: invalid producer include");
@@ -80,7 +92,8 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
                     bool Matches(string source) => glob.IsMatch(source) && !exclude.Any(item => item.IsMatch(source));
                     if (published && include.Pattern == bindingPath && !include.Optional && Matches(bindingPath))
                         bindingRequired = true;
-                    if (!include.Optional && !(published ? available : current).Any(Matches))
+                    if (!include.Optional && !(published ? scribeInputs : current).Any(Matches)
+                        && !(lean && include.Pattern == installedLeanProject))
                         throw new InvalidDataException($"{InputManifest}: required registration has no files after exclusions: {include.Pattern}");
                     inputs.UnionWith(possible.Where(Matches));
                 }
@@ -88,7 +101,7 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
             if (publishedSources.Count != 0 && !bindingRequired)
                 throw new InvalidDataException($"{bindingPath}: published source binding must be a required literal input of {producer.Scope}");
             inputs.UnionWith(publishedSources);
-            var registry = EngineeringProjectRegistry.Read(snapshot, publishedSources);
+            var registry = EngineeringProjectRegistry.Read(snapshot, publishedSources.Concat(publishedProjects));
             inputs.UnionWith(registry.ProjectInputs(producer.Projects, available, changes.Paths.Select(file => file.Value)));
             return inputs;
         }
