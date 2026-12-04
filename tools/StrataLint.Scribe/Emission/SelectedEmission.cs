@@ -51,8 +51,11 @@ internal static class SelectedEmission
 
             var consumer = Path.Combine(root, "tools/scripts/report/report-consumer.sh");
             var report = Path.Combine(root, ".lake/build/stratalint/scoped-lean-report.json");
-            return RunChild(root, consumer, ["--role", "scribe-consumer", "--report", report, "--targets", targets,
-                "--", "dotnet", typeof(ScribeCli).Assembly.Location, "emit", "--paths-from", manifest, "--scoped"]);
+            var invocation = StartInfo(root, consumer, ["--role", "scribe-consumer", "--report", report,
+                "--targets", targets, "--", "dotnet", typeof(ScribeCli).Assembly.Location,
+                "emit", "--paths-from", manifest, "--scoped"]);
+            var bindings = BindReportConsumer(root, invocation);
+            return bindings == 0 ? Run(invocation) : bindings;
         }
         catch (Win32Exception exception)
         {
@@ -65,16 +68,74 @@ internal static class SelectedEmission
         }
     }
 
-    private static int RunChild(string root, string program, string[] arguments, Stream? capture = null)
+    // The nested report targets install both packages. The consumer starts later
+    // and needs the same producer and Reg interface as the verified report.
+    internal static int BindReportConsumer(string root, ProcessStartInfo consumer)
     {
-        var start = new ProcessStartInfo(program)
+        var workspace = Path.Combine(root, "Meta", "scoped-report-workspace");
+        if (File.Exists(Path.Combine(root, "Meta", "tools-release.json"))
+            || !File.Exists(Path.Combine(workspace, "mise.toml")))
+            return 0;
+
+        if (!HasBinding(consumer, "STRATALINT_LEAN_PRODUCER_DLL"))
         {
-            WorkingDirectory = root,
-            UseShellExecute = false,
-            RedirectStandardOutput = capture is not null,
-        };
+            var lookup = StartInfo(root, "mise", ["-C", workspace, "where", "http:trureturing-compiled-judge-runtime"]);
+            var status = ReadPath(lookup, out var package);
+            if (status != 0) return status;
+            consumer.Environment["STRATALINT_LEAN_PRODUCER_DLL"] = Path.Combine(package, "managed", "StrataLint.Lean.dll");
+        }
+
+        var selected = Environment.GetEnvironmentVariable("TRURETURING_REG_CONFIG_DIR");
+        var config = string.IsNullOrEmpty(selected) ? Path.Combine(root, ".config", "mise", "conf.d")
+            : Path.GetFullPath(selected, root);
+        foreach (var (name, tool) in new[] {
+            ("TRURETURING_REG_MANIFEST", "trureturing-reg-manifest"),
+            ("TRURETURING_INTERFACE_INVENTORY", "trureturing-interface-inventory")
+        })
+        {
+            if (HasBinding(consumer, name)) continue;
+            var lookup = StartInfo(root, "mise", ["-C", config, "which", tool, "--tool", "http:trureturing-interface-inventory"]);
+            lookup.Environment["MISE_OVERRIDE_CONFIG_FILENAMES"] = "reg-interface.toml";
+            lookup.Environment["MISE_CEILING_PATHS"] = Path.GetDirectoryName(config);
+            var status = ReadPath(lookup, out var binary);
+            if (status != 0) return status;
+            consumer.Environment[name] = binary;
+        }
+
+        if (!HasBinding(consumer, "SCRIBE_LEAN_INTERFACE_INVENTORY"))
+            consumer.Environment["SCRIBE_LEAN_INTERFACE_INVENTORY"] = consumer.Environment["TRURETURING_INTERFACE_INVENTORY"];
+        return 0;
+    }
+
+    private static bool HasBinding(ProcessStartInfo command, string name) =>
+        command.Environment.TryGetValue(name, out var value) && !string.IsNullOrEmpty(value);
+
+    private static int ReadPath(ProcessStartInfo command, out string path)
+    {
+        command.RedirectStandardOutput = true;
+        using var process = Process.Start(command) ?? throw new InvalidOperationException("Could not start mise.");
+        path = process.StandardOutput.ReadToEnd().TrimEnd('\r', '\n');
+        process.WaitForExit();
+        if (process.ExitCode != 0) return process.ExitCode;
+        if (!Path.IsPathFullyQualified(path))
+            throw new InvalidDataException("mise returned an invalid installed path: " + path);
+        return 0;
+    }
+
+    private static ProcessStartInfo StartInfo(string root, string program, IReadOnlyList<string> arguments)
+    {
+        var start = new ProcessStartInfo(program) { WorkingDirectory = root, UseShellExecute = false };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
-        using var child = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {program}.");
+        return start;
+    }
+
+    private static int RunChild(string root, string program, string[] arguments, Stream? capture = null) =>
+        Run(StartInfo(root, program, arguments), capture);
+
+    private static int Run(ProcessStartInfo start, Stream? capture = null)
+    {
+        start.RedirectStandardOutput = capture is not null;
+        using var child = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {start.FileName}.");
         if (capture is not null) child.StandardOutput.BaseStream.CopyTo(capture);
         child.WaitForExit();
         return child.ExitCode;
