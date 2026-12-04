@@ -17,8 +17,15 @@ case "${1:-}" in
       dotnet restore "$project" --locked-mode && dotnet build "$project" --no-restore -c Release
     }
     if [[ "$1" == content-check ]]; then
-      build_cli >&2
-      if [[ "${3:-}" == --report && -f "$root/Meta/ReportProducers/inspector-planning-sources.json" ]]; then
+      if [[ "${2:-}" == --dependency-sources ]]; then
+        build_log=$(build_cli 2>&1) || {
+          printf '%s\n' "$build_log" >&2
+          exit 2
+        }
+      else
+        build_cli >&2
+      fi
+      if [[ "${2:-}" == --dependency-sources || ( "${3:-}" == --report && -f "$root/Meta/ReportProducers/inspector-planning-sources.json" ) ]]; then
         runtime=$(mise -q -C "$root" exec http:trureturing-compiled-judge-runtime -- /bin/sh -c 'command -v trureturing-compiled-judge-runtime')
         export TRURETURING_LEAN_MANAGED_RUNTIME="${runtime%/*}"
       fi
