@@ -17,6 +17,7 @@ internal static class PublishedLeanProject
     internal const string TruthSourcesManifest = "Meta/ReportProducers/truth-compiled-sources.json";
     internal const string EngineBuildManifest = "Meta/ReportProducers/engine-build-inputs.json";
     internal const string TruthBuildManifest = "Meta/ReportProducers/truth-build-inputs.json";
+    internal const string LeanLockManifest = "Meta/ReportProducers/lean-build-lock.json";
     internal const string SourcesPattern = "tools/StrataLint.Lean/**/*.cs";
     internal const string ProjectPath = "tools/StrataLint.Lean/StrataLint.Lean.csproj";
     internal const string SelectorManifest = "Meta/ReportProducers/lean-report-selector.json";
@@ -40,10 +41,11 @@ internal static class PublishedLeanProject
     ];
     private static readonly Dependency[] BuildProjects =
     [
+        new(LeanLockManifest, "lean-build-lock-v1", "StrataLint.Lean"),
         new(EngineBuildManifest, "engine-build-inputs-v1", "StrataLint.Engine"),
         new(TruthBuildManifest, "truth-build-inputs-v1", "Trureturing.Truth"),
     ];
-    private sealed record BuildInputs(string Schema, string ProjectSha256, string LockSha256);
+    private sealed record BuildInputs(string Schema, string LockSha256, string? ProjectSha256 = null);
     private sealed record Provenance(string Source, string Revision, string ManagedProject, string DotnetSdk);
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -131,10 +133,11 @@ internal static class PublishedLeanProject
             {
                 var declarationText = snapshot.Files[RepoPath.CreateKnown(project.Manifest)].Text;
                 var build = JsonSerializer.Deserialize<BuildInputs>(declarationText, Options);
-                if (build?.Schema != project.Schema)
+                if (build?.Schema != project.Schema || (build.ProjectSha256 is null) != (project.Manifest == LeanLockManifest))
                     throw new InvalidDataException($"{project.Manifest}: invalid {project.Project} build registration");
                 var root = $"tools/{project.Assembly}/";
-                inputs.Add(VerifyBuildInput(runtime, root + project.Assembly + ".csproj", build.ProjectSha256, project));
+                if (build.ProjectSha256 is { } projectHash)
+                    inputs.Add(VerifyBuildInput(runtime, root + project.Assembly + ".csproj", projectHash, project));
                 inputs.Add(VerifyBuildInput(runtime, root + "packages.lock.json", build.LockSha256, project));
                 inputs.Add(project.Manifest);
             }
