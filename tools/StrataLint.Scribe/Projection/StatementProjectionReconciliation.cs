@@ -7,14 +7,13 @@ public static class StatementProjectionReconciliation
 {
     private const string FixtureRoot = "Golden/Projection/";
 
-    internal static bool IsAffectedBy(RepositorySnapshot snapshot, RawChangeSet? changes)
+    internal static bool IsAffectedBy(RepositorySnapshot snapshot, RawChangeSet? changes, PublishedLeanProject.Inputs? lean)
     {
         if (changes is null)
         {
             return true;
         }
 
-        var lean = PublishedLeanProject.Read(snapshot, Environment.GetEnvironmentVariable(PublishedLeanProject.EnvironmentKey));
         var implementation = ReportProducerScope.RegisteredInputs(snapshot, ProducerRegistration, changes,
             PublishedScribeInputs.ManifestPath, PublishedScribeInputs.Read(snapshot),
             lean?.Literals, PublishedLeanProject.ManifestPath, PublishedLeanProject.ProfilePath,

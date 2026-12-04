@@ -99,8 +99,9 @@ internal static class PullRequestLeanChecks
                 && snapshot.TryGetFile("Reg/" + path, out var mirror))
                 targets.Add(LeanImportClosure.ModuleName(mirror.Path));
         }
+        var lean = PublishedLeanProject.Read(snapshot, Environment.GetEnvironmentVariable(PublishedLeanProject.EnvironmentKey));
         if (changed.Count > 0)
-            AddAffectedModules(snapshot, changed, targets, programs,
+            AddAffectedModules(lean?.ModuleSources ?? snapshot, changed, targets, programs,
                 includeInternal: paths.Any(path => path.StartsWith("src/", StringComparison.Ordinal) && Module(path) is not null));
         var selected = ScribeDefinitionSelector.Select(
             path => snapshot.TryGetFile(path, out var file) ? file.RawBytes.ToArray() : null, scribePaths);
@@ -108,7 +109,7 @@ internal static class PullRequestLeanChecks
         var definitions = selected.Paths.IsEmpty ? ImmutableDictionary<string, string[]>.Empty
             : ScribeLeanInputs.ByDefinition(root, selected);
         targets.UnionWith(definitions.Values.SelectMany(static roots => roots));
-        if (StatementProjectionReconciliation.IsAffectedBy(snapshot, changes))
+        if (StatementProjectionReconciliation.IsAffectedBy(snapshot, changes, lean))
             targets.UnionWith(StatementProjectionFixtureLoader.LoadStatements(root).Keys.Select(LeanImportClosure.ModuleName));
         if (targets.Count > 0 && snapshot.TryGetFile(RepositoryRules.AxiomDebtPath, out var debt))
             targets.Add(LeanImportClosure.ModuleName(debt.Path));
