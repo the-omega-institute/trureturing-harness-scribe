@@ -14,11 +14,18 @@ case "${1:-}" in
       exec dotnet "$cli" emit-selected
     fi
     build_cli() {
-      dotnet restore "$project" --locked-mode
-      dotnet build "$project" --no-restore -c Release
+      dotnet restore "$project" --locked-mode && dotnet build "$project" --no-restore -c Release
     }
     if [[ "$1" == lean-inputs ]]; then
-      build_cli >&2
+      if [[ "${2:-}" == --projection-affected ]]; then
+        # The admission caller forwards stderr as the refusal for this snapshot.
+        build_log=$(build_cli 2>&1) || {
+          printf '%s\n' "$build_log" >&2
+          exit 2
+        }
+      else
+        build_cli >&2
+      fi
       if [[ -f "$root/Meta/ReportProducers/lean-managed-project.json" ]]; then
         runtime=$(mise -q -C "$root" exec http:trureturing-compiled-judge-runtime -- /bin/sh -c 'command -v trureturing-compiled-judge-runtime')
         export TRURETURING_LEAN_MANAGED_RUNTIME="${runtime%/*}"
