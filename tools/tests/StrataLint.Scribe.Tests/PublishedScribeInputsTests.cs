@@ -243,6 +243,30 @@ public sealed class PublishedScribeInputsTests
         Assert.Contains("original scope", error.Message);
     }
 
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("optional")]
+    [InlineData("excluded")]
+    public void ContentChecksRequireTheirOwnDependencySourceRegistration(string mutation)
+    {
+        const string module = "tools/lean-inspector-interface/Protocol.lean";
+        var inspector = new { pattern = "tools/lean-inspector/**/*.lean", optional = true };
+        var api = new { pattern = "tools/lean-inspector-interface/**/*.lean", optional = false };
+        var native = new Dictionary<string, object> {
+            ["inspector_sources"] = new { include = new[] { inspector, api }, exclude = new[] { "**/.lake/**" } }
+        };
+        if (mutation != "missing")
+            native["dependency_sources"] = new {
+                include = new[] { inspector, new { api.pattern, optional = mutation == "optional" } },
+                exclude = mutation == "excluded" ? new[] { "**/.lake/**", module } : new[] { "**/.lake/**" }
+            };
+        var snapshot = Assert.IsType<SnapshotDecodeOutcome.Decoded>(SnapshotDecoder.Decode(RawRepositorySnapshot.Create(
+            [RawRepositoryEntry.FromText(ReportProducerScope.InputManifest, JsonSerializer.Serialize(native))]))).Snapshot;
+
+        ReportProducerScope.ValidateInspectorModules(snapshot, [module]);
+        Assert.Throws<InvalidDataException>(() => ReportProducerScope.ValidateInspectorModules(snapshot, [module], "dependency_sources"));
+    }
+
     [Fact]
     public void RegisteredReportSelectorRequiresItsRuntimeOwner()
     {

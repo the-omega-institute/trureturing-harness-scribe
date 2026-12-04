@@ -252,8 +252,16 @@ internal static class PublishedLeanProject
         return ReadInspectorContents(snapshot, runtime, files, binding.FilesSha256, InspectorManifest, "inspector report input");
     }
 
+    internal static RepositorySnapshot ContentDependencySources(RepositorySnapshot snapshot, string? runtime)
+    {
+        if (!snapshot.TryGetFile(InspectorModulesManifest, out var manifest)) return snapshot;
+        if (string.IsNullOrEmpty(runtime) || !snapshot.TryGetFile(ProfilePath, out _))
+            throw new InvalidDataException($"{InspectorModulesManifest}: missing installed runtime or {ProfilePath}");
+        return ReadInspectorModules(snapshot, runtime, manifest.Text, "dependency_sources").Snapshot;
+    }
+
     internal static (RepositorySnapshot Snapshot, IReadOnlySet<string> Files) ReadInspectorModules(
-        RepositorySnapshot snapshot, string runtime, string declaration)
+        RepositorySnapshot snapshot, string runtime, string declaration, string scopeName = "inspector_sources")
     {
         var binding = JsonSerializer.Deserialize<InspectorBinding>(declaration, Options);
         if (binding?.Schema != "inspector-planning-sources-v1")
@@ -265,7 +273,7 @@ internal static class PublishedLeanProject
         var paths = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         if (paths.Length == 0 || text != string.Concat(paths.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(path => path + "\n")))
             throw new InvalidDataException($"{InspectorModulesManifest}: invalid planning source manifest");
-        ReportProducerScope.ValidateInspectorModules(snapshot, paths);
+        ReportProducerScope.ValidateInspectorModules(snapshot, paths, scopeName);
         var effective = ReadInspectorContents(snapshot, runtime, paths, binding.FilesSha256, InspectorModulesManifest, "inspector module");
         return (effective, paths.ToHashSet(StringComparer.Ordinal));
     }
