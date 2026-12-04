@@ -23,6 +23,7 @@ internal static class PublishedLeanProject
     internal const string ReportShellManifest = "Meta/ReportProducers/report-shell-inputs.json";
     internal const string ReportWorkspaceProfile = "Meta/frozen-workspace/mise.toml";
     internal const string ReportWorkspaceEnvironment = "TRURETURING_SCRIBE_REPORT_WORKSPACE";
+    internal const string InspectorModulesManifest = "Meta/ReportProducers/inspector-planning-sources.json";
     internal const string InspectorManifest = "Meta/ReportProducers/inspector-report-inputs.json";
     internal const string SourcesPattern = "tools/StrataLint.Lean/**/*.cs";
     internal const string ProjectPath = "tools/StrataLint.Lean/StrataLint.Lean.csproj";
@@ -33,7 +34,7 @@ internal static class PublishedLeanProject
     private sealed record Binding(string Schema, string ProvenanceSha256, Dictionary<string, string> AssemblySha256);
     private sealed record SelectorBinding(string Schema, string Sha256);
     internal sealed record Inputs(IReadOnlySet<string> Literals, IReadOnlyDictionary<string, IReadOnlySet<string>> Sources,
-        RepositorySnapshot ModuleSources);
+        RepositorySnapshot ModuleSources, IReadOnlySet<string>? InspectorModules);
     private sealed record SourceBinding(string Schema, string SourcesSha256, Dictionary<string, string> SymbolsSha256);
     private sealed record DependencyBinding(string Schema, string SourcesSha256, Dictionary<string, string> SymbolsSha256,
         Dictionary<string, string> AssemblySha256);
@@ -78,6 +79,7 @@ internal static class PublishedLeanProject
         var builds = BuildProjects.Where(project => snapshot.TryGetFile(project.Manifest, out _)).ToArray();
         var hasAnalyzers = snapshot.TryGetFile(AnalyzerManifest, out var analyzerEntry);
         var hasShells = snapshot.TryGetFile(ReportShellManifest, out var shellEntry);
+        var hasModules = snapshot.TryGetFile(InspectorModulesManifest, out var moduleEntry);
         var hasInspector = snapshot.TryGetFile(InspectorManifest, out var inspectorEntry);
         var hasSelector = snapshot.TryGetFile(SelectorManifest, out var selectorEntry);
         if (!snapshot.TryGetFile(ManifestPath, out var declaration))
@@ -87,13 +89,14 @@ internal static class PublishedLeanProject
             if (builds.Length != 0) throw new InvalidDataException($"{builds[0].Manifest}: missing runtime registration {ManifestPath}");
             if (hasAnalyzers) throw new InvalidDataException($"{AnalyzerManifest}: missing runtime registration {ManifestPath}");
             if (hasShells) throw new InvalidDataException($"{ReportShellManifest}: missing runtime registration {ManifestPath}");
+            if (hasModules) throw new InvalidDataException($"{InspectorModulesManifest}: missing runtime registration {ManifestPath}");
             if (hasInspector) throw new InvalidDataException($"{InspectorManifest}: missing runtime registration {ManifestPath}");
             if (hasSelector) throw new InvalidDataException($"{SelectorManifest}: missing runtime registration {ManifestPath}");
             return null;
         }
         if (string.IsNullOrEmpty(runtime))
         {
-            if (!hasSources && !hasShells && !hasInspector && !hasAnalyzers && builds.Length == 0 && dependencies.Length == 0 && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
+            if (!hasSources && !hasShells && !hasModules && !hasInspector && !hasAnalyzers && builds.Length == 0 && dependencies.Length == 0 && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
                 return null;
             throw new InvalidDataException($"{ManifestPath}: missing installed Lean managed runtime");
         }
@@ -180,7 +183,13 @@ internal static class PublishedLeanProject
                 inputs.Add(ReportWorkspaceProfile);
                 inputs.Add(ReportShellManifest);
             }
-            return new(inputs, sources, moduleSources);
+            IReadOnlySet<string>? modules = null;
+            if (hasModules)
+            {
+                (moduleSources, modules) = ReadInspectorModules(moduleSources, runtime, moduleEntry!.Text);
+                inputs.Add(InspectorModulesManifest);
+            }
+            return new(inputs, sources, moduleSources, modules);
         }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or BadImageFormatException)
         {
@@ -199,23 +208,48 @@ internal static class PublishedLeanProject
         var members = Encoding.UTF8.GetString(manifest).Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .ToHashSet(StringComparer.Ordinal);
         var files = ReportProducerScope.InspectorReportFiles(snapshot);
+        foreach (var path in files)
+            if (!members.Contains(path)) throw new InvalidDataException($"{InspectorManifest}: unpublished inspector input {path}");
+        inputs.UnionWith(files);
+        return ReadInspectorContents(snapshot, runtime, files, binding.FilesSha256, InspectorManifest, "inspector report input");
+    }
+
+    internal static (RepositorySnapshot Snapshot, IReadOnlySet<string> Files) ReadInspectorModules(
+        RepositorySnapshot snapshot, string runtime, string declaration)
+    {
+        var binding = JsonSerializer.Deserialize<InspectorBinding>(declaration, Options);
+        if (binding?.Schema != "inspector-planning-sources-v1")
+            throw new InvalidDataException($"{InspectorModulesManifest}: invalid inspector planning registration");
+        var manifest = File.ReadAllBytes(Path.Combine(runtime, "inspector-planning-files.txt"));
+        if (Convert.ToHexStringLower(SHA256.HashData(manifest)) != binding.ManifestSha256)
+            throw new InvalidDataException($"{InspectorModulesManifest}: planning source manifest checksum does not match");
+        var text = Encoding.UTF8.GetString(manifest);
+        var paths = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        if (paths.Length == 0 || text != string.Concat(paths.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(path => path + "\n")))
+            throw new InvalidDataException($"{InspectorModulesManifest}: invalid planning source manifest");
+        ReportProducerScope.ValidateInspectorModules(snapshot, paths);
+        var effective = ReadInspectorContents(snapshot, runtime, paths, binding.FilesSha256, InspectorModulesManifest, "inspector module");
+        return (effective, paths.ToHashSet(StringComparer.Ordinal));
+    }
+
+    private static RepositorySnapshot ReadInspectorContents(RepositorySnapshot snapshot, string runtime, string[] files,
+        string expected, string registration, string label)
+    {
         var missing = new List<RawRepositoryEntry>();
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var path in files)
         {
-            if (!members.Contains(path)) throw new InvalidDataException($"{InspectorManifest}: unpublished inspector input {path}");
             var installed = Path.Combine(runtime, path);
             var bytes = File.ReadAllBytes(installed);
             var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
             if (path.EndsWith(".lean", StringComparison.Ordinal) && !snapshot.TryGetFile(path, out _))
                 missing.Add(new(path, [.. bytes]));
-            if (OperatingSystem.IsWindows()) throw new InvalidDataException($"{InspectorManifest}: unsupported runtime platform");
+            if (OperatingSystem.IsWindows()) throw new InvalidDataException($"{registration}: unsupported runtime platform");
             var executable = (File.GetUnixFileMode(installed) & UnixFileMode.UserExecute) != 0;
             digest.AppendData(Encoding.UTF8.GetBytes(path + "\0" + (executable ? "100755" : "100644") + "\0" + hash + "\n"));
         }
-        if (Convert.ToHexStringLower(digest.GetHashAndReset()) != binding.FilesSha256)
-            throw new InvalidDataException($"{InspectorManifest}: inspector report input checksum does not match");
-        inputs.UnionWith(files);
+        if (Convert.ToHexStringLower(digest.GetHashAndReset()) != expected)
+            throw new InvalidDataException($"{registration}: {label} checksum does not match");
         if (missing.Count == 0) return snapshot;
         return SnapshotDecoder.Decode(RawRepositorySnapshot.Create(missing)) switch
         {

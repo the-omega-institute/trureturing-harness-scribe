@@ -50,7 +50,8 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
 
     internal static IReadOnlySet<string> RegisteredInputs(RepositorySnapshot snapshot, string path, RawChangeSet changes,
         string bindingPath, IReadOnlySet<string> publishedSources, IReadOnlySet<string>? installedLeanInputs,
-        string leanBindingPath, string leanProfilePath, IReadOnlyDictionary<string, IReadOnlySet<string>>? compiledProjects)
+        string leanBindingPath, string leanProfilePath, IReadOnlyDictionary<string, IReadOnlySet<string>>? compiledProjects,
+        IReadOnlySet<string>? inspectorModules = null)
     {
         var publishedProjects = publishedSources.Where(source => source.EndsWith(".csproj", StringComparison.Ordinal))
             .ToHashSet(StringComparer.Ordinal);
@@ -61,11 +62,11 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
         {
             var manifest = NativeManifest(snapshot);
             var leanScope = ScopeElement(manifest, "lean-report");
-            var selections = new List<(JsonElement Element, bool Published)> { (leanScope, false) };
-            if (producer.Scope == "scribe-content") selections.Add((ScopeElement(manifest, producer.Scope), true));
+            var selections = new List<(JsonElement Element, bool Published, IReadOnlySet<string>? Modules)> { (leanScope, false, null) };
+            if (producer.Scope == "scribe-content") selections.Add((ScopeElement(manifest, producer.Scope), true, null));
             if (!manifest.TryGetProperty("inspector_sources", out var inspector))
                 throw new InvalidDataException($"{InputManifest}: missing inspector_sources");
-            selections.Add((inspector, false));
+            selections.Add((inspector, false, inspectorModules));
             var current = snapshot.Files.Keys.Select(file => file.Value).ToArray();
             var scribeInputs = current.Concat(publishedSources).Distinct(StringComparer.Ordinal).ToArray();
             var compiledSources = compiledProjects?.Values.SelectMany(project => project) ?? Enumerable.Empty<string>();
@@ -73,7 +74,7 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
             var possible = current.Concat(changes.Paths.Select(file => file.Value)).Distinct(StringComparer.Ordinal).ToArray();
             var inputs = new HashSet<string>(StringComparer.Ordinal) { path, InputManifest, EngineeringProjectSchema.ManifestPath };
             var bindingRequired = false;
-            foreach (var (selection, published) in selections)
+            foreach (var (selection, published, modules) in selections)
             {
                 var set = selection.Deserialize<PathSet>(Options);
                 if (set?.Include is null || set.Exclude is null)
@@ -95,6 +96,13 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
                             || sources.Any(source => exclude.Any(glob => glob.IsMatch(source))))
                             throw new InvalidDataException($"{InputManifest}: compiled runtime sources require the complete {pattern} registration");
                 }
+                var material = published ? scribeInputs : current;
+                var candidates = possible;
+                if (modules is not null)
+                {
+                    material = [.. material, .. modules];
+                    candidates = [.. possible, .. modules];
+                }
                 foreach (var include in set.Include)
                 {
                     if (include is null) throw new InvalidDataException($"{InputManifest}: invalid producer include");
@@ -102,10 +110,10 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
                     bool Matches(string source) => glob.IsMatch(source) && !exclude.Any(item => item.IsMatch(source));
                     if (published && include.Pattern == bindingPath && !include.Optional && Matches(bindingPath))
                         bindingRequired = true;
-                    if (!include.Optional && !(published ? scribeInputs : current).Any(Matches)
+                    if (!include.Optional && !material.Any(Matches)
                         && lean?.Contains(include.Pattern) != true && compiled?.ContainsKey(include.Pattern) != true)
                         throw new InvalidDataException($"{InputManifest}: required registration has no files after exclusions: {include.Pattern}");
-                    inputs.UnionWith(possible.Where(Matches));
+                    inputs.UnionWith(candidates.Where(Matches));
                 }
             }
             if (publishedSources.Count != 0 && !bindingRequired)
@@ -121,6 +129,26 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
         {
             throw new InvalidDataException($"invalid producer {path}: {exception.Message}", exception);
         }
+    }
+
+    internal static void ValidateInspectorModules(RepositorySnapshot snapshot, string[] paths)
+    {
+        const string inspector = "tools/lean-inspector/**/*.lean";
+        const string inspectorInterface = "tools/lean-inspector-interface/**/*.lean";
+        if (!NativeManifest(snapshot).TryGetProperty("inspector_sources", out var scope))
+            throw new InvalidDataException($"{InputManifest}: missing inspector_sources");
+        var set = scope.Deserialize<PathSet>(Options);
+        if (set?.Include is null || set.Exclude is null || set.Include.Any(include => include is null))
+            throw new InvalidDataException($"{InputManifest}: invalid inspector source scope");
+        foreach (var (pattern, optional) in new[] { (inspector, true), (inspectorInterface, false) })
+            if (set.Include.Where(include => include.Pattern == pattern).ToArray() is not [var entry] || entry.Optional != optional)
+                throw new InvalidDataException($"{InputManifest}: published inspector modules require their original scope: {pattern}");
+        var included = new[] { inspector, inspectorInterface }.Select(FileMapGlob.Create).ToArray();
+        var excluded = set.Exclude.Select(FileMapGlob.Create).ToArray();
+        if (!set.Exclude.Contains("**/.lake/**", StringComparer.Ordinal)
+            || paths.Any(path => !RepoPath.TryCreate(path, out _) || !included.Any(glob => glob.IsMatch(path))
+                || excluded.Any(glob => glob.IsMatch(path))))
+            throw new InvalidDataException($"{InputManifest}: installed inspector module differs from its source scope");
     }
 
     internal static string[] InspectorReportFiles(RepositorySnapshot snapshot) =>

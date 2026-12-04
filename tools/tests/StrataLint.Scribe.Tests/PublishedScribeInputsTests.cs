@@ -81,6 +81,7 @@ public sealed class PublishedScribeInputsTests
     [InlineData(PublishedLeanProject.LeanLockManifest)]
     [InlineData(PublishedLeanProject.AnalyzerManifest)]
     [InlineData(PublishedLeanProject.InspectorManifest)]
+    [InlineData(PublishedLeanProject.InspectorModulesManifest)]
     [InlineData(PublishedLeanProject.ReportShellManifest)]
     public void RegisteringRuntimeInputsRequiresThePublishedRuntime(string manifest)
     {
@@ -176,6 +177,21 @@ public sealed class PublishedScribeInputsTests
         var binding = $$"""{"schema":"{{schema}}","provenance_sha256":"","files_sha256":"","additional_scripts":{{extra}}}""";
         var error = Assert.Throws<InvalidDataException>(() => PublishedLeanProject.ReadReportShellFiles(snapshot, null, binding));
         Assert.Contains("invalid report shell registration", error.Message);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void PublishedInspectorModulesKeepBothNativeSourceRoles(bool interfaceOptional, bool dropInspector)
+    {
+        var includes = new List<object> { new { pattern = "tools/lean-inspector-interface/**/*.lean", optional = interfaceOptional } };
+        if (!dropInspector) includes.Add(new { pattern = "tools/lean-inspector/**/*.lean", optional = true });
+        var json = JsonSerializer.Serialize(new { inspector_sources = new { include = includes, exclude = new[] { "**/.lake/**" } } });
+        var snapshot = Assert.IsType<SnapshotDecodeOutcome.Decoded>(SnapshotDecoder.Decode(RawRepositorySnapshot.Create(
+            [RawRepositoryEntry.FromText(ReportProducerScope.InputManifest, json)]))).Snapshot;
+        var error = Assert.Throws<InvalidDataException>(() => ReportProducerScope.ValidateInspectorModules(snapshot,
+            ["tools/lean-inspector-interface/Example.lean"]));
+        Assert.Contains("original scope", error.Message);
     }
 
     [Fact]
