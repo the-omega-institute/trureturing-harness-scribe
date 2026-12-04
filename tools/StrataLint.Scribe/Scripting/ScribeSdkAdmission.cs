@@ -60,7 +60,7 @@ public static class ScribeSdkAdmission
                 return new(2, paths, [], $"SDK invocation exited {process.ExitCode}: {log.Trim()}");
             return new(diagnostics.IsEmpty ? 0 : 1, paths, diagnostics, null);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException
             or InvalidOperationException or ArgumentException or Win32Exception or JsonException)
         {
             return new(2, paths, [], exception.Message);

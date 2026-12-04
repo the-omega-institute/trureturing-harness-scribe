@@ -23,8 +23,10 @@ internal sealed class ScribeSdkBatch : IDisposable
         var root = Path.GetFullPath(repositoryRoot);
         var configurationPaths = new[] { "Directory.Build.props", ".editorconfig", "Directory.Packages.props", "global.json" };
         var hostRules = Path.Combine(root, "tools", "Architecture");
-        var ruleDirectory = Path.Exists(hostRules) ? hostRules : Path.Combine(AppContext.BaseDirectory, "Scripting");
-        var rulePaths = ScribeScriptHost.RulePaths(ruleDirectory);
+        var bundledRules = Path.Combine(AppContext.BaseDirectory, "Scripting");
+        var rulePaths = Directory.Exists(hostRules)
+            ? PublishedLeanProject.ResolveMissingSdkRules(root, ScribeScriptHost.RulePaths(hostRules), bundledRules)
+            : ScribeScriptHost.RulePaths(bundledRules);
         foreach (var path in configurationPaths.Select(path => Path.Combine(root, path)).Concat(rulePaths))
             if (!File.Exists(path))
                 throw new FileNotFoundException("SDK admission configuration is missing: " + path);
