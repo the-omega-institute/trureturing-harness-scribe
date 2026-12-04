@@ -14,10 +14,11 @@ public static class StatementProjectionReconciliation
             return true;
         }
 
+        var lean = PublishedLeanProject.Read(snapshot, Environment.GetEnvironmentVariable(PublishedLeanProject.EnvironmentKey));
         var implementation = ReportProducerScope.RegisteredInputs(snapshot, ProducerRegistration, changes,
             PublishedScribeInputs.ManifestPath, PublishedScribeInputs.Read(snapshot),
-            PublishedLeanProject.Read(snapshot, Environment.GetEnvironmentVariable(PublishedLeanProject.EnvironmentKey)),
-            PublishedLeanProject.ManifestPath, PublishedLeanProject.ProfilePath);
+            lean?.Literals, PublishedLeanProject.ManifestPath, PublishedLeanProject.ProfilePath,
+            lean?.Sources, PublishedLeanProject.SourcesPattern);
         return changes.Paths.Any(path =>
             path.Value.StartsWith(FixtureRoot, StringComparison.Ordinal)
                 && path.Value.EndsWith(".json", StringComparison.Ordinal)
