@@ -1,0 +1,178 @@
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+type Digest = (u128, u128);
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    result == (!current_has_tools && base == indexed && declared > 0 && declared == observed),
+))]
+fn eligible(
+    base: Digest,
+    indexed: Digest,
+    current_has_tools: bool,
+    declared: usize,
+    observed: usize,
+) -> bool {
+    !current_has_tools
+        && base.0 == indexed.0
+        && base.1 == indexed.1
+        && declared > 0
+        && declared == observed
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn digest(value: &str) -> Result<Digest, &'static str> {
+    if value.len() != 64
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("invalid tools release SHA-256");
+    }
+    let parse = |half| u128::from_str_radix(half, 16).map_err(|_| "invalid tools release SHA-256");
+    Ok((parse(&value[..32])?, parse(&value[32..])?))
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn select(
+    index: &str,
+    base: Digest,
+    current_has_tools: bool,
+) -> Result<Option<Vec<&str>>, &'static str> {
+    use std::collections::HashSet;
+
+    if index.is_empty() {
+        return Err("empty tools release inventory");
+    }
+    let mut selected = None;
+    let mut releases = HashSet::new();
+    for release in index.split_terminator("\n\n") {
+        let mut lines = release.lines();
+        let (hash, count) = lines
+            .next()
+            .and_then(|line| line.split_once('\t'))
+            .ok_or("invalid tools release inventory header")?;
+        let indexed = digest(hash)?;
+        if !releases.insert(indexed) {
+            return Err("duplicate tools release inventory");
+        }
+        let declared = count
+            .parse::<usize>()
+            .map_err(|_| "invalid tools release inventory count")?;
+        let paths: Vec<_> = lines.collect();
+        let distinct: HashSet<_> = paths.iter().copied().collect();
+        if declared == 0
+            || declared != paths.len()
+            || distinct.len() != paths.len()
+            || paths.iter().any(|path| {
+                !path.starts_with("tools/")
+                    || path.contains(['\\', '\0', '\r'])
+                    || path
+                        .split('/')
+                        .any(|segment| matches!(segment, "" | "." | ".."))
+            })
+        {
+            return Err("invalid tools release inventory members");
+        }
+        if eligible(base, indexed, current_has_tools, declared, paths.len()) {
+            selected = Some(paths);
+        }
+    }
+    Ok(selected)
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn run() -> Result<bool, String> {
+    use std::io::{self, Write};
+
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let [base, current] = args.as_slice() else {
+        return Err("usage: tools-release-members BASE_SHA256 empty|present".into());
+    };
+    let current_has_tools = match current.as_str() {
+        "empty" => false,
+        "present" => true,
+        _ => return Err("invalid current tools observation".into()),
+    };
+    let index = include_str!("tools-release-members.tsv");
+    let Some(paths) = select(index, digest(base)?, current_has_tools)? else {
+        return Ok(false);
+    };
+    let mut output = io::BufWriter::new(io::stdout().lock());
+    for path in paths {
+        writeln!(output, "{path}").map_err(|error| error.to_string())?;
+    }
+    output.flush().map_err(|error| error.to_string())?;
+    Ok(true)
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn main() {
+    match run() {
+        Ok(true) => (),
+        Ok(false) => std::process::exit(1),
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(2);
+        }
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    const KNOWN: &str = "e7ad267e4634cffa184eb9f0d2e28f1469668a6bc56a438d7fa47f9355b3b5d4";
+
+    #[test]
+    fn release_inventory_requires_exact_digest_and_empty_current_tools() {
+        let index = include_str!("tools-release-members.tsv");
+        for (sha256, count) in [
+            (KNOWN, 1465),
+            (
+                "9dbca25433de575534785e08248202bc5a4cfc7156d73999ab01dc393b26ba96",
+                1464,
+            ),
+            (
+                "b4701897edf78fc1c1e3f5f810306505039d97730782c2fedad65c5aa491d8cc",
+                1460,
+            ),
+        ] {
+            let known = digest(sha256).unwrap();
+            let paths = select(index, known, false).unwrap().unwrap();
+            assert_eq!(paths.len(), count, "{sha256}");
+            assert!(paths.contains(&"tools/LICENSE"), "{sha256}");
+            assert_eq!(select(index, known, true), Ok(None));
+            assert_eq!(select(index, (known.0, known.1 ^ 1), false), Ok(None));
+            assert_eq!(select(index, (known.0 ^ 1, known.1), false), Ok(None));
+        }
+    }
+
+    #[test]
+    fn incomplete_duplicate_or_invalid_records_fail() {
+        let known = digest(KNOWN).unwrap();
+        assert!(select("", known, false).is_err());
+        for rows in [
+            "2\ntools/LICENSE\n",
+            "2\ntools/LICENSE\ntools/LICENSE\n",
+            "1\ntools/../LICENSE\n",
+            "1\ntools/\n",
+            "1\nLICENSE\n",
+            "0\n",
+        ] {
+            assert!(
+                select(&format!("{KNOWN}\t{rows}"), known, false).is_err(),
+                "{rows:?}"
+            );
+        }
+        let release = format!("{KNOWN}\t1\ntools/LICENSE\n");
+        assert!(select(&format!("{release}\n{release}"), known, false).is_err());
+        let other = format!("{:064x}\t1\ntools/README\n", 1);
+        assert_eq!(
+            select(&format!("{other}\n{release}"), known, false),
+            Ok(Some(vec!["tools/LICENSE"]))
+        );
+    }
+}

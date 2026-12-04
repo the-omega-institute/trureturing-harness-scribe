@@ -2363,6 +2363,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Emission/RetiredToolsInventory.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Emission/ScribeCli.cs",
       "owner": "scribe",
       "surface": "product",
@@ -3284,6 +3296,18 @@
       "edges": []
     },
     {
+      "path": "tools/scripts/package-scribe.sh",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:.github/workflows/scribe.yml"
+        }
+      ]
+    },
+    {
       "path": "tools/scripts/scribe.sh",
       "owner": "host",
       "surface": "product",
@@ -3340,6 +3364,18 @@
     },
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/ResourceManifestTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/RetiredToolsInventoryTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
       "cost": "unmeasured",
@@ -3484,6 +3520,34 @@
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "verification/tools-release-members.rs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:.github/workflows/scribe.yml"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "file:.github/workflows/verify-resource-manifest.yml"
+        }
+      ]
+    },
+    {
+      "path": "verification/tools-release-members.tsv",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:verification/tools-release-members.rs"
         }
       ]
     }

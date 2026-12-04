@@ -294,7 +294,7 @@ internal static class GitRepositorySnapshotReader
     }
 
     internal static RawRepositorySnapshot ReadRevision(string repositoryRoot, string revision,
-        IReadOnlyList<string>? paths = null, bool includeInventory = false)
+        IReadOnlyList<string>? paths = null, bool includeInventory = false, bool expandToolsRelease = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(revision);
@@ -309,7 +309,7 @@ internal static class GitRepositorySnapshotReader
             (arguments, maximumErrorBytes, standardInput, readStandardOutput) =>
                 BoundedProcessRunner.RunStreaming("git", arguments, root, TimeSpan.FromSeconds(120),
                     maximumErrorBytes, readStandardOutput, standardInput),
-            paths, root, includeInventory);
+            paths, expandToolsRelease ? root : null, includeInventory);
     }
 
     internal static RawRepositorySnapshot ReadRevisionProjection(string revision,

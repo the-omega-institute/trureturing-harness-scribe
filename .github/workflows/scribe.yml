@@ -1,5 +1,5 @@
 name: Scribe Markdown
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -30,3 +30,63 @@ jobs:
           status=0
           "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs --paths-from missing > modules || status=$?
           test "$status" -eq 2 && test ! -s modules
+  planner-helpers:
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux-x86_64
+          - runner: ubuntu-24.04-arm
+            platform: linux-aarch64
+          - runner: macos-15
+            platform: macos-aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Build the planner inventory executable
+        run: rustup run 1.95.0 rustc --edition=2021 -O -C strip=symbols verification/tools-release-members.rs -o "$RUNNER_TEMP/tools-release-members-${{ matrix.platform }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tools-release-members-${{ matrix.platform }}
+          path: ${{ runner.temp }}/tools-release-members-${{ matrix.platform }}
+          if-no-files-found: error
+  package:
+    needs: [renderer, planner-helpers]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: tools-release-members-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/helpers
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Package the universal Scribe release
+        run: bash tools/scripts/package-scribe.sh "$RUNNER_TEMP/helpers" "$RUNNER_TEMP/trureturing-scribe.tar.gz"
+      - name: Read inventory from the unpacked Scribe release
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -xzf "$RUNNER_TEMP/trureturing-scribe.tar.gz" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/trureturing-scribe"
+          project=tools/StrataLint.Scribe/StrataLint.Scribe.csproj
+          dotnet restore "$project" --locked-mode
+          dotnet build "$project" --no-restore -c Release
+          index=verification/tools-release-members.tsv
+          read -r digest count < "$index"
+          helper=tools/StrataLint.Scribe/bin/Release/net10.0/tools-release-members-linux-x86_64
+          "$helper" "$digest" empty > "$RUNNER_TEMP/members"
+          sed -n "2,$((count + 1))p" "$index" | cmp - "$RUNNER_TEMP/members"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: trureturing-scribe
+          path: ${{ runner.temp }}/trureturing-scribe.tar.gz
+          if-no-files-found: error

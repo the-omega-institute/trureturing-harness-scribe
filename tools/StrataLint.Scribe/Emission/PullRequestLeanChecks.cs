@@ -40,8 +40,10 @@ internal static class PullRequestLeanChecks
     {
         if (!paths.Contains(ToolsRelease.PinPath)) return paths;
         if (baseRevision is null) throw new InvalidDataException("a tools release change requires a base commit");
-        return [.. paths.Where(path => !path.StartsWith("tools/", StringComparison.Ordinal)),
-            .. ToolsRelease.Changes(root, baseRevision).Select(change => change.Path)];
+        return [.. paths.Where(path => !ToolsRelease.IsTool(path)),
+            .. ToolsRelease.PlannerChanges(root, baseRevision,
+                (digest, hasCurrentTools) => RetiredToolsInventory.Read(root, digest, hasCurrentTools))
+                .Select(change => change.Path)];
     }
 
     // Once the archives have been compared, the lock is provenance for the selected
