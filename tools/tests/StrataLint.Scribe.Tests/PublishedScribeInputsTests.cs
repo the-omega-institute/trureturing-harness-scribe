@@ -59,6 +59,20 @@ public sealed class PublishedScribeInputsTests
     }
 
     [Fact]
+    public void RequiresTheInstalledLeanRuntimeWhenTheRegisteredProjectIsAbsent()
+    {
+        var entry = RawRepositoryEntry.FromText(PublishedLeanProject.ManifestPath, "{}");
+        var missing = Assert.IsType<SnapshotDecodeOutcome.Decoded>(
+            SnapshotDecoder.Decode(RawRepositorySnapshot.Create([entry]))).Snapshot;
+        var error = Assert.Throws<InvalidDataException>(() => PublishedLeanProject.Read(missing, null));
+        Assert.Contains("missing installed Lean managed runtime", error.Message);
+        var project = RawRepositoryEntry.FromText(PublishedLeanProject.ProjectPath, "<Project />");
+        var physical = Assert.IsType<SnapshotDecodeOutcome.Decoded>(
+            SnapshotDecoder.Decode(RawRepositorySnapshot.Create([entry, project]))).Snapshot;
+        Assert.Null(PublishedLeanProject.Read(physical, null));
+    }
+
+    [Fact]
     public void RejectsAnUnpublishedPathEvenIfItsDeclaredChecksumMatches()
     {
         var snapshot = Snapshot("tools/StrataLint.Lean/StrataLint.Lean.csproj", KatexSha256);

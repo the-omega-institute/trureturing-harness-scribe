@@ -19,6 +19,10 @@ case "${1:-}" in
     }
     if [[ "$1" == lean-inputs ]]; then
       build_cli >&2
+      if [[ -f "$root/Meta/ReportProducers/lean-managed-project.json" ]]; then
+        runtime=$(mise -q -C "$root" exec http:trureturing-compiled-judge-runtime -- /bin/sh -c 'command -v trureturing-compiled-judge-runtime')
+        export TRURETURING_LEAN_MANAGED_RUNTIME="${runtime%/*}"
+      fi
       exec dotnet "$cli" "$@"
     fi
     build_cli
