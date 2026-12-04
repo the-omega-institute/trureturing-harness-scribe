@@ -15,6 +15,7 @@ internal static class PublishedLeanProject
     internal const string SourcesManifest = "Meta/ReportProducers/lean-compiled-sources.json";
     internal const string EngineSourcesManifest = "Meta/ReportProducers/engine-compiled-sources.json";
     internal const string TruthSourcesManifest = "Meta/ReportProducers/truth-compiled-sources.json";
+    internal const string EngineBuildManifest = "Meta/ReportProducers/engine-build-inputs.json";
     internal const string SourcesPattern = "tools/StrataLint.Lean/**/*.cs";
     internal const string ProjectPath = "tools/StrataLint.Lean/StrataLint.Lean.csproj";
     internal const string SelectorManifest = "Meta/ReportProducers/lean-report-selector.json";
@@ -36,6 +37,7 @@ internal static class PublishedLeanProject
         new(EngineSourcesManifest, "engine-compiled-sources-v1", "StrataLint.Engine"),
         new(TruthSourcesManifest, "truth-compiled-sources-v1", "Trureturing.Truth"),
     ];
+    private sealed record BuildInputs(string Schema, string ProjectSha256, string LockSha256);
     private sealed record Provenance(string Source, string Revision, string ManagedProject, string DotnetSdk);
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -49,17 +51,19 @@ internal static class PublishedLeanProject
     {
         var hasSources = snapshot.TryGetFile(SourcesManifest, out var sourceEntry);
         var dependencies = Dependencies.Where(project => snapshot.TryGetFile(project.Manifest, out _)).ToArray();
+        var hasEngineBuild = snapshot.TryGetFile(EngineBuildManifest, out var engineBuild);
         var hasSelector = snapshot.TryGetFile(SelectorManifest, out var selectorEntry);
         if (!snapshot.TryGetFile(ManifestPath, out var declaration))
         {
             if (hasSources) throw new InvalidDataException($"{SourcesManifest}: missing runtime registration {ManifestPath}");
             if (dependencies.Length != 0) throw new InvalidDataException($"{dependencies[0].Manifest}: missing runtime registration {ManifestPath}");
+            if (hasEngineBuild) throw new InvalidDataException($"{EngineBuildManifest}: missing runtime registration {ManifestPath}");
             if (hasSelector) throw new InvalidDataException($"{SelectorManifest}: missing runtime registration {ManifestPath}");
             return null;
         }
         if (string.IsNullOrEmpty(runtime))
         {
-            if (!hasSources && dependencies.Length == 0 && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
+            if (!hasSources && !hasEngineBuild && dependencies.Length == 0 && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
                 return null;
             throw new InvalidDataException($"{ManifestPath}: missing installed Lean managed runtime");
         }
@@ -117,12 +121,30 @@ internal static class PublishedLeanProject
                     ReadDocuments(pe, runtime, project.Assembly, project.Project, symbols, source.SourcesSha256, project.Manifest));
                 inputs.Add(project.Manifest);
             }
+            if (hasEngineBuild)
+            {
+                var build = JsonSerializer.Deserialize<BuildInputs>(engineBuild!.Text, Options);
+                if (build?.Schema != "engine-build-inputs-v1")
+                    throw new InvalidDataException($"{EngineBuildManifest}: invalid Engine build registration");
+                const string engine = "tools/StrataLint.Engine/";
+                inputs.Add(VerifyBuildInput(runtime, engine + "StrataLint.Engine.csproj", build.ProjectSha256));
+                inputs.Add(VerifyBuildInput(runtime, engine + "packages.lock.json", build.LockSha256));
+                inputs.Add(EngineBuildManifest);
+            }
             return new(inputs, sources);
         }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or BadImageFormatException)
         {
             throw new InvalidDataException($"{ManifestPath}: cannot read the installed Lean project: {error.Message}", error);
         }
+    }
+
+    private static string VerifyBuildInput(string runtime, string path, string expected)
+    {
+        using var file = File.OpenRead(Path.Combine(runtime, "build-inputs", path));
+        if (Convert.ToHexStringLower(SHA256.HashData(file)) != expected)
+            throw new InvalidDataException($"{EngineBuildManifest}: installed Engine build input checksum does not match {path}");
+        return path;
     }
 
     private static PEReader VerifyAssembly(Stream assembly, string assemblyName, string project, string digest, string manifest, string platform)

@@ -76,7 +76,8 @@ public sealed class PublishedScribeInputsTests
     [InlineData(PublishedLeanProject.SourcesManifest)]
     [InlineData(PublishedLeanProject.EngineSourcesManifest)]
     [InlineData(PublishedLeanProject.TruthSourcesManifest)]
-    public void RegisteringCompiledSourcesRequiresThePublishedRuntime(string manifest)
+    [InlineData(PublishedLeanProject.EngineBuildManifest)]
+    public void RegisteringRuntimeInputsRequiresThePublishedRuntime(string manifest)
     {
         var entry = RawRepositoryEntry.FromText(manifest, "{}");
         var snapshot = Assert.IsType<SnapshotDecodeOutcome.Decoded>(
