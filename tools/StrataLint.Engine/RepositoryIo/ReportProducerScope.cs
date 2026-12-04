@@ -134,12 +134,12 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
         }
     }
 
-    internal static void ValidateInspectorModules(RepositorySnapshot snapshot, string[] paths)
+    internal static void ValidateInspectorModules(RepositorySnapshot snapshot, string[] paths, string scopeName = "inspector_sources")
     {
         const string inspector = "tools/lean-inspector/**/*.lean";
         const string inspectorInterface = "tools/lean-inspector-interface/**/*.lean";
-        if (!NativeManifest(snapshot).TryGetProperty("inspector_sources", out var scope))
-            throw new InvalidDataException($"{InputManifest}: missing inspector_sources");
+        if (!NativeManifest(snapshot).TryGetProperty(scopeName, out var scope))
+            throw new InvalidDataException($"{InputManifest}: missing {scopeName}");
         var set = scope.Deserialize<PathSet>(Options);
         if (set?.Include is null || set.Exclude is null || set.Include.Any(include => include is null))
             throw new InvalidDataException($"{InputManifest}: invalid inspector source scope");

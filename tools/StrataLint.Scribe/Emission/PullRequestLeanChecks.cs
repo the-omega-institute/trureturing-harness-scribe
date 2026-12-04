@@ -26,9 +26,9 @@ internal static class PullRequestLeanChecks
     private static RepositorySnapshot Sources(string root)
     {
         var raw = GitRepositorySnapshotReader.ReadCurrent(root, readContents: path => Module(path) is not null
-            || FrozenStatePath.IsUnderRoot(path) || path == ReportProducerScope.InputManifest,
+            || FrozenStatePath.IsUnderRoot(path) || path is ReportProducerScope.InputManifest or PublishedLeanProject.InspectorModulesManifest,
             pathspecs: ["D5", "Reg", "src", "Trureturing.lean", Inspector, Interface, "Golden/Frozen/state",
-                ReportProducerScope.InputManifest, ":(glob)Meta/*"]);
+                ReportProducerScope.InputManifest, PublishedLeanProject.InspectorModulesManifest, PublishedLeanProject.ProfilePath, ":(glob)Meta/*"]);
         return SnapshotDecoder.Decode(raw) switch
         {
             SnapshotDecodeOutcome.Decoded accepted => accepted.Snapshot,
@@ -176,7 +176,8 @@ internal static class PullRequestLeanChecks
         if (artifact is null)
             throw new InvalidDataException("nonempty Lean targets require --report");
 
-        var snapshot = Sources(root);
+        var snapshot = PublishedLeanProject.ContentDependencySources(Sources(root),
+            Environment.GetEnvironmentVariable(PublishedLeanProject.EnvironmentKey));
         var scope = LeanReportScope.Create(snapshot, targets.Select(RepoPath.CreateKnown));
         var report = RawLeanReportArtifact.ReadFileForScope(artifact, scope, validateMaterials: true);
         var lean = LeanClosureValidator.Validate(scope.SourceSnapshot, report) switch
