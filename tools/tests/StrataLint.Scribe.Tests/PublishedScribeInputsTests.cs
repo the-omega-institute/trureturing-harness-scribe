@@ -80,6 +80,7 @@ public sealed class PublishedScribeInputsTests
     [InlineData(PublishedLeanProject.TruthBuildManifest)]
     [InlineData(PublishedLeanProject.LeanLockManifest)]
     [InlineData(PublishedLeanProject.AnalyzerManifest)]
+    [InlineData(PublishedLeanProject.InspectorManifest)]
     public void RegisteringRuntimeInputsRequiresThePublishedRuntime(string manifest)
     {
         var entry = RawRepositoryEntry.FromText(manifest, "{}");
@@ -115,6 +116,44 @@ public sealed class PublishedScribeInputsTests
         finally
         {
             Directory.Delete(root, true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InspectorImportsFollowTheEffectiveModuleSource(bool physical)
+    {
+        const string path = "tools/lean-inspector/Inspector.lean";
+        string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var installed = Path.Combine(root.FullName, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(installed)!);
+            File.WriteAllText(installed, "import Released.Dependency");
+            var listing = Encoding.UTF8.GetBytes(path + "\n");
+            File.WriteAllBytes(Path.Combine(root.FullName, "runtime-files.txt"), listing);
+            var row = path + "\0" + "100644" + "\0" + Hash(File.ReadAllBytes(installed)) + "\n";
+            var registration = JsonSerializer.Serialize(new { schema = "inspector-report-inputs-v1",
+                manifest_sha256 = Hash(listing), files_sha256 = Hash(Encoding.UTF8.GetBytes(row)) });
+            var scope = JsonSerializer.Serialize(new { producer_scopes = new Dictionary<string, object> {
+                ["lean-report"] = new { include = new[] { new { pattern = path, optional = false } }, exclude = Array.Empty<string>() }
+            } });
+            var entries = new List<RawRepositoryEntry> { RawRepositoryEntry.FromText(ReportProducerScope.InputManifest, scope) };
+            if (physical) entries.Add(RawRepositoryEntry.FromText(path, "import Local.Dependency"));
+            var snapshot = Assert.IsType<SnapshotDecodeOutcome.Decoded>(SnapshotDecoder.Decode(RawRepositorySnapshot.Create(entries))).Snapshot;
+            var modules = PublishedLeanProject.ReadInspectorFiles(snapshot, root.FullName, registration, new(StringComparer.Ordinal));
+            var programs = new HashSet<string>(StringComparer.Ordinal);
+            PullRequestLeanChecks.AddAffectedModules(modules, ["Released.Dependency"], [], programs, false);
+            Assert.Equal(!physical, programs.Contains("Inspector"));
+            programs.Clear();
+            PullRequestLeanChecks.AddAffectedModules(modules, ["Local.Dependency"], [], programs, false);
+            Assert.Equal(physical, programs.Contains("Inspector"));
+        }
+        finally
+        {
+            root.Delete(true);
         }
     }
 

@@ -123,6 +123,24 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
         }
     }
 
+    internal static string[] InspectorReportFiles(RepositorySnapshot snapshot)
+    {
+        const string prefix = "tools/lean-inspector/";
+        var scope = ScopeElement(NativeManifest(snapshot), "lean-report").Deserialize<PathSet>(Options);
+        if (scope?.Include is null || scope.Exclude is null)
+            throw new InvalidDataException($"{InputManifest}: invalid report producer scope");
+        var files = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var include in scope.Include)
+        {
+            if (include?.Pattern is null) throw new InvalidDataException($"{InputManifest}: invalid report include");
+            if (!include.Pattern.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            if (include.Optional || !RepoPath.TryCreate(include.Pattern, out _) || !files.Add(include.Pattern))
+                throw new InvalidDataException($"{InputManifest}: expected a unique required inspector input: {include.Pattern}");
+        }
+        if (files.Count == 0) throw new InvalidDataException($"{InputManifest}: empty inspector report scope");
+        return files.ToArray();
+    }
+
     private static JsonElement NativeManifest(RepositorySnapshot snapshot) =>
         JsonSerializer.Deserialize<JsonElement>(snapshot.Files[RepoPath.CreateKnown(InputManifest)].Text, Options);
 

@@ -2,6 +2,7 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using StrataLint.Engine;
@@ -19,6 +20,7 @@ internal static class PublishedLeanProject
     internal const string TruthBuildManifest = "Meta/ReportProducers/truth-build-inputs.json";
     internal const string LeanLockManifest = "Meta/ReportProducers/lean-build-lock.json";
     internal const string AnalyzerManifest = "Meta/ReportProducers/managed-analyzer-inputs.json";
+    internal const string InspectorManifest = "Meta/ReportProducers/inspector-report-inputs.json";
     internal const string SourcesPattern = "tools/StrataLint.Lean/**/*.cs";
     internal const string ProjectPath = "tools/StrataLint.Lean/StrataLint.Lean.csproj";
     internal const string SelectorManifest = "Meta/ReportProducers/lean-report-selector.json";
@@ -27,7 +29,8 @@ internal static class PublishedLeanProject
 
     private sealed record Binding(string Schema, string ProvenanceSha256, Dictionary<string, string> AssemblySha256);
     private sealed record SelectorBinding(string Schema, string Sha256);
-    internal sealed record Inputs(IReadOnlySet<string> Literals, IReadOnlyDictionary<string, IReadOnlySet<string>> Sources);
+    internal sealed record Inputs(IReadOnlySet<string> Literals, IReadOnlyDictionary<string, IReadOnlySet<string>> Sources,
+        RepositorySnapshot ModuleSources);
     private sealed record SourceBinding(string Schema, string SourcesSha256, Dictionary<string, string> SymbolsSha256);
     private sealed record DependencyBinding(string Schema, string SourcesSha256, Dictionary<string, string> SymbolsSha256,
         Dictionary<string, string> AssemblySha256);
@@ -52,6 +55,7 @@ internal static class PublishedLeanProject
         "tools/Architecture/BannedSymbols.Determinism.txt",
         "tools/Architecture/BannedSymbols.Guid.txt",
     ];
+    private sealed record InspectorBinding(string Schema, string ManifestSha256, string FilesSha256);
     private sealed record AnalyzerBinding(string Schema, Dictionary<string, string> Files);
     private sealed record BuildInputs(string Schema, string LockSha256, string? ProjectSha256 = null);
     private sealed record Provenance(string Source, string Revision, string ManagedProject, string DotnetSdk);
@@ -69,6 +73,7 @@ internal static class PublishedLeanProject
         var dependencies = Dependencies.Where(project => snapshot.TryGetFile(project.Manifest, out _)).ToArray();
         var builds = BuildProjects.Where(project => snapshot.TryGetFile(project.Manifest, out _)).ToArray();
         var hasAnalyzers = snapshot.TryGetFile(AnalyzerManifest, out var analyzerEntry);
+        var hasInspector = snapshot.TryGetFile(InspectorManifest, out var inspectorEntry);
         var hasSelector = snapshot.TryGetFile(SelectorManifest, out var selectorEntry);
         if (!snapshot.TryGetFile(ManifestPath, out var declaration))
         {
@@ -76,12 +81,13 @@ internal static class PublishedLeanProject
             if (dependencies.Length != 0) throw new InvalidDataException($"{dependencies[0].Manifest}: missing runtime registration {ManifestPath}");
             if (builds.Length != 0) throw new InvalidDataException($"{builds[0].Manifest}: missing runtime registration {ManifestPath}");
             if (hasAnalyzers) throw new InvalidDataException($"{AnalyzerManifest}: missing runtime registration {ManifestPath}");
+            if (hasInspector) throw new InvalidDataException($"{InspectorManifest}: missing runtime registration {ManifestPath}");
             if (hasSelector) throw new InvalidDataException($"{SelectorManifest}: missing runtime registration {ManifestPath}");
             return null;
         }
         if (string.IsNullOrEmpty(runtime))
         {
-            if (!hasSources && !hasAnalyzers && builds.Length == 0 && dependencies.Length == 0 && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
+            if (!hasSources && !hasInspector && !hasAnalyzers && builds.Length == 0 && dependencies.Length == 0 && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
                 return null;
             throw new InvalidDataException($"{ManifestPath}: missing installed Lean managed runtime");
         }
@@ -156,12 +162,55 @@ internal static class PublishedLeanProject
                 inputs.UnionWith(ReadAnalyzerInputs(runtime, analyzerEntry!.Text));
                 inputs.Add(AnalyzerManifest);
             }
-            return new(inputs, sources);
+            var moduleSources = snapshot;
+            if (hasInspector)
+            {
+                moduleSources = ReadInspectorFiles(snapshot, runtime, inspectorEntry!.Text, inputs);
+                inputs.Add(InspectorManifest);
+            }
+            return new(inputs, sources, moduleSources);
         }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or BadImageFormatException)
         {
             throw new InvalidDataException($"{ManifestPath}: cannot read the installed Lean project: {error.Message}", error);
         }
+    }
+
+    internal static RepositorySnapshot ReadInspectorFiles(RepositorySnapshot snapshot, string runtime, string declaration, HashSet<string> inputs)
+    {
+        var binding = JsonSerializer.Deserialize<InspectorBinding>(declaration, Options);
+        if (binding?.Schema != "inspector-report-inputs-v1")
+            throw new InvalidDataException($"{InspectorManifest}: invalid inspector report registration");
+        var manifest = File.ReadAllBytes(Path.Combine(runtime, "runtime-files.txt"));
+        if (Convert.ToHexStringLower(SHA256.HashData(manifest)) != binding.ManifestSha256)
+            throw new InvalidDataException($"{InspectorManifest}: runtime file manifest checksum does not match");
+        var members = Encoding.UTF8.GetString(manifest).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .ToHashSet(StringComparer.Ordinal);
+        var files = ReportProducerScope.InspectorReportFiles(snapshot);
+        var missing = new List<RawRepositoryEntry>();
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var path in files)
+        {
+            if (!members.Contains(path)) throw new InvalidDataException($"{InspectorManifest}: unpublished inspector input {path}");
+            var installed = Path.Combine(runtime, path);
+            var bytes = File.ReadAllBytes(installed);
+            var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            if (path.EndsWith(".lean", StringComparison.Ordinal) && !snapshot.TryGetFile(path, out _))
+                missing.Add(new(path, [.. bytes]));
+            if (OperatingSystem.IsWindows()) throw new InvalidDataException($"{InspectorManifest}: unsupported runtime platform");
+            var executable = (File.GetUnixFileMode(installed) & UnixFileMode.UserExecute) != 0;
+            digest.AppendData(Encoding.UTF8.GetBytes(path + "\0" + (executable ? "100755" : "100644") + "\0" + hash + "\n"));
+        }
+        if (Convert.ToHexStringLower(digest.GetHashAndReset()) != binding.FilesSha256)
+            throw new InvalidDataException($"{InspectorManifest}: inspector report input checksum does not match");
+        inputs.UnionWith(files);
+        if (missing.Count == 0) return snapshot;
+        return SnapshotDecoder.Decode(RawRepositorySnapshot.Create(missing)) switch
+        {
+            SnapshotDecodeOutcome.Decoded decoded =>
+                RepositorySnapshot.Create(snapshot.Files.AddRange(decoded.Snapshot.Files), snapshot.PathInventory),
+            SnapshotDecodeOutcome.InfrastructureFailure failure => throw new InvalidDataException(failure.Message),
+        };
     }
 
     private static IReadOnlyDictionary<string, string> AnalyzerDigests(string declaration)
