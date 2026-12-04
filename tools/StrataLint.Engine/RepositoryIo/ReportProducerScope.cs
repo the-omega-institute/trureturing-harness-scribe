@@ -126,9 +126,21 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
     internal static string[] InspectorReportFiles(RepositorySnapshot snapshot) =>
         RequiredReportFiles(snapshot, path => path.StartsWith("tools/lean-inspector/", StringComparison.Ordinal), "inspector");
 
-    internal static string[] ReportShellFiles(RepositorySnapshot snapshot) =>
-        RequiredReportFiles(snapshot, path => Path.GetDirectoryName(path) == "tools/scripts/report"
-            && path.EndsWith(".sh", StringComparison.Ordinal), "report shell");
+    internal static string[] ReportShellFiles(RepositorySnapshot snapshot, string[] additionalScripts)
+    {
+        EngineeringProjectSchema.ValidateInputPaths(additionalScripts, "additional report scripts");
+        var additional = additionalScripts.ToHashSet(StringComparer.Ordinal);
+        foreach (var path in additional)
+            if (!path.StartsWith("tools/scripts/", StringComparison.Ordinal) || path.StartsWith("tools/scripts/report/", StringComparison.Ordinal)
+                || path.Contains('[') || path.Contains(']'))
+                throw new InvalidDataException($"{InputManifest}: invalid additional report script: {path}");
+        var files = RequiredReportFiles(snapshot, path => additional.Contains(path)
+            || Path.GetDirectoryName(path) == "tools/scripts/report" && path.EndsWith(".sh", StringComparison.Ordinal), "report shell");
+        foreach (var path in additional)
+            if (!files.Contains(path, StringComparer.Ordinal))
+                throw new InvalidDataException($"{InputManifest}: additional report script requires a native literal input: {path}");
+        return files;
+    }
 
     private static string[] RequiredReportFiles(RepositorySnapshot snapshot, Func<string, bool> select, string group)
     {

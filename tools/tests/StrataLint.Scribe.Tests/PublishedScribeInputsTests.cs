@@ -167,6 +167,17 @@ public sealed class PublishedScribeInputsTests
         Assert.Contains(PublishedLeanProject.ReportWorkspaceProfile, error.Message);
     }
 
+    [Theory]
+    [InlineData("report-shell-inputs-v2", "[]")]
+    [InlineData("report-shell-inputs-v1", "[\"tools/scripts/lean-report-pair.sh\"]")]
+    public void AdditionalScriptsRequireTheirExplicitSchema(string schema, string extra)
+    {
+        var snapshot = Snapshot(Asset, KatexSha256);
+        var binding = $$"""{"schema":"{{schema}}","provenance_sha256":"","files_sha256":"","additional_scripts":{{extra}}}""";
+        var error = Assert.Throws<InvalidDataException>(() => PublishedLeanProject.ReadReportShellFiles(snapshot, null, binding));
+        Assert.Contains("invalid report shell registration", error.Message);
+    }
+
     [Fact]
     public void RegisteredReportSelectorRequiresItsRuntimeOwner()
     {
