@@ -2495,6 +2495,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Projection/ProjectionSnapshotCommand.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Projection/PublishedLeanProject.cs",
       "owner": "scribe",
       "surface": "product",
@@ -3292,6 +3304,18 @@
     },
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/MarkdownWriterTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/ProjectionSnapshotCommandTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
       "cost": "unmeasured",

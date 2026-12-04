@@ -9,6 +9,7 @@ namespace StrataLint.Engine;
 internal sealed record ReportProducerScope(string Schema, string Registration, string Scope, string[] Projects)
 {
     internal const string InputManifest = "lean-report-inputs.json";
+    internal const string EngineeringManifest = EngineeringProjectSchema.ManifestPath;
     private sealed record Include(string Pattern, bool Optional);
     private sealed record PathSet(Include[] Include, string[] Exclude);
     private static readonly JsonSerializerOptions Options = new()
@@ -72,7 +73,7 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
             var compiledSources = compiledProjects?.Values.SelectMany(project => project) ?? Enumerable.Empty<string>();
             var available = scribeInputs.Concat(publishedProjects).Concat(compiledSources).Distinct(StringComparer.Ordinal).ToArray();
             var possible = current.Concat(changes.Paths.Select(file => file.Value)).Distinct(StringComparer.Ordinal).ToArray();
-            var inputs = new HashSet<string>(StringComparer.Ordinal) { path, InputManifest, EngineeringProjectSchema.ManifestPath };
+            var inputs = new HashSet<string>(StringComparer.Ordinal) { path, InputManifest, EngineeringManifest };
             var bindingRequired = false;
             foreach (var (selection, published, modules) in selections)
             {

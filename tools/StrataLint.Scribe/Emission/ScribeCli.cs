@@ -39,6 +39,8 @@ public static class ScribeCli
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
         try
         {
+            if (arguments is ["lean-inputs", "--projection-affected", "--snapshot-from", "-"])
+                return ProjectionSnapshotCommand.Run(input ?? Console.In, output);
             if (arguments is ["emit-selected"])
                 return SelectedEmission.Run(FindRepositoryRoot(workingDirectory), error);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var manifest, "--base", var revision])
