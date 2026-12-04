@@ -51,7 +51,7 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
     internal static IReadOnlySet<string> RegisteredInputs(RepositorySnapshot snapshot, string path, RawChangeSet changes,
         string bindingPath, IReadOnlySet<string> publishedSources, IReadOnlySet<string>? installedLeanInputs,
         string leanBindingPath, string leanProfilePath, IReadOnlyDictionary<string, IReadOnlySet<string>>? compiledProjects,
-        IReadOnlySet<string>? inspectorModules = null)
+        IReadOnlySet<string>? inspectorModules = null, IReadOnlySet<string>? engineeringProjectInventory = null)
     {
         var publishedProjects = publishedSources.Where(source => source.EndsWith(".csproj", StringComparison.Ordinal))
             .ToHashSet(StringComparer.Ordinal);
@@ -121,7 +121,9 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
             inputs.UnionWith(publishedSources);
             if (installedLeanInputs is not null) inputs.UnionWith(installedLeanInputs);
             inputs.UnionWith(compiledSources);
-            var registry = EngineeringProjectRegistry.Read(snapshot, publishedSources.Concat(publishedProjects));
+            // All project paths establish catalog coverage. Only the producer's declared reference closure selects changes.
+            var catalogPaths = publishedSources.Concat(publishedProjects).Concat(engineeringProjectInventory ?? Enumerable.Empty<string>());
+            var registry = EngineeringProjectRegistry.Read(snapshot, catalogPaths);
             inputs.UnionWith(registry.ProjectInputs(producer.Projects, available, changes.Paths.Select(file => file.Value)));
             return inputs;
         }

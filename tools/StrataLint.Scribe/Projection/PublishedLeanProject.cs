@@ -24,6 +24,7 @@ internal static class PublishedLeanProject
     internal const string ReportWorkspaceProfile = "Meta/frozen-workspace/mise.toml";
     internal const string ReportWorkspaceEnvironment = "TRURETURING_SCRIBE_REPORT_WORKSPACE";
     internal const string InspectorModulesManifest = "Meta/ReportProducers/inspector-planning-sources.json";
+    internal const string EngineeringInventoryManifest = "Meta/ReportProducers/engineering-project-inventory.json";
     internal const string InspectorManifest = "Meta/ReportProducers/inspector-report-inputs.json";
     internal const string SourcesPattern = "tools/StrataLint.Lean/**/*.cs";
     internal const string ProjectPath = "tools/StrataLint.Lean/StrataLint.Lean.csproj";
@@ -34,7 +35,7 @@ internal static class PublishedLeanProject
     private sealed record Binding(string Schema, string ProvenanceSha256, Dictionary<string, string> AssemblySha256);
     private sealed record SelectorBinding(string Schema, string Sha256);
     internal sealed record Inputs(IReadOnlySet<string> Literals, IReadOnlyDictionary<string, IReadOnlySet<string>> Sources,
-        RepositorySnapshot ModuleSources, IReadOnlySet<string>? InspectorModules);
+        RepositorySnapshot ModuleSources, IReadOnlySet<string>? InspectorModules, IReadOnlySet<string>? EngineeringProjectInventory);
     private sealed record SourceBinding(string Schema, string SourcesSha256, Dictionary<string, string> SymbolsSha256);
     private sealed record DependencyBinding(string Schema, string SourcesSha256, Dictionary<string, string> SymbolsSha256,
         Dictionary<string, string> AssemblySha256);
@@ -61,6 +62,7 @@ internal static class PublishedLeanProject
     ];
     private sealed record ReportShellBinding(string Schema, string ProvenanceSha256, string FilesSha256, string[]? AdditionalScripts = null);
     private sealed record InspectorBinding(string Schema, string ManifestSha256, string FilesSha256);
+    private sealed record EngineeringInventoryBinding(string Schema, string ManifestSha256);
     private sealed record AnalyzerBinding(string Schema, Dictionary<string, string> Files);
     private sealed record BuildInputs(string Schema, string LockSha256, string? ProjectSha256 = null);
     private sealed record Provenance(string Source, string Revision, string ManagedProject, string DotnetSdk);
@@ -80,6 +82,7 @@ internal static class PublishedLeanProject
         var hasAnalyzers = snapshot.TryGetFile(AnalyzerManifest, out var analyzerEntry);
         var hasShells = snapshot.TryGetFile(ReportShellManifest, out var shellEntry);
         var hasModules = snapshot.TryGetFile(InspectorModulesManifest, out var moduleEntry);
+        var hasEngineeringInventory = snapshot.TryGetFile(EngineeringInventoryManifest, out var engineeringEntry);
         var hasInspector = snapshot.TryGetFile(InspectorManifest, out var inspectorEntry);
         var hasSelector = snapshot.TryGetFile(SelectorManifest, out var selectorEntry);
         if (!snapshot.TryGetFile(ManifestPath, out var declaration))
@@ -90,13 +93,14 @@ internal static class PublishedLeanProject
             if (hasAnalyzers) throw new InvalidDataException($"{AnalyzerManifest}: missing runtime registration {ManifestPath}");
             if (hasShells) throw new InvalidDataException($"{ReportShellManifest}: missing runtime registration {ManifestPath}");
             if (hasModules) throw new InvalidDataException($"{InspectorModulesManifest}: missing runtime registration {ManifestPath}");
+            if (hasEngineeringInventory) throw new InvalidDataException($"{EngineeringInventoryManifest}: missing runtime registration {ManifestPath}");
             if (hasInspector) throw new InvalidDataException($"{InspectorManifest}: missing runtime registration {ManifestPath}");
             if (hasSelector) throw new InvalidDataException($"{SelectorManifest}: missing runtime registration {ManifestPath}");
             return null;
         }
         if (string.IsNullOrEmpty(runtime))
         {
-            if (!hasSources && !hasShells && !hasModules && !hasInspector && !hasAnalyzers && builds.Length == 0 && dependencies.Length == 0 && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
+            if (!hasSources && !hasShells && !hasModules && !hasEngineeringInventory && !hasInspector && !hasAnalyzers && builds.Length == 0 && dependencies.Length == 0 && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
                 return null;
             throw new InvalidDataException($"{ManifestPath}: missing installed Lean managed runtime");
         }
@@ -189,12 +193,46 @@ internal static class PublishedLeanProject
                 (moduleSources, modules) = ReadInspectorModules(moduleSources, runtime, moduleEntry!.Text);
                 inputs.Add(InspectorModulesManifest);
             }
-            return new(inputs, sources, moduleSources, modules);
+            IReadOnlySet<string>? projects = null;
+            if (hasEngineeringInventory)
+            {
+                projects = ReadEngineeringInventory(runtime, engineeringEntry!.Text);
+                inputs.Add(EngineeringInventoryManifest);
+            }
+            return new(inputs, sources, moduleSources, modules, projects);
         }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or BadImageFormatException)
         {
             throw new InvalidDataException($"{ManifestPath}: cannot read the installed Lean project: {error.Message}", error);
         }
+    }
+
+    internal static IReadOnlySet<string> ReadEngineeringInventory(string runtime, string declaration)
+    {
+        var binding = JsonSerializer.Deserialize<EngineeringInventoryBinding>(declaration, Options);
+        if (binding?.Schema != "engineering-project-inventory-v1")
+            throw new InvalidDataException($"{EngineeringInventoryManifest}: invalid engineering project inventory registration");
+        var manifest = File.ReadAllBytes(Path.Combine(runtime, "engineering-project-files.txt"));
+        if (Convert.ToHexStringLower(SHA256.HashData(manifest)) != binding.ManifestSha256)
+            throw new InvalidDataException($"{EngineeringInventoryManifest}: engineering project inventory checksum does not match");
+
+        var lines = Encoding.UTF8.GetString(manifest).Split('\n');
+        if (lines.Length < 2 || lines[^1].Length != 0)
+            throw new InvalidDataException($"{EngineeringInventoryManifest}: expected newline-terminated engineering project identities");
+        var projects = new HashSet<string>(StringComparer.Ordinal);
+        string? previous = null;
+        foreach (var line in lines[..^1])
+        {
+            var fields = line.Split('\t');
+            if (fields is not [var mode, var hash, var path] || mode is not ("100644" or "100755")
+                || hash.Length != 64 || !hash.All(char.IsAsciiHexDigitLower)
+                || !path.StartsWith("tools/", StringComparison.Ordinal) || !path.EndsWith(".csproj", StringComparison.Ordinal)
+                || !RepoPath.TryCreate(path, out _) || StringComparer.Ordinal.Compare(previous, path) >= 0)
+                throw new InvalidDataException($"{EngineeringInventoryManifest}: invalid engineering project identity");
+            projects.Add(path);
+            previous = path;
+        }
+        return projects;
     }
 
     internal static RepositorySnapshot ReadInspectorFiles(RepositorySnapshot snapshot, string runtime, string declaration, HashSet<string> inputs)
