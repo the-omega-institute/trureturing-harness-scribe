@@ -123,9 +123,15 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
         }
     }
 
-    internal static string[] InspectorReportFiles(RepositorySnapshot snapshot)
+    internal static string[] InspectorReportFiles(RepositorySnapshot snapshot) =>
+        RequiredReportFiles(snapshot, path => path.StartsWith("tools/lean-inspector/", StringComparison.Ordinal), "inspector");
+
+    internal static string[] ReportShellFiles(RepositorySnapshot snapshot) =>
+        RequiredReportFiles(snapshot, path => Path.GetDirectoryName(path) == "tools/scripts/report"
+            && path.EndsWith(".sh", StringComparison.Ordinal), "report shell");
+
+    private static string[] RequiredReportFiles(RepositorySnapshot snapshot, Func<string, bool> select, string group)
     {
-        const string prefix = "tools/lean-inspector/";
         var scope = ScopeElement(NativeManifest(snapshot), "lean-report").Deserialize<PathSet>(Options);
         if (scope?.Include is null || scope.Exclude is null)
             throw new InvalidDataException($"{InputManifest}: invalid report producer scope");
@@ -133,11 +139,11 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
         foreach (var include in scope.Include)
         {
             if (include?.Pattern is null) throw new InvalidDataException($"{InputManifest}: invalid report include");
-            if (!include.Pattern.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            if (!select(include.Pattern)) continue;
             if (include.Optional || !RepoPath.TryCreate(include.Pattern, out _) || !files.Add(include.Pattern))
-                throw new InvalidDataException($"{InputManifest}: expected a unique required inspector input: {include.Pattern}");
+                throw new InvalidDataException($"{InputManifest}: expected a unique required {group} input: {include.Pattern}");
         }
-        if (files.Count == 0) throw new InvalidDataException($"{InputManifest}: empty inspector report scope");
+        if (files.Count == 0) throw new InvalidDataException($"{InputManifest}: empty {group} report scope");
         return files.ToArray();
     }
 
