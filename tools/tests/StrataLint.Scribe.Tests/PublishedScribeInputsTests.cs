@@ -73,6 +73,16 @@ public sealed class PublishedScribeInputsTests
     }
 
     [Fact]
+    public void RegisteredReportSelectorRequiresItsRuntimeOwner()
+    {
+        var entry = RawRepositoryEntry.FromText(PublishedLeanProject.SelectorManifest, "{}");
+        var snapshot = Assert.IsType<SnapshotDecodeOutcome.Decoded>(
+            SnapshotDecoder.Decode(RawRepositorySnapshot.Create([entry]))).Snapshot;
+        var error = Assert.Throws<InvalidDataException>(() => PublishedLeanProject.Read(snapshot, null));
+        Assert.Contains("missing runtime registration", error.Message);
+    }
+
+    [Fact]
     public void RejectsAnUnpublishedPathEvenIfItsDeclaredChecksumMatches()
     {
         var snapshot = Snapshot("tools/StrataLint.Lean/StrataLint.Lean.csproj", KatexSha256);

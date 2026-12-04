@@ -49,12 +49,13 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
     }
 
     internal static IReadOnlySet<string> RegisteredInputs(RepositorySnapshot snapshot, string path, RawChangeSet changes,
-        string bindingPath, IReadOnlySet<string> publishedSources, string? installedLeanProject,
+        string bindingPath, IReadOnlySet<string> publishedSources, IReadOnlySet<string>? installedLeanInputs,
         string leanBindingPath, string leanProfilePath)
     {
         var publishedProjects = publishedSources.Where(source => source.EndsWith(".csproj", StringComparison.Ordinal))
             .ToHashSet(StringComparer.Ordinal);
-        if (installedLeanProject is not null) publishedProjects.Add(installedLeanProject);
+        if (installedLeanInputs is not null)
+            publishedProjects.UnionWith(installedLeanInputs.Where(input => input.EndsWith(".csproj", StringComparison.Ordinal)));
         var producer = Read(snapshot, path, publishedProjects);
         try
         {
@@ -77,10 +78,10 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
                 if (set?.Include is null || set.Exclude is null)
                     throw new InvalidDataException($"{InputManifest}: invalid producer path set");
                 var exclude = set.Exclude.Select(FileMapGlob.Create).ToArray();
-                var lean = selection.Equals(leanScope) && installedLeanProject is not null;
-                if (lean)
+                var lean = selection.Equals(leanScope) ? installedLeanInputs : null;
+                if (lean is not null)
                 {
-                    foreach (var required in new[] { leanBindingPath, leanProfilePath, installedLeanProject! })
+                    foreach (var required in lean.Prepend(leanProfilePath).Prepend(leanBindingPath))
                         if (!set.Include.Any(include => include is { Optional: false } && include.Pattern == required)
                             || exclude.Any(glob => glob.IsMatch(required)))
                             throw new InvalidDataException($"{InputManifest}: Lean project requires literal input {required}");
@@ -93,7 +94,7 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
                     if (published && include.Pattern == bindingPath && !include.Optional && Matches(bindingPath))
                         bindingRequired = true;
                     if (!include.Optional && !(published ? scribeInputs : current).Any(Matches)
-                        && !(lean && include.Pattern == installedLeanProject))
+                        && lean?.Contains(include.Pattern) != true)
                         throw new InvalidDataException($"{InputManifest}: required registration has no files after exclusions: {include.Pattern}");
                     inputs.UnionWith(possible.Where(Matches));
                 }
@@ -101,6 +102,7 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
             if (publishedSources.Count != 0 && !bindingRequired)
                 throw new InvalidDataException($"{bindingPath}: published source binding must be a required literal input of {producer.Scope}");
             inputs.UnionWith(publishedSources);
+            if (installedLeanInputs is not null) inputs.UnionWith(installedLeanInputs);
             var registry = EngineeringProjectRegistry.Read(snapshot, publishedSources.Concat(publishedProjects));
             inputs.UnionWith(registry.ProjectInputs(producer.Projects, available, changes.Paths.Select(file => file.Value)));
             return inputs;
