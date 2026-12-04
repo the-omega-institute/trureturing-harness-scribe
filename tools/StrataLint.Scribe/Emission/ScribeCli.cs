@@ -40,7 +40,9 @@ public static class ScribeCli
         try
         {
             if (arguments is ["lean-inputs", "--projection-affected", "--snapshot-from", "-"])
-                return ProjectionSnapshotCommand.Run(input ?? Console.In, output);
+                return ScribeSnapshotCommands.WriteProjectionAffected(input ?? Console.In, output);
+            if (arguments is ["content-check", "--dependency-sources", "--snapshot-from", "-"])
+                return ScribeSnapshotCommands.WriteContentDependencies(input ?? Console.In, output);
             if (arguments is ["emit-selected"])
                 return SelectedEmission.Run(FindRepositoryRoot(workingDirectory), error);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var manifest, "--base", var revision])
@@ -58,7 +60,7 @@ public static class ScribeCli
                     ReadPaths(emptyTargets, input), ReadPaths(paths, input), output, error);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-            or ArgumentException or FormatException or InvalidOperationException or InvalidDataException)
+            or ArgumentException or FormatException or InvalidOperationException or InvalidDataException or System.Text.Json.JsonException)
         {
             error.WriteLine(exception.Message);
             return 2;
@@ -175,6 +177,7 @@ public static class ScribeCli
     private const string Usage =
         "usage: dotnet run --project tools/StrataLint.Scribe -- "
         + "emit-selected | filemap [--check] | lean-inputs [--affected] --paths-from <file|-> [--base <revision>] | emit --paths-from <file|-> [--scoped] [--check] "
+        + "| content-check --dependency-sources --snapshot-from - "
         + "| content-check --scoped [--report <file>] --targets-from <file> --paths-from <file> "
         + "| resources pack --out <file> | resources verify --pack <file> "
         + "| resources release --out <directory> "
