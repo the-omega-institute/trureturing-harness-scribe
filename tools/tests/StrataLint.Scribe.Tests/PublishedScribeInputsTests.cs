@@ -75,6 +75,7 @@ public sealed class PublishedScribeInputsTests
     [Theory]
     [InlineData(PublishedLeanProject.SourcesManifest)]
     [InlineData(PublishedLeanProject.EngineSourcesManifest)]
+    [InlineData(PublishedLeanProject.TruthSourcesManifest)]
     public void RegisteringCompiledSourcesRequiresThePublishedRuntime(string manifest)
     {
         var entry = RawRepositoryEntry.FromText(manifest, "{}");
