@@ -78,6 +78,7 @@ public sealed class PublishedScribeInputsTests
     [InlineData(PublishedLeanProject.TruthSourcesManifest)]
     [InlineData(PublishedLeanProject.EngineBuildManifest)]
     [InlineData(PublishedLeanProject.TruthBuildManifest)]
+    [InlineData(PublishedLeanProject.LeanLockManifest)]
     public void RegisteringRuntimeInputsRequiresThePublishedRuntime(string manifest)
     {
         var entry = RawRepositoryEntry.FromText(manifest, "{}");
