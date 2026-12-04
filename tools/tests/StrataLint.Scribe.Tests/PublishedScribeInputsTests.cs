@@ -72,10 +72,12 @@ public sealed class PublishedScribeInputsTests
         Assert.Null(PublishedLeanProject.Read(physical, null));
     }
 
-    [Fact]
-    public void RegisteringCompiledLeanSourcesRequiresThePublishedRuntime()
+    [Theory]
+    [InlineData(PublishedLeanProject.SourcesManifest)]
+    [InlineData(PublishedLeanProject.EngineSourcesManifest)]
+    public void RegisteringCompiledSourcesRequiresThePublishedRuntime(string manifest)
     {
-        var entry = RawRepositoryEntry.FromText(PublishedLeanProject.SourcesManifest, "{}");
+        var entry = RawRepositoryEntry.FromText(manifest, "{}");
         var snapshot = Assert.IsType<SnapshotDecodeOutcome.Decoded>(
             SnapshotDecoder.Decode(RawRepositorySnapshot.Create([entry]))).Snapshot;
         var error = Assert.Throws<InvalidDataException>(() => PublishedLeanProject.Read(snapshot, null));

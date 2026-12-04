@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
@@ -14,6 +13,7 @@ internal static class PublishedLeanProject
     internal const string ManifestPath = "Meta/ReportProducers/lean-managed-project.json";
     internal const string ProfilePath = ".config/mise/conf.d/compiled-judge-runtime.toml";
     internal const string SourcesManifest = "Meta/ReportProducers/lean-compiled-sources.json";
+    internal const string EngineSourcesManifest = "Meta/ReportProducers/engine-compiled-sources.json";
     internal const string SourcesPattern = "tools/StrataLint.Lean/**/*.cs";
     internal const string ProjectPath = "tools/StrataLint.Lean/StrataLint.Lean.csproj";
     internal const string SelectorManifest = "Meta/ReportProducers/lean-report-selector.json";
@@ -22,8 +22,10 @@ internal static class PublishedLeanProject
 
     private sealed record Binding(string Schema, string ProvenanceSha256, Dictionary<string, string> AssemblySha256);
     private sealed record SelectorBinding(string Schema, string Sha256);
-    internal sealed record Inputs(IReadOnlySet<string> Literals, IReadOnlySet<string> Sources);
+    internal sealed record Inputs(IReadOnlySet<string> Literals, IReadOnlyDictionary<string, IReadOnlySet<string>> Sources);
     private sealed record SourceBinding(string Schema, string SourcesSha256, Dictionary<string, string> SymbolsSha256);
+    private sealed record EngineBinding(string Schema, string SourcesSha256, Dictionary<string, string> SymbolsSha256,
+        Dictionary<string, string> AssemblySha256);
     private sealed record Provenance(string Source, string Revision, string ManagedProject, string DotnetSdk);
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -36,16 +38,18 @@ internal static class PublishedLeanProject
     internal static Inputs? Read(RepositorySnapshot snapshot, string? runtime)
     {
         var hasSources = snapshot.TryGetFile(SourcesManifest, out var sourceEntry);
+        var hasEngine = snapshot.TryGetFile(EngineSourcesManifest, out var engineEntry);
         var hasSelector = snapshot.TryGetFile(SelectorManifest, out var selectorEntry);
         if (!snapshot.TryGetFile(ManifestPath, out var declaration))
         {
             if (hasSources) throw new InvalidDataException($"{SourcesManifest}: missing runtime registration {ManifestPath}");
+            if (hasEngine) throw new InvalidDataException($"{EngineSourcesManifest}: missing runtime registration {ManifestPath}");
             if (hasSelector) throw new InvalidDataException($"{SelectorManifest}: missing runtime registration {ManifestPath}");
             return null;
         }
         if (string.IsNullOrEmpty(runtime))
         {
-            if (!hasSources && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
+            if (!hasSources && !hasEngine && snapshot.TryGetFile(ProjectPath, out _) && (!hasSelector || snapshot.TryGetFile(ReportSelector, out _)))
                 return null;
             throw new InvalidDataException($"{ManifestPath}: missing installed Lean managed runtime");
         }
@@ -66,11 +70,8 @@ internal static class PublishedLeanProject
                 || origin.Source != "https://github.com/the-omega-institute/trureturing-tools.git"
                 || origin.Revision is not { Length: 40 } || !origin.Revision.All(char.IsAsciiHexDigitLower))
                 throw new InvalidDataException($"{ManifestPath}: published runtime does not identify the required Lean project");
-            var binary = Path.Combine(runtime, "managed", "StrataLint.Lean.dll");
-            using var assembly = File.OpenRead(binary);
-            if (Convert.ToHexStringLower(SHA256.HashData(assembly)) != expected
-                || AssemblyName.GetAssemblyName(binary).Name != "StrataLint.Lean")
-                throw new InvalidDataException($"{ManifestPath}: Lean managed assembly does not match {platform}");
+            using var binary = File.OpenRead(Path.Combine(runtime, "managed", "StrataLint.Lean.dll"));
+            using var lean = VerifyAssembly(binary, "Lean", expected, ManifestPath, platform);
             var inputs = new HashSet<string>(StringComparer.Ordinal) { origin.ManagedProject };
             if (hasSelector)
             {
@@ -83,28 +84,27 @@ internal static class PublishedLeanProject
                 inputs.Add(ReportSelector);
                 inputs.Add(SelectorManifest);
             }
-            var sources = new HashSet<string>(StringComparer.Ordinal);
+            var sources = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
             if (hasSources)
             {
                 var sourceBinding = JsonSerializer.Deserialize<SourceBinding>(sourceEntry!.Text, Options);
                 if (sourceBinding?.Schema != "lean-compiled-sources-v1" || sourceBinding.SymbolsSha256 is null
                     || !sourceBinding.SymbolsSha256.TryGetValue(platform, out var symbolsDigest))
                     throw new InvalidDataException($"{SourcesManifest}: invalid Lean compiler source registration");
-                using var stream = File.OpenRead(Path.Combine(runtime, "managed", "StrataLint.Lean.pdb"));
-                if (Convert.ToHexStringLower(SHA256.HashData(stream)) != symbolsDigest)
-                    throw new InvalidDataException($"{SourcesManifest}: Lean portable PDB checksum does not match");
-                stream.Position = 0;
-                using var provider = MetadataReaderProvider.FromPortablePdbStream(stream);
-                var metadata = provider.GetMetadataReader();
-                var id = new BlobContentId(metadata.DebugMetadataHeader!.Id);
-                assembly.Position = 0;
-                using var pe = new PEReader(assembly);
-                var entries = pe.ReadDebugDirectory().Where(entry => entry.Type == DebugDirectoryEntryType.CodeView).ToArray();
-                if (entries.Length != 1 || entries[0].Stamp != id.Stamp || pe.ReadCodeViewDebugDirectoryData(entries[0]).Guid != id.Guid)
-                    throw new InvalidDataException($"{SourcesManifest}: portable PDB does not belong to the installed Lean assembly");
-                sources.UnionWith(CompiledProjectDocuments.Read(metadata, "/trureturing-tools/", "tools/StrataLint.Lean/",
-                    sourceBinding.SourcesSha256, SourcesManifest, "Lean"));
+                sources.Add(SourcesPattern, ReadDocuments(lean, runtime, "Lean", symbolsDigest, sourceBinding.SourcesSha256, SourcesManifest));
                 inputs.Add(SourcesManifest);
+            }
+            if (hasEngine)
+            {
+                var engine = JsonSerializer.Deserialize<EngineBinding>(engineEntry!.Text, Options);
+                if (engine?.Schema != "engine-compiled-sources-v1" || engine.SymbolsSha256 is null || engine.AssemblySha256 is null
+                    || !engine.SymbolsSha256.TryGetValue(platform, out var symbols) || !engine.AssemblySha256.TryGetValue(platform, out var digest))
+                    throw new InvalidDataException($"{EngineSourcesManifest}: invalid Engine compiler source registration");
+                using var engineBinary = File.OpenRead(Path.Combine(runtime, "managed", "StrataLint.Engine.dll"));
+                using var engineAssembly = VerifyAssembly(engineBinary, "Engine", digest, EngineSourcesManifest, platform);
+                sources.Add("tools/StrataLint.Engine/**/*.cs",
+                    ReadDocuments(engineAssembly, runtime, "Engine", symbols, engine.SourcesSha256, EngineSourcesManifest));
+                inputs.Add(EngineSourcesManifest);
             }
             return new(inputs, sources);
         }
@@ -112,5 +112,42 @@ internal static class PublishedLeanProject
         {
             throw new InvalidDataException($"{ManifestPath}: cannot read the installed Lean project: {error.Message}", error);
         }
+    }
+
+    private static PEReader VerifyAssembly(Stream assembly, string project, string digest, string manifest, string platform)
+    {
+        if (Convert.ToHexStringLower(SHA256.HashData(assembly)) != digest)
+            throw new InvalidDataException($"{manifest}: {project} managed assembly does not match {platform}");
+        assembly.Position = 0;
+        var reader = new PEReader(assembly, PEStreamOptions.LeaveOpen);
+        try
+        {
+            var metadata = reader.GetMetadataReader();
+            if (!metadata.IsAssembly || metadata.GetString(metadata.GetAssemblyDefinition().Name) != "StrataLint." + project)
+                throw new InvalidDataException($"{manifest}: {project} managed assembly does not match {platform}");
+            return reader;
+        }
+        catch
+        {
+            reader.Dispose();
+            throw;
+        }
+    }
+
+    private static IReadOnlySet<string> ReadDocuments(PEReader assembly, string runtime, string project, string symbolsDigest,
+        string sourcesDigest, string manifest)
+    {
+        using var stream = File.OpenRead(Path.Combine(runtime, "managed", $"StrataLint.{project}.pdb"));
+        if (Convert.ToHexStringLower(SHA256.HashData(stream)) != symbolsDigest)
+            throw new InvalidDataException($"{manifest}: {project} portable PDB checksum does not match");
+        stream.Position = 0;
+        using var provider = MetadataReaderProvider.FromPortablePdbStream(stream);
+        var metadata = provider.GetMetadataReader();
+        var id = new BlobContentId(metadata.DebugMetadataHeader!.Id);
+        var entries = assembly.ReadDebugDirectory().Where(entry => entry.Type == DebugDirectoryEntryType.CodeView).ToArray();
+        if (entries.Length != 1 || entries[0].Stamp != id.Stamp || assembly.ReadCodeViewDebugDirectoryData(entries[0]).Guid != id.Guid)
+            throw new InvalidDataException($"{manifest}: portable PDB does not belong to the installed {project} assembly");
+        return CompiledProjectDocuments.Read(metadata, "/trureturing-tools/", $"tools/StrataLint.{project}/",
+            sourcesDigest, manifest, project).ToHashSet(StringComparer.Ordinal);
     }
 }
