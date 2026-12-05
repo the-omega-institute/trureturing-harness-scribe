@@ -1,0 +1,143 @@
+using System.Collections.Immutable;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using StrataLint.Engine;
+
+namespace StrataLint.Scribe;
+
+internal static class ForkAudit
+{
+    private sealed record Request(string Report, string[] Paths, string[] Roots, string Baseline);
+
+    internal static int Run(string root, string requestPath, TextWriter output, TextWriter error)
+    {
+        try
+        {
+            var request = JsonSerializer.Deserialize<Request>(File.ReadAllText(requestPath))
+                ?? throw new FormatException("missing request");
+            var report = LeanCompiledArtifactReports.ReadScopedRepositoryFiles(root, request.Roots, request.Report);
+            var component = Path.Combine(root, "Meta/fork-frozen");
+            var independent = File.Exists(Path.Combine(component, "mise.toml"));
+            if (independent)
+            {
+                var start = new ProcessStartInfo("mise") { UseShellExecute = false, WorkingDirectory = root };
+                foreach (var argument in new[] { "-C", component, "exec", "http:trureturing-fork-frozen",
+                    "--", "trureturing-fork-frozen", requestPath })
+                    start.ArgumentList.Add(argument);
+                start.Environment["MISE_ACTIVATE_AGGRESSIVE"] = "1";
+                using var check = Process.Start(start) ?? throw new IOException("cannot start the fork frozen verifier");
+                check.WaitForExit();
+                if (check.ExitCode != 0) return check.ExitCode;
+            }
+            foreach (var (path, module) in report.Files)
+            {
+                if (module.Error is not null) throw new FormatException(path.Value + ": " + module.Error);
+                foreach (var declaration in module.Declarations)
+                    if (declaration.Kind == "axiom" || declaration.Axioms.Any(axiom => !LeanAxiomFacts.IsStandard(axiom)))
+                        throw new FormatException("unaccepted axiom closure: " + path.Value + "/"
+                            + declaration.Name + " [" + string.Join(",", declaration.Axioms) + "]");
+                if (independent || !path.Value.StartsWith("D5/", StringComparison.Ordinal)) continue;
+                var pinPath = FrozenStatePath.FromModulePath(path);
+                var pin = Path.Combine(root, pinPath.Value);
+                if (!File.Exists(pin)) continue;
+                var expected = FrozenStateRecordLoader.Load(new RepositoryFile(pinPath,
+                    ImmutableArray.CreateRange(File.ReadAllBytes(pin)), false, null, true));
+                var actual = FrozenStateRecord.FromReport(path, module);
+                if (expected.StatementId != actual.StatementId
+                    || !expected.Declarations.SequenceEqual(actual.Declarations))
+                    throw new FormatException("frozen compiled statement mismatch: " + path.Value);
+            }
+            var scribe = ScribeContentChecks.Run(root, request.Paths.ToImmutableArray(), report,
+                checkContent: true, output, error);
+            return scribe == 0 ? Audit(root, request, report, output, error) : scribe;
+        }
+        catch (Exception failure) when (failure is IOException or InvalidOperationException or ArgumentException
+            or FormatException or JsonException)
+        {
+            error.WriteLine("FORK_CHECK_FAILED: " + failure.Message);
+            return 1;
+        }
+    }
+
+    private static int Audit(string root, Request request, LeanAxiomReport report,
+        TextWriter output, TextWriter error)
+    {
+        var raw = GitRepositorySnapshotReader.ReadCurrentProjection(root, static path =>
+            path.EndsWith(".lean", StringComparison.Ordinal));
+        var snapshot = SnapshotDecoder.Decode(raw) switch
+        {
+            SnapshotDecodeOutcome.Decoded decoded => decoded.Snapshot,
+            SnapshotDecodeOutcome.InfrastructureFailure failure => throw new FormatException(failure.Message),
+            _ => throw new InvalidOperationException("unknown source snapshot outcome"),
+        };
+        var count = 0;
+        var unfinished = 0;
+        foreach (var target in request.Roots)
+        {
+            var source = RepoPath.CreateKnown(target);
+            var text = snapshot.Files[source].Text;
+            var baselinePath = Path.Combine(request.Baseline, target);
+            var baseline = File.Exists(baselinePath) ? File.ReadAllText(baselinePath) : "";
+            if (text == baseline) continue;
+            if (target.StartsWith("Reg/", StringComparison.Ordinal))
+            {
+                foreach (var occurrence in InformationTemplateEvidence.Collect(snapshot, report, [source]).Occurrences.Values)
+                    if (!occurrence.HasFourSlots)
+                    {
+                        error.WriteLine("FORK_AUDIT unfinished registration=" + occurrence.Key
+                            + " diagnostic=" + occurrence.Diagnostic);
+                        unfinished++;
+                    }
+                continue;
+            }
+            if (!target.StartsWith("D5/", StringComparison.Ordinal)) continue;
+            var names = LeanDeclarationSourceNames.Read(text);
+            var baseNames = LeanDeclarationSourceNames.Read(baseline);
+            var module = report.Files[source];
+            string? exempt = null;
+            if (RepositoryRules.TryHeader(text, out var header)
+                && UtilitySyntax.TryParse(header.Utility, out var utility, out _)
+                && utility is { BasisKind: UtilityBasisKind.Refutes, Result: { } result }
+                && result.ToTarget() is Target.Formal formal && formal.Path == source
+                && UtilityDeclarationValidator.Validate(UtilityValidationPhase.ChangedContent,
+                    source, header.Utility, snapshot, () => report).IsAccepted
+                && UtilityDeclarationValidator.TryResolveDeclaration(result, module, out var resolved))
+                exempt = resolved!.Name;
+            foreach (var declaration in module.Declarations)
+            {
+                if (!RequiresRegistration(declaration.Kind == "theorem", declaration.IncludeInStatement,
+                    declaration.Name.StartsWith("_private.", StringComparison.Ordinal),
+                    IsPublicTheorem(names, declaration.Name), IsPublicTheorem(baseNames, declaration.Name),
+                    declaration.Name == exempt))
+                    continue;
+                var selected = ImmutableHashSet.Create(StringComparer.Ordinal, declaration.Name);
+                var owners = InformationTemplateTheoremSelection.OwnerMirrors(snapshot, report, source, selected);
+                var valid = owners.Any(owner => InformationTemplateTheoremSelection.Collect(snapshot, report,
+                    source, owner, selected).Occurrences.Values.Any(occurrence =>
+                    occurrence.Key.Theorem == declaration.Name && occurrence.HasFourSlots));
+                output.WriteLine("FORK_AUDIT theorem=" + declaration.Name
+                    + " result=" + (valid ? "declared_validated" : "unfinished"));
+                if (!valid) unfinished++;
+                count++;
+            }
+        }
+        output.WriteLine($"FORK_AUDIT targets={count} unfinished={unfinished}");
+        return unfinished == 0 ? 0 : 1;
+    }
+
+    private static bool IsPublicTheorem(IReadOnlyDictionary<string, string> names, string name) =>
+        names.TryGetValue(name, out var kind) && kind is "theorem" or "lemma";
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("trureturing_fork_audit_policy", EntryPoint = "trureturing_fork_audit_requires_registration",
+        CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool RequiresRegistration(
+        [MarshalAs(UnmanagedType.U1)] bool compiledTheorem,
+        [MarshalAs(UnmanagedType.U1)] bool includedInStatement,
+        [MarshalAs(UnmanagedType.U1)] bool privateName,
+        [MarshalAs(UnmanagedType.U1)] bool currentPublicTheorem,
+        [MarshalAs(UnmanagedType.U1)] bool baselinePublicTheorem,
+        [MarshalAs(UnmanagedType.U1)] bool validatedRefutation);
+}

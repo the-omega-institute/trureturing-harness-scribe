@@ -12,6 +12,7 @@ public static class ScribeCli
         "emit",
         "emit-selected",
         "filemap",
+        "fork-audit",
         "lean-inputs",
         "resources",
         "resources release",
@@ -38,6 +39,11 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (command == "fork-audit")
+            return arguments is ["fork-audit", var request]
+                ? ForkAudit.Run(workingDirectory, request, output, error)
+                : 2;
+
         try
         {
             if (arguments is ["filemap", "--actor-bindings"])
