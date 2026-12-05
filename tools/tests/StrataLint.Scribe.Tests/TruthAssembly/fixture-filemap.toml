@@ -1,0 +1,61 @@
+schema_version = 6
+
+[residence_policy]
+case_id = "TEST"
+desired = "data-must-live-outside-tools"
+known_violation_count = 0
+status = "closed"
+
+[evidence.artifact_kinds."csv"]
+profile = "opaque-text"
+selectors = ["result"]
+path_selectors = ["formal"]
+
+[evidence.artifact_kinds."json"]
+profile = "structured-json"
+selectors = ["check", "legacy", "quote", "result", "run"]
+path_selectors = ["experiments", "formal", "kernels", "special"]
+
+[evidence.artifact_kinds."md"]
+profile = "opaque-text"
+selectors = ["result"]
+path_selectors = ["formal", "special"]
+
+[evidence.artifact_kinds."py"]
+profile = "opaque-text"
+selectors = ["source"]
+path_selectors = ["formal", "kernels"]
+
+[evidence.artifact_kinds."txt"]
+profile = "opaque-text"
+selectors = ["result"]
+path_selectors = ["formal"]
+
+[evidence.artifact_kinds."yaml"]
+profile = "structured-yaml"
+selectors = ["result", "run", "spec"]
+path_selectors = ["experiments", "formal"]
+
+[evidence.artifact_kinds."yml"]
+profile = "structured-yaml"
+selectors = ["result", "run", "spec"]
+path_selectors = ["experiments", "formal"]
+[[files]]
+pattern = "Blueprint/**/*.md"
+kind = "generated"
+admission_plane = "content"
+produced_by = "ScribeEmitter"
+consumed_by = ["ScribeEmitter", "reader"]
+verified_by = ["ScribeEmitter"]
+artifact_id = "none"
+runtime_disposition = "committed-source"
+
+[[files]]
+pattern = "Blueprint/**/*.scribe.cs"
+kind = "data"
+admission_plane = "content"
+produced_by = "none"
+consumed_by = ["ScribeEmitter"]
+verified_by = ["ScribeCompiler"]
+artifact_id = "none"
+runtime_disposition = "committed-source"

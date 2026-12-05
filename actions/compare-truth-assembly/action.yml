@@ -1,0 +1,18 @@
+name: Compare Truth assembly
+description: Compare the issued bundle and DAG with the managed baseline using a clean source fixture
+inputs:
+  fixture:
+    description: Path to the checked-out Truth source fixture
+    required: true
+  exporter:
+    description: Path to the native Truth exporter
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        TRUTH_FIXTURE_INPUT: ${{ inputs.fixture }}
+        TRUTH_EXPORTER_INPUT: ${{ inputs.exporter }}
+      run: |
+        bash "$GITHUB_ACTION_PATH/run.sh" "$TRUTH_FIXTURE_INPUT" "$TRUTH_EXPORTER_INPUT" "$RUNNER_TEMP/truth-assembly-comparison"

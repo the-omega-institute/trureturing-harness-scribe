@@ -53,7 +53,9 @@
             "tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj",
             "--no-restore",
             "-c",
-            "Release"
+            "Release",
+            "--filter",
+            "Category!=TruthAssemblyComparison"
           ]
         }
       }

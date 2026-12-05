@@ -14,7 +14,7 @@ jobs:
           global-json-file: global.json
       - run: rustup toolchain install 1.95.0 --profile minimal
       - run: dotnet restore tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --locked-mode
-      - run: dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --no-restore -c Release
+      - run: dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --no-restore -c Release --filter 'Category!=TruthAssemblyComparison'
       - name: Read fork Lean inputs from the installed command
         shell: bash
         run: |
@@ -30,3 +30,45 @@ jobs:
           status=0
           "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs --paths-from missing > modules || status=$?
           test "$status" -eq 2 && test ! -s modules
+  truth-assembly:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: the-omega-institute/trureturing
+          ref: 25e45b4d5ff0ef4e26d1d29839131c5ad6411ccd
+          path: issuer-fixture
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /D5/S3/Midline/GoldenSpectralMarker.lean
+            /Blueprint/D5/S3/Midline/GoldenSpectralMarker.scribe.cs
+            /Blueprint/D5/S3/Midline/GoldenSpectralMarker.md
+            /Golden/Projection/statement-projection-pilot-v1.json
+            /Golden/Projection/statement-projection-expansion-v1.json
+          persist-credentials: false
+      - id: exporter
+        uses: the-omega-institute/trureturing-harness-scribe/actions/setup-truth-export@80dd933242788a0f5019bf84abba4aae0462648b
+      - uses: ./actions/compare-truth-assembly
+        with:
+          fixture: issuer-fixture
+          exporter: ${{ steps.exporter.outputs.executable }}
+      - name: Detect drift from a successful exporter with changed bytes
+        env:
+          TRUTH_UNMODIFIED_EXPORTER: ${{ steps.exporter.outputs.executable }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          changed="$RUNNER_TEMP/truth-export-changed"
+          results="$RUNNER_TEMP/truth-assembly-drift"
+          rustup run 1.95.0 rustc --edition=2021 \
+            tools/tests/StrataLint.Scribe.Tests/TruthAssembly/changed-export.rs -o "$changed"
+          comparison_exit=0
+          bash actions/compare-truth-assembly/run.sh issuer-fixture "$changed" "$results" || comparison_exit=$?
+          test "$comparison_exit" -eq 1
+          test "$(grep -c '<Message>.*issued bytes differ for bundle/truth-export.v1.json:' "$results/comparison.trx")" -eq 3
