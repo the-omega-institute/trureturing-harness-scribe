@@ -29,7 +29,15 @@
            Text="Scribe DefineConstants are unavailable." />
     <ItemGroup>
       <AssemblyMetadata Include="ScribeScriptDefineConstants" Value="$(DefineConstants)" />
-      <AssemblyMetadata Include="ScribeSdkPackageAnalyzers" Value="@(ResolvedAnalyzers->'%(FullPath)')" />
+      <AssemblyMetadata Include="ScribeSdkPackageAnalyzers" Value="@(ResolvedAnalyzers->'%(FullPath)')"
+                        Condition="'$(ScribeBundleSdkAnalyzers)' != 'true'" />
+      <AssemblyMetadata Include="ScribeSdkPackageAnalyzers"
+                        Value="@(ResolvedAnalyzers->'Scripting/AdmissionAnalyzers/%(Filename)%(Extension)')"
+                        Condition="'$(ScribeBundleSdkAnalyzers)' == 'true'" />
     </ItemGroup>
+  </Target>
+  <Target Name="CopyBundledScribeSdkAnalyzers" AfterTargets="Publish" DependsOnTargets="ResolvePackageAssets"
+          Condition="'$(ScribeBundleSdkAnalyzers)' == 'true'">
+    <Copy SourceFiles="@(ResolvedAnalyzers)" DestinationFolder="$(PublishDir)/Scripting/AdmissionAnalyzers" />
   </Target>
 </Project>
