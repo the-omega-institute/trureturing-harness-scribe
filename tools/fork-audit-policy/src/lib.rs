@@ -29,7 +29,12 @@ mod tests {
             let fact = |index: u32| (row >> index) & 1;
             assert_eq!(
                 trureturing_fork_audit_requires_registration(
-                    fact(0), fact(1), fact(2), fact(3), fact(4), fact(5),
+                    fact(0),
+                    fact(1),
+                    fact(2),
+                    fact(3),
+                    fact(4),
+                    fact(5),
                 ),
                 u8::from(row == 0b001011),
                 "row {row:06b}",

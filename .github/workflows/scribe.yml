@@ -64,7 +64,8 @@ jobs:
           cd "$fork"
           status=0
           "$cli" fork-audit "$RUNNER_TEMP/request.json" > stdout 2> stderr || status=$?
-          test "$status" -eq 1 && test ! -s stdout
+          test "$status" -eq 1
+          test ! -s stdout
           grep '^FORK_CHECK_FAILED: ' stderr
           status=0
           "$cli" fork-audit || status=$?
