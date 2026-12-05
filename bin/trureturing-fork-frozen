@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ $# -ne 1 ]]; then
+  echo 'Usage: trureturing-fork-frozen REQUEST.json' >&2
+  exit 2
+fi
+component=$(cd "$(dirname "$0")/.." && pwd -P)
+request=$1
+if [[ "$request" != /* ]]; then request="$PWD/$request"; fi
+cd "$(git rev-parse --show-toplevel)"
+dotnet "$component/lib/StrataLint.Scribe.dll" fork-frozen-inputs "$request" |
+  "$component/libexec/trureturing-truth-export" compare-frozen-bindings
