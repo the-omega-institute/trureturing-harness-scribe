@@ -312,6 +312,18 @@ internal static class GitRepositorySnapshotReader
             paths, root, includeInventory);
     }
 
+    internal static RawRepositorySnapshot ReadTrackedRevisionProjection(string repositoryRoot, string revision,
+        Func<string, bool> readContents, Action<string, ReadOnlyMemory<byte>>? observeContentDigest = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
+        return ReadRevisionProjection(revision, RunGit, RunGit, readContents, observeContentDigest);
+
+        StreamedProcessOutput<T> RunGit<T>(IReadOnlyList<string> arguments, int maximumErrorBytes,
+            ReadOnlyMemory<byte> standardInput, Func<Stream, CancellationToken, Task<T>> readStandardOutput) =>
+            BoundedProcessRunner.RunStreaming("git", arguments, repositoryRoot, TimeSpan.FromSeconds(120),
+                maximumErrorBytes, readStandardOutput, standardInput);
+    }
+
     internal static RawRepositorySnapshot ReadRevisionProjection(string revision,
         GitStreamReader<GitRepositoryTreeEntry[]> readTree,
         GitStreamReader<IReadOnlyDictionary<string, GitRepositoryBlob>> runGitStreaming,
