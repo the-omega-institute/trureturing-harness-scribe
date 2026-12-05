@@ -21,7 +21,8 @@ project=tools/StrataLint.Scribe/StrataLint.Scribe.csproj
 cargo +1.95.0 test --locked --manifest-path "$policy" --target-dir "$scratch/rust"
 cargo +1.95.0 build --locked --release --manifest-path "$policy" --target-dir "$scratch/rust"
 dotnet restore "$project" --locked-mode
-dotnet publish "$project" --no-restore -c Release --self-contained false -p:UseAppHost=false -o "$package/lib"
+dotnet publish "$project" --no-restore -c Release --self-contained false -p:UseAppHost=false \
+    -p:ScribeBundleSdkAnalyzers=true -o "$package/lib"
 cp "$scratch/rust/release/libtrureturing_fork_audit_policy.$extension" "$package/lib/"
 cp "bin/$name" "$package/bin/"
 cp LICENSE "$package/"

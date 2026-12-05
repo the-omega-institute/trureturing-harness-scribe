@@ -44,9 +44,12 @@ jobs:
           global-json-file: global.json
       - run: rustup toolchain install 1.95.0 --profile minimal
       - name: Package the fork audit
+        env:
+          NUGET_PACKAGES: ${{ runner.temp }}/fork-audit-publisher-packages
         run: |
           mkdir "$RUNNER_TEMP/fork-audit"
           bash tools/scripts/package-fork-audit.sh "$RUNNER_TEMP/fork-audit"
+          mv "$NUGET_PACKAGES" "$RUNNER_TEMP/relocated-publisher-packages"
       - name: Run the installed command in a linked worktree
         shell: bash
         run: |
@@ -61,7 +64,33 @@ jobs:
           git -C "$seed" -c user.name=CI -c user.email=ci@example.invalid commit -qm fixture --allow-empty
           git -C "$seed" worktree add -q --detach "$fork"
           printf '{' > "$RUNNER_TEMP/request.json"
+          cp Directory.Build.props Directory.Packages.props global.json .editorconfig "$fork/"
+          mkdir -p "$fork/Blueprint/D5/S3/ForkAudit"
+          cat > "$fork/Blueprint/D5/S3/ForkAudit/Fixture.scribe.cs" <<'CS'
+          using static StrataLint.Scribe.DefinitionDsl;
+          using static StrataLint.Scribe.FormulaDsl;
+
+          namespace StrataLint.Scribe.Blueprint.D5.S3.ForkAudit;
+
+          internal sealed class FixtureDocument : IScribeDocumentDefinition
+          {
+              public DocumentDefinition Create() => DocumentDefinition.Create(ScribeNode.Create(
+                  "Fixture admission.",
+                  H("Fixture"),
+                  Blocks(Paragraph(Text("Fixture body.")))));
+          }
+          CS
           cd "$fork"
+          printf 'Blueprint/D5/S3/ForkAudit/Fixture.scribe.cs\0' > paths.nul
+          "$cli" lean-inputs --paths-from paths.nul > modules
+          test "$(cat modules)" = D5.S3.ForkAudit.Fixture
+          sed 's/"Fixture body\."/"Fixture body " + System.DateTime.UtcNow.ToString()/' Blueprint/D5/S3/ForkAudit/Fixture.scribe.cs > invalid.cs
+          mv invalid.cs Blueprint/D5/S3/ForkAudit/Fixture.scribe.cs
+          status=0
+          "$cli" lean-inputs --paths-from paths.nul > rejected-modules 2> rejected || status=$?
+          test "$status" -eq 2
+          test ! -s rejected-modules
+          grep 'RS0030' rejected
           status=0
           "$cli" fork-audit "$RUNNER_TEMP/request.json" > stdout 2> stderr || status=$?
           test "$status" -eq 1
