@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+case "${1:-}" in
+  fork-audit|lean-inputs) ;;
+  *) exit 2 ;;
+esac
+
+component=$(cd "$(dirname "$0")/.." && pwd -P)
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+exec "${SCRIBE_DOTNET:-dotnet}" "$component/lib/StrataLint.Scribe.dll" "$@"

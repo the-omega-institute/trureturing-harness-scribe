@@ -645,6 +645,13 @@
       "edges": []
     },
     {
+      "path": "bin/trureturing-scribe-fork-audit",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
       "path": "global.json",
       "owner": "scribe",
       "surface": "product",
@@ -2351,6 +2358,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Emission/ForkAudit.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Emission/PullRequestLeanChecks.cs",
       "owner": "scribe",
       "surface": "product",
@@ -3242,6 +3261,41 @@
     },
     {
       "path": "tools/Truth.Verify/packages.lock.json",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
+      "path": "tools/fork-audit-policy/Cargo.lock",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
+      "path": "tools/fork-audit-policy/Cargo.toml",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
+      "path": "tools/fork-audit-policy/src/lib.rs",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
+      "path": "tools/fork-audit-policy/src/policy.rs",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
+      "path": "tools/scripts/package-fork-audit.sh",
       "owner": "host",
       "surface": "product",
       "cost": "unmeasured",

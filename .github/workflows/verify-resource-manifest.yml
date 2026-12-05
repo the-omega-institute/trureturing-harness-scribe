@@ -18,3 +18,4 @@ jobs:
           "$RUNNER_TEMP/verus-x86-linux/verus" --no-cheating --no-external-by-default --edition=2021 --crate-name resource_manifest verification/resource-manifest.rs -o "$RUNNER_TEMP/verified-resource-manifest"
           "$RUNNER_TEMP/verus-x86-linux/verus" --no-cheating --no-external-by-default --edition=2021 --crate-name truth_publication verification/publication.rs -o "$RUNNER_TEMP/verified-publication"
           "$RUNNER_TEMP/verus-x86-linux/verus" --no-cheating --no-external-by-default --edition=2021 --crate-type=lib --crate-name truth_markers tools/truth-export/src/markers.rs -o "$RUNNER_TEMP/verified-markers.rlib"
+          "$RUNNER_TEMP/verus-x86-linux/verus" --no-cheating --no-external-by-default --edition=2021 --crate-type=lib --crate-name fork_audit_policy tools/fork-audit-policy/src/policy.rs -o "$RUNNER_TEMP/verified-fork-audit-policy.rlib"
