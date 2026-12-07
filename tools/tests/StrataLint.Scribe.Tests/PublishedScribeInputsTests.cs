@@ -107,6 +107,35 @@ public sealed class PublishedScribeInputsTests
     }
 
     [Fact]
+    public void ReadsTheEngineeringInventoryRegisteredByEachSnapshot()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            const string currentPath = "tools/Core/Core.csproj";
+            const string retiredPath = "tools/Retired/Retired.csproj";
+            var current = $"100644\t{new string('1', 64)}\t{currentPath}\n";
+            var previous = current + $"100644\t{new string('2', 64)}\t{retiredPath}\n";
+            static string Declaration(string rows) => JsonSerializer.Serialize(new
+            {
+                schema = "engineering-project-inventory-v1",
+                manifest_sha256 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(rows))),
+            });
+            File.WriteAllText(Path.Combine(directory.FullName, "engineering-project-files.txt"), current);
+            var historical = Path.Combine(directory.FullName, "historical-engineering-project-files.txt");
+            File.WriteAllText(historical, previous);
+            Assert.Equal([currentPath], PublishedLeanProject.ReadEngineeringInventory(directory.FullName, Declaration(current)));
+            Assert.Equal([currentPath, retiredPath], PublishedLeanProject.ReadEngineeringInventory(directory.FullName, Declaration(previous)).Order(StringComparer.Ordinal));
+            File.WriteAllText(historical, current);
+            Assert.Throws<InvalidDataException>(() => PublishedLeanProject.ReadEngineeringInventory(directory.FullName, Declaration(previous)));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void RequiresTheInstalledLeanRuntimeWhenTheRegisteredProjectIsAbsent()
     {
         var entry = RawRepositoryEntry.FromText(PublishedLeanProject.ManifestPath, "{}");
