@@ -171,36 +171,66 @@ public sealed class PublishedScribeInputsTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void InspectorImportsFollowTheEffectiveModuleSource(bool physical)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void InspectorImportsFollowTheEffectiveModuleSource(bool physical, bool separate)
     {
         const string path = "tools/lean-inspector/Inspector.lean";
         string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
         var root = Directory.CreateTempSubdirectory();
         try
         {
-            var installed = Path.Combine(root.FullName, path);
+            var historical = Path.Combine(root.FullName, "historical");
+            var installed = Path.Combine(separate ? historical : root.FullName, path);
             Directory.CreateDirectory(Path.GetDirectoryName(installed)!);
             File.WriteAllText(installed, "import Released.Dependency");
             var listing = Encoding.UTF8.GetBytes(path + "\n");
             File.WriteAllBytes(Path.Combine(root.FullName, "runtime-files.txt"), listing);
             var row = path + "\0" + "100644" + "\0" + Hash(File.ReadAllBytes(installed)) + "\n";
-            var registration = JsonSerializer.Serialize(new { schema = "inspector-report-inputs-v1",
-                manifest_sha256 = Hash(listing), files_sha256 = Hash(Encoding.UTF8.GetBytes(row)) });
+            string Registration(byte[] manifest) => JsonSerializer.Serialize(new
+            {
+                schema = separate ? "inspector-report-inputs-v2" : "inspector-report-inputs-v1",
+                manifest_sha256 = Hash(manifest),
+                files_sha256 = Hash(Encoding.UTF8.GetBytes(row))
+            });
             var scope = JsonSerializer.Serialize(new { producer_scopes = new Dictionary<string, object> {
                 ["lean-report"] = new { include = new[] { new { pattern = path, optional = false } }, exclude = Array.Empty<string>() }
             } });
             var entries = new List<RawRepositoryEntry> { RawRepositoryEntry.FromText(ReportProducerScope.InputManifest, scope) };
             if (physical) entries.Add(RawRepositoryEntry.FromText(path, "import Local.Dependency"));
             var snapshot = Assert.IsType<SnapshotDecodeOutcome.Decoded>(SnapshotDecoder.Decode(RawRepositorySnapshot.Create(entries))).Snapshot;
-            var modules = PublishedLeanProject.ReadInspectorFiles(snapshot, root.FullName, registration, new(StringComparer.Ordinal));
+            RepositorySnapshot Read(string? source) =>
+                PublishedLeanProject.ReadInspectorFiles(snapshot, root.FullName, Registration(listing), new(StringComparer.Ordinal), source);
+            var modules = Read(historical);
             var programs = new HashSet<string>(StringComparer.Ordinal);
             PullRequestLeanChecks.AddAffectedModules(modules, ["Released.Dependency"], [], programs, false);
             Assert.Equal(!physical, programs.Contains("Inspector"));
             programs.Clear();
             PullRequestLeanChecks.AddAffectedModules(modules, ["Local.Dependency"], [], programs, false);
             Assert.Equal(physical, programs.Contains("Inspector"));
+            if (separate)
+            {
+                Assert.Throws<InvalidDataException>(() => Read(null));
+                Assert.Throws<InvalidDataException>(() => Read("relative"));
+                if (!OperatingSystem.IsWindows())
+                {
+                    var originalMode = File.GetUnixFileMode(installed);
+                    File.SetUnixFileMode(installed, originalMode | UnixFileMode.UserExecute);
+                    Assert.Throws<InvalidDataException>(() => Read(historical));
+                    File.SetUnixFileMode(installed, originalMode);
+                }
+                File.WriteAllText(installed, "import Different.Dependency");
+                Assert.Throws<InvalidDataException>(() => Read(historical));
+                File.Delete(installed);
+                Assert.Throws<FileNotFoundException>(() => Read(historical));
+                var otherManifest = Encoding.UTF8.GetBytes("tools/lean-inspector/Other.lean\n");
+                File.WriteAllBytes(Path.Combine(root.FullName, "runtime-files.txt"), otherManifest);
+                var error = Assert.Throws<InvalidDataException>(() => PublishedLeanProject.ReadInspectorFiles(
+                    snapshot, root.FullName, Registration(otherManifest), new(StringComparer.Ordinal), historical));
+                Assert.Contains("unpublished inspector input", error.Message);
+            }
         }
         finally
         {
