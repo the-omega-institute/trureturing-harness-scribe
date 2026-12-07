@@ -2495,6 +2495,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Projection/CompiledProjectDocuments.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Projection/PublishedLeanProject.cs",
       "owner": "scribe",
       "surface": "product",
