@@ -132,6 +132,22 @@ mod tests {
         for (sha256, count) in [
             (KNOWN, 1465),
             (
+                "da5362a2b40e32bc0ae498a0d399ee49e3849474f9c988e880f0b5b54036917c",
+                1443,
+            ),
+            (
+                "9f875e4dc5273a854675d540369971c5d0e575d84ce2e38a73e1766e3b021cf0",
+                1442,
+            ),
+            (
+                "52225403dac10bdc180239ddd139fea5f1e82e6efff4ef2bf6fef929096b8a40",
+                1441,
+            ),
+            (
+                "0e9dee83bcc8a134be601e34d3eb8ad2df94bbf68c206de55a52f442e4205b52",
+                1434,
+            ),
+            (
                 "cee5ad9a3e5187f45687fc29a0d8305b6cf224834409c1202ca2b305270bde72",
                 1443,
             ),
