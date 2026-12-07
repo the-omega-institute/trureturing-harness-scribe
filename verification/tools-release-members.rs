@@ -132,6 +132,42 @@ mod tests {
         for (sha256, count) in [
             (KNOWN, 1465),
             (
+                "c329d93098e252c95cc2014c9c08b43ad32c74737283a3c8dbd84c01c08a4065",
+                1430,
+            ),
+            (
+                "6b6e33a039e1e3bfd35a9003b2932cb3295c27254fd8851309d33158c3b146b0",
+                1430,
+            ),
+            (
+                "15e18152e9964d4c00ce84ad50ea8ecf30a31bff5f0f2524101161eb4d1ee510",
+                1431,
+            ),
+            (
+                "dcc168c34529be43682e40cd08e3387b1c7d7ca0e52c65044676e2f790d7b85b",
+                1433,
+            ),
+            (
+                "da5362a2b40e32bc0ae498a0d399ee49e3849474f9c988e880f0b5b54036917c",
+                1443,
+            ),
+            (
+                "9f875e4dc5273a854675d540369971c5d0e575d84ce2e38a73e1766e3b021cf0",
+                1442,
+            ),
+            (
+                "52225403dac10bdc180239ddd139fea5f1e82e6efff4ef2bf6fef929096b8a40",
+                1441,
+            ),
+            (
+                "0e9dee83bcc8a134be601e34d3eb8ad2df94bbf68c206de55a52f442e4205b52",
+                1434,
+            ),
+            (
+                "56754f49fb8c2fcb202b91fa117fa3444d62dcdc3ebca00458f442b512c4930d",
+                1434,
+            ),
+            (
                 "cee5ad9a3e5187f45687fc29a0d8305b6cf224834409c1202ca2b305270bde72",
                 1443,
             ),

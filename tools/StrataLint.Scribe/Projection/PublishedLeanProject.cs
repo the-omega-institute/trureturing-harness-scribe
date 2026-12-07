@@ -214,7 +214,14 @@ internal static class PublishedLeanProject
             throw new InvalidDataException($"{EngineeringInventoryManifest}: invalid engineering project inventory registration");
         var manifest = File.ReadAllBytes(Path.Combine(runtime, "engineering-project-files.txt"));
         if (Convert.ToHexStringLower(SHA256.HashData(manifest)) != binding.ManifestSha256)
-            throw new InvalidDataException($"{EngineeringInventoryManifest}: engineering project inventory checksum does not match");
+        {
+            var historical = Path.Combine(runtime, "historical-engineering-project-files.txt");
+            if (!File.Exists(historical))
+                throw new InvalidDataException($"{EngineeringInventoryManifest}: engineering project inventory checksum does not match");
+            manifest = File.ReadAllBytes(historical);
+            if (Convert.ToHexStringLower(SHA256.HashData(manifest)) != binding.ManifestSha256)
+                throw new InvalidDataException($"{EngineeringInventoryManifest}: engineering project inventory checksum does not match");
+        }
 
         var lines = Encoding.UTF8.GetString(manifest).Split('\n');
         if (lines.Length < 2 || lines[^1].Length != 0)

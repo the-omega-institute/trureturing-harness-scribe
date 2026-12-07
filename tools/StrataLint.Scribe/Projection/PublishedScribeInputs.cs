@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Resources;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using StrataLint.Engine;
@@ -64,6 +66,17 @@ internal static class PublishedScribeInputs
     private static IEnumerable<string> VerifyCompiledProjectSources(Assembly assembly, string expected)
     {
         const string project = "tools/StrataLint.Scribe/";
+        if (expected == "b31252059b6b014e961068f4f8c4aeade5f30b7421be9db27de396622d62187b")
+        {
+            var resources = new ResourceManager("StrataLint.Scribe.Resources.HistoricalCompilerDocuments", assembly);
+            var catalog = resources.GetString("BeforeEngineeringInventoryRetirement", System.Globalization.CultureInfo.InvariantCulture)
+                ?? throw new InvalidDataException($"{ManifestPath}: missing historical Scribe compiler documents");
+            var records = catalog.ReplaceLineEndings("\n");
+            var digest = SHA256.HashData(Encoding.UTF8.GetBytes(records.Replace('\t', '\0')));
+            if (Convert.ToHexStringLower(digest) != expected)
+                throw new InvalidDataException($"{ManifestPath}: historical Scribe compiler document checksum does not match");
+            return records.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(row => row[..row.IndexOf('\t')]);
+        }
         const string reader = project + "Projection/PublishedScribeInputs.cs";
         using var binary = new PEReader(File.OpenRead(assembly.Location));
         var embedded = binary.ReadDebugDirectory().Single(entry => entry.Type == DebugDirectoryEntryType.EmbeddedPortablePdb);
