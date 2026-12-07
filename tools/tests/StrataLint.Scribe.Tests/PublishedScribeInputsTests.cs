@@ -309,6 +309,16 @@ public sealed class PublishedScribeInputsTests
     }
 
     [Fact]
+    public void ReadsThePrecedingHostRegistrationFromThePublishedCompilerDocuments()
+    {
+        const string previous = "b31252059b6b014e961068f4f8c4aeade5f30b7421be9db27de396622d62187b";
+        var bound = PublishedScribeInputs.Read(Snapshot(Asset, KatexSha256, previous));
+        Assert.Equal(67, bound.Count);
+        Assert.Contains("tools/StrataLint.Scribe/Projection/PublishedLeanProject.cs", bound);
+        Assert.Contains(Asset, bound);
+    }
+
+    [Fact]
     public void RejectsChangedBytes()
     {
         var snapshot = Snapshot(Asset, new string('0', 64));
