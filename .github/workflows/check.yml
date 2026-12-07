@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
         with:
           version: 2026.11.12
           cache: false
@@ -28,7 +28,7 @@ jobs:
           MISE_DISABLE_TOOLS: http:chrono-host-bootstrap,http:chrono-pr
       - name: Install the fixed PR client
         id: pr-client
-        uses: chrono-harness/chrono-harness-pr@d80d417621a6c0e92632bbb100b8ac112f70276b
+        uses: chrono-harness/chrono-harness-pr@08e43b909fb764186fc12c6272df1919f245fd0c
       - name: Register the verified Action binaries with mise
         env:
           BOOTSTRAP: ${{ steps.host-bootstrap.outputs.executable }}
