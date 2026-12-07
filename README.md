@@ -29,6 +29,8 @@ The Scribe Markdown workflow packages the universal archive on manual dispatch. 
 | #189 | `863f29a4ec14d837ceb721fdf7470062485dc874` | 1,464 |
 | #190 | `768e0e0336ed176f6da82e046610ff07e4f45819` | 1,460 |
 
+For a reviewed benchmark, an `inspector-report-inputs-v2` registration reads the required Inspector report files from the absolute directory in `TRURETURING_SCRIBE_INSPECTOR_INPUTS`. The installed managed runtime supplies the membership manifest. Scribe verifies its registered SHA-256 and the ordered content and executable-mode digest of the selected files. A v1 registration reads those files from the installed runtime.
+
 Admission supplies its decoded repository snapshot to `lean-inputs --projection-affected --snapshot-from -`. The JSON object contains `changes` (repository paths, including deleted files) and `files` (observed paths mapped to base64 contents or null). Include the bytes of `lean-report-inputs.json`, `Meta/engineering-projects.json` and the files under `Meta/ReportProducers/`. The renderer applies the same producer registration as the affected planner and writes `true` or `false`. Invalid input or an unavailable registered component exits 2.
 
 The `actions/admit-truth-publication` action checks the downloaded record before the host uses its publishing credentials. The build's offline verifier supplies the SHA-256 of that exact record. The workflow supplies the report source commit and producer pin independently. The production Rust decision also consumes the protected-dev, repository and workflow-run observations. For a workflow completion event it requires success in the same repository. Scheduled and manual runs use the existing protected-branch conditions. An ineligible record exits 1. Invalid arguments exit 2.

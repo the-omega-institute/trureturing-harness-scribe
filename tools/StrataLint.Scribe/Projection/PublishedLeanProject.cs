@@ -25,6 +25,7 @@ internal static class PublishedLeanProject
     internal const string ReportWorkspaceEnvironment = "TRURETURING_SCRIBE_REPORT_WORKSPACE";
     internal const string InspectorModulesManifest = "Meta/ReportProducers/inspector-planning-sources.json";
     internal const string EngineeringInventoryManifest = "Meta/ReportProducers/engineering-project-inventory.json";
+    private const string InspectorInputsEnvironment = "TRURETURING_SCRIBE_INSPECTOR_INPUTS";
     internal const string InspectorManifest = "Meta/ReportProducers/inspector-report-inputs.json";
     internal const string SourcesPattern = "tools/StrataLint.Lean/**/*.cs";
     internal const string ProjectPath = "tools/StrataLint.Lean/StrataLint.Lean.csproj";
@@ -178,7 +179,8 @@ internal static class PublishedLeanProject
             var moduleSources = snapshot;
             if (hasInspector)
             {
-                moduleSources = ReadInspectorFiles(snapshot, runtime, inspectorEntry!.Text, inputs);
+                moduleSources = ReadInspectorFiles(snapshot, runtime, inspectorEntry!.Text, inputs,
+                    Environment.GetEnvironmentVariable(InspectorInputsEnvironment));
                 inputs.Add(InspectorManifest);
             }
             if (hasShells)
@@ -235,11 +237,19 @@ internal static class PublishedLeanProject
         return projects;
     }
 
-    internal static RepositorySnapshot ReadInspectorFiles(RepositorySnapshot snapshot, string runtime, string declaration, HashSet<string> inputs)
+    internal static RepositorySnapshot ReadInspectorFiles(RepositorySnapshot snapshot, string runtime, string declaration,
+        HashSet<string> inputs, string? inspectorInputs = null)
     {
         var binding = JsonSerializer.Deserialize<InspectorBinding>(declaration, Options);
-        if (binding?.Schema != "inspector-report-inputs-v1")
+        if (binding is not { Schema: "inspector-report-inputs-v1" or "inspector-report-inputs-v2" })
             throw new InvalidDataException($"{InspectorManifest}: invalid inspector report registration");
+        var directory = runtime;
+        if (binding.Schema == "inspector-report-inputs-v2")
+        {
+            if (string.IsNullOrEmpty(inspectorInputs) || !Path.IsPathFullyQualified(inspectorInputs))
+                throw new InvalidDataException($"{InspectorManifest}: missing absolute Inspector input directory");
+            directory = inspectorInputs;
+        }
         var manifest = File.ReadAllBytes(Path.Combine(runtime, "runtime-files.txt"));
         if (Convert.ToHexStringLower(SHA256.HashData(manifest)) != binding.ManifestSha256)
             throw new InvalidDataException($"{InspectorManifest}: runtime file manifest checksum does not match");
@@ -248,8 +258,9 @@ internal static class PublishedLeanProject
         var files = ReportProducerScope.InspectorReportFiles(snapshot);
         foreach (var path in files)
             if (!members.Contains(path)) throw new InvalidDataException($"{InspectorManifest}: unpublished inspector input {path}");
+        var effective = ReadInspectorContents(snapshot, directory, files, binding.FilesSha256, InspectorManifest, "inspector report input");
         inputs.UnionWith(files);
-        return ReadInspectorContents(snapshot, runtime, files, binding.FilesSha256, InspectorManifest, "inspector report input");
+        return effective;
     }
 
     internal static (RepositorySnapshot Snapshot, IReadOnlySet<string> Files) ReadInspectorModules(
