@@ -73,6 +73,16 @@ public sealed class PublishedScribeInputsTests
     }
 
     [Fact]
+    public void RegisteringCompiledLeanSourcesRequiresThePublishedRuntime()
+    {
+        var entry = RawRepositoryEntry.FromText(PublishedLeanProject.SourcesManifest, "{}");
+        var snapshot = Assert.IsType<SnapshotDecodeOutcome.Decoded>(
+            SnapshotDecoder.Decode(RawRepositorySnapshot.Create([entry]))).Snapshot;
+        var error = Assert.Throws<InvalidDataException>(() => PublishedLeanProject.Read(snapshot, null));
+        Assert.Contains("missing runtime registration", error.Message);
+    }
+
+    [Fact]
     public void RegisteredReportSelectorRequiresItsRuntimeOwner()
     {
         var entry = RawRepositoryEntry.FromText(PublishedLeanProject.SelectorManifest, "{}");
