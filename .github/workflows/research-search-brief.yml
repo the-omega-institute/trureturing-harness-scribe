@@ -1,0 +1,52 @@
+name: Research search brief
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Research search brief (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux-x86_64
+          - runner: ubuntu-24.04-arm
+            platform: linux-aarch64
+          - runner: macos-26
+            platform: macos-aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Build the locked Scribe and run its native tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          tests=tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj
+          dotnet restore "$tests" --locked-mode
+          dotnet test "$tests" --no-restore -c Release
+      - name: Test the installed search brief command and pack the platform archive
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          package="$RUNNER_TEMP/search-package"
+          dotnet publish tools/StrataLint.Scribe/StrataLint.Scribe.csproj --no-restore \
+            -c Release --self-contained false --output "$package"
+          cp tools/StrataLint.Scribe/Search/trureturing-scribe "$package/trureturing-scribe"
+          export SCRIBE_SEARCH_TEST_COMMAND="$package/trureturing-scribe"
+          dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj \
+            --no-build -c Release --filter 'FullyQualifiedName~CodexSearchTests'
+          tar -czf "$RUNNER_TEMP/trureturing-scribe-search-brief-$PLATFORM.tar.gz" -C "$package" .
+      - uses: actions/upload-artifact@v6
+        with:
+          name: trureturing-scribe-search-brief-${{ matrix.platform }}
+          path: ${{ runner.temp }}/trureturing-scribe-search-brief-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error
