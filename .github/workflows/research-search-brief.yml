@@ -35,7 +35,7 @@ jobs:
       - name: Test the installed search brief command and pack the platform archive
         shell: bash
         env:
-          PLATFORM: ${{ matrix.platform }}
+          PACKAGE_PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
           package="$RUNNER_TEMP/search-package"
@@ -45,7 +45,7 @@ jobs:
           export SCRIBE_SEARCH_TEST_COMMAND="$package/trureturing-scribe"
           dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj \
             --no-build -c Release --filter 'FullyQualifiedName~CodexSearchTests'
-          tar -czf "$RUNNER_TEMP/trureturing-scribe-search-brief-$PLATFORM.tar.gz" -C "$package" .
+          tar -czf "$RUNNER_TEMP/trureturing-scribe-search-brief-$PACKAGE_PLATFORM.tar.gz" -C "$package" .
       - uses: actions/upload-artifact@v6
         with:
           name: trureturing-scribe-search-brief-${{ matrix.platform }}
