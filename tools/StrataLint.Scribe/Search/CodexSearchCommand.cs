@@ -28,9 +28,15 @@ internal static partial class CodexSearchCommand
 
         try
         {
-            var executable = FindRenderer(workingDirectory);
+            var executable = FindTool(Renderer, workingDirectory);
             if (executable is null)
                 return Fail(error, 12, $"missing tool: {Renderer}");
+
+            foreach (var dependency in new[] { "git", "gh" })
+            {
+                if (FindTool(dependency, workingDirectory) is null)
+                    return Fail(error, 12, $"missing tool: {dependency}");
+            }
 
             var scratchInput = Environment.GetEnvironmentVariable("OP_SCRATCH");
             if (string.IsNullOrEmpty(scratchInput))
@@ -88,8 +94,9 @@ internal static partial class CodexSearchCommand
                 }
 
                 var text = Adapt(ReadText(staged), track, worktree, outputDirectory, exclusions) + block;
-                File.WriteAllText(staged, text, Utf8);
-                File.Move(staged, destination, overwrite: true);
+                // Open the selected output as the previous renderer did. This preserves its access
+                // checks, permissions, symlink target and hard links when the file already exists.
+                File.WriteAllText(destination, text, Utf8);
                 output.WriteLine(FormattableString.Invariant($"{destination} {text.EnumerateRunes().Count()}"));
                 return 0;
             }
@@ -158,7 +165,7 @@ internal static partial class CodexSearchCommand
         return child.ExitCode;
     }
 
-    private static string? FindRenderer(string workingDirectory)
+    private static string? FindTool(string name, string workingDirectory)
     {
         var path = Environment.GetEnvironmentVariable("PATH");
         if (path is null)
@@ -167,7 +174,7 @@ internal static partial class CodexSearchCommand
         const UnixFileMode execute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
         foreach (var entry in path.Split(Path.PathSeparator))
         {
-            var candidate = Path.GetFullPath(Path.Combine(entry, Renderer), workingDirectory);
+            var candidate = Path.GetFullPath(Path.Combine(entry, name), workingDirectory);
             if (File.Exists(candidate) && (OperatingSystem.IsWindows() || (File.GetUnixFileMode(candidate) & execute) != 0))
                 return candidate;
         }
@@ -212,9 +219,11 @@ internal static partial class CodexSearchCommand
 
     private static string ReadExclusions(string path, string workingDirectory)
     {
-        if (!File.Exists(Path.GetFullPath(path, workingDirectory)))
+        var directory = ResolveDirectory(Path.GetDirectoryName(path) ?? ".", workingDirectory);
+        var source = Path.Combine(directory, Path.GetFileName(path));
+        if (!File.Exists(source))
             throw new MissingInput("missing input: " + path);
-        return ReadText(Path.GetFullPath(path, workingDirectory)).TrimEnd('\n');
+        return ReadText(source).TrimEnd('\n');
     }
 
     private static string ReadMathDbBlock(string briefs)

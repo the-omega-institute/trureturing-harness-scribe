@@ -150,6 +150,56 @@ public sealed class CodexSearchTests
         Assert.Equal((12, "", $"BRIEF_ERROR missing tool: {Renderer}\n"), result);
     }
 
+    [Fact]
+    public void ExistingOutputRetainsUnixPermissionsAndRefusesReadOnlyWrites()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        using var session = new Session();
+        var path = session.File();
+        File.WriteAllText(path, Previous);
+        var readOnly = UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+        File.SetUnixFileMode(path, readOnly);
+        try
+        {
+            Assert.Equal(16, session.Run(session.Carrier("quick"), "A", "1", "quick").Exit);
+            Assert.Equal(Previous, File.ReadAllText(path));
+            Assert.Equal(readOnly, File.GetUnixFileMode(path));
+        }
+        finally
+        {
+            File.SetUnixFileMode(path, readOnly | UnixFileMode.UserWrite);
+        }
+        Assert.Equal(0, session.Run(session.Carrier("quick"), "A", "1", "quick").Exit);
+        Assert.Equal(readOnly | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+    }
+
+    [Fact]
+    public void ExclusionsResolveSymlinkBeforeParentDirectory()
+    {
+        using var session = new Session { Exclusions = "redirect/../notes.md" };
+        var real = Path.Combine(session.Root, "real");
+        var child = Directory.CreateDirectory(Path.Combine(real, "subdir"));
+        Directory.CreateSymbolicLink(Path.Combine(session.Root, "redirect"), child.FullName);
+        File.WriteAllText(Path.Combine(real, "notes.md"), "Outside the linked subdirectory.");
+        var result = session.Run(session.Carrier("deep"), "A", "1", "deep");
+        Assert.Equal(0, result.Exit);
+        Assert.Contains("Outside the linked subdirectory.", File.ReadAllText(session.File()), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("gh")]
+    [InlineData("git")]
+    public void MissingQueryToolPreservesPreviousBrief(string tool)
+    {
+        using var session = new Session();
+        File.WriteAllText(session.File(), Previous);
+        File.Delete(Path.Combine(session.Root, "bin", tool));
+        var result = session.Run(session.Carrier("quick"), "A", "1", "quick");
+        Assert.Equal((12, "", $"BRIEF_ERROR missing tool: {tool}\n"), result);
+        session.AssertOnlyPreviousBrief();
+    }
+
     private static string AssertSuccess(string path, string output)
     {
         var bytes = File.ReadAllBytes(path);
@@ -179,6 +229,7 @@ public sealed class CodexSearchTests
         public string Briefs { get; }
         public string RendererPath { get; }
         public string Prefix { get; init; } = "doc-";
+        public string Exclusions { get; init; } = "exclusions";
 
         public Session()
         {
@@ -192,6 +243,8 @@ public sealed class CodexSearchTests
             RendererPath = Path.Combine(bin.FullName, Renderer);
             var fixture = Path.ChangeExtension(typeof(CodexSearchTests).Assembly.Location, null);
             System.IO.File.CreateSymbolicLink(RendererPath, fixture);
+            System.IO.File.CreateSymbolicLink(Path.Combine(bin.FullName, "gh"), fixture);
+            System.IO.File.CreateSymbolicLink(Path.Combine(bin.FullName, "git"), fixture);
         }
 
         public string File(string round = "1") => Path.Combine(Briefs, $"codex-search-A-r{round}.md");
@@ -224,7 +277,7 @@ public sealed class CodexSearchTests
             start.Environment["OP_NAME_PREFIX"] = Prefix;
             start.Environment["OP_SEARCH_WORKTREE"] = Worktree;
             start.Environment["OP_SEARCH_OUTPUT_DIR"] = Results;
-            start.Environment["OP_CODEX_EXCLUSIONS"] = "exclusions";
+            start.Environment["OP_CODEX_EXCLUSIONS"] = Exclusions;
             using var child = Process.Start(start)!;
             var output = child.StandardOutput.ReadToEndAsync();
             var error = child.StandardError.ReadToEndAsync();
