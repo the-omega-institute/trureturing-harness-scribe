@@ -24,6 +24,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           global-json-file: global.json
+      - run: rustup toolchain install 1.95.0 --profile minimal
       - name: Build the locked Scribe and run its native tests
         shell: bash
         run: |
