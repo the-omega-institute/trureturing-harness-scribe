@@ -1,9 +1,46 @@
 using System.Diagnostics;
+using StrataLint.Engine;
 
 namespace StrataLint.Scribe.Tests;
 
 public sealed class SelectedEmissionTests
 {
+    [Fact]
+    public void ReadsScopedLeanInputsWithoutOpeningAnUnselectedToolsRelease()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var setup = Process.Start(new ProcessStartInfo("git", "init -q") { WorkingDirectory = root.FullName })!;
+            setup.WaitForExit();
+            Assert.Equal(0, setup.ExitCode);
+            Directory.CreateDirectory(Path.Combine(root.FullName, "D5"));
+            Directory.CreateDirectory(Path.Combine(root.FullName, "Meta"));
+            File.WriteAllText(Path.Combine(root.FullName, "D5", "Example.lean"), "def exampleValue := 1");
+            var digest = new string('a', 64);
+            var pin = Path.Combine(root.FullName, "Meta", "tools-release.json");
+            File.WriteAllText(pin, $$"""{"sha256":"{{digest}}"}""");
+
+            var inputs = GitRepositorySnapshotReader.ReadCurrent(root.FullName,
+                pathspecs: ["D5", "Reg", "Trureturing.lean", ":(glob)Meta/*"]);
+            Assert.Contains(inputs.Entries, file => file.Path == "D5/Example.lean");
+            Assert.Contains(inputs.Entries, file => file.Path == "Meta/tools-release.json");
+
+            var archive = Path.Combine(root.FullName, "build", "tools-releases", digest + ".tar.gz");
+            Directory.CreateDirectory(Path.GetDirectoryName(archive)!);
+            File.WriteAllText(archive, "corrupt archive");
+            Assert.Throws<InvalidDataException>(() => GitRepositorySnapshotReader.ReadCurrent(root.FullName));
+            Assert.Throws<InvalidDataException>(() => GitRepositorySnapshotReader.ReadCurrent(root.FullName,
+                pathspecs: ["D5", ":(glob)tools/**"]));
+            Assert.Throws<InvalidDataException>(() => GitRepositorySnapshotReader.ReadCurrent(root.FullName,
+                pathspecs: [":(glob)*/**"]));
+            File.CreateSymbolicLink(Path.Combine(root.FullName, "D5", "from-tools"), "../tools/referent");
+            Assert.Throws<InvalidDataException>(() => GitRepositorySnapshotReader.ReadCurrent(root.FullName,
+                pathspecs: ["D5"]));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     [Theory]
     [InlineData("explicit", 2, "projection manifest has no declarations array")]
     [InlineData("untracked", 2, "projection manifest has no declarations array")]

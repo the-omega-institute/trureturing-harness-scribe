@@ -100,7 +100,8 @@ internal static class GitRepositorySnapshotReader
         foreach (var scope in UntrackedEnumerationScopes(root, pathspecs))
             untracked.UnionWith(ParseNulStrings(Git(root,
                 ["ls-files", "--others", "--exclude-standard", "-z", .. scope])));
-        var release = ToolsRelease.Current(root);
+        var release = pathspecs is { Count: > 0 } && pathspecs.All(ExcludesTools)
+            ? null : ToolsRelease.Current(root);
         var releasePaths = release?.Files.Keys.Where(path => pathspecs is null || pathspecs.Count == 0
             || pathspecs.Any(selection => MatchesRevisionSelection(path, selection))).ToArray() ?? [];
         if (releasePaths.Any(tracked.ContainsKey))
@@ -498,6 +499,21 @@ internal static class GitRepositorySnapshotReader
             entry.Path,
             blobs[entry.ObjectId],
             (entry.ObjectId.Length == 40 ? "git-sha1:" : "git-sha256:") + entry.ObjectId)).ToArray();
+    }
+
+    // A literal first component outside tools excludes every member of the release archive.
+    // Unknown Git pathspec syntax keeps the normal projection and archive validation.
+    private static bool ExcludesTools(string selection)
+    {
+        const string glob = ":(glob)";
+        const string literal = ":(literal)";
+        var path = selection.StartsWith(glob, StringComparison.Ordinal) ? selection[glob.Length..]
+            : selection.StartsWith(literal, StringComparison.Ordinal) ? selection[literal.Length..] : selection;
+        var slash = path.IndexOf('/');
+        var first = slash < 0 ? path : path[..slash];
+        return first is not ("" or "." or ".." or "tools")
+            && first.All(static c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_')
+            && !path.Split('/').Contains("..", StringComparer.Ordinal);
     }
 
     private static bool MatchesRevisionSelection(string path, string selection)
