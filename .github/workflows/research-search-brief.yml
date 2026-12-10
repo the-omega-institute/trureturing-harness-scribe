@@ -44,10 +44,20 @@ jobs:
           cp tools/StrataLint.Scribe/Search/trureturing-scribe "$package/trureturing-scribe"
           export SCRIBE_SEARCH_TEST_COMMAND="$package/trureturing-scribe"
           dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj \
-            --no-build -c Release --filter 'FullyQualifiedName~CodexSearchTests'
+            --no-build -c Release --filter 'FullyQualifiedName~CodexSearchTests&FullyQualifiedName!~.Positional'
           tar -czf "$RUNNER_TEMP/trureturing-scribe-search-brief-$PACKAGE_PLATFORM.tar.gz" -C "$package" .
+          mv "$package/trureturing-scribe" "$package/trureturing-search-brief"
+          export SCRIBE_POSITIONAL_TEST_COMMAND="$package/trureturing-search-brief"
+          dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj \
+            --no-build -c Release --filter 'FullyQualifiedName~CodexSearchTests.Positional'
+          tar -czf "$RUNNER_TEMP/trureturing-search-brief-$PACKAGE_PLATFORM.tar.gz" -C "$package" .
       - uses: actions/upload-artifact@v6
         with:
           name: trureturing-scribe-search-brief-${{ matrix.platform }}
           path: ${{ runner.temp }}/trureturing-scribe-search-brief-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: trureturing-search-brief-${{ matrix.platform }}
+          path: ${{ runner.temp }}/trureturing-search-brief-${{ matrix.platform }}.tar.gz
           if-no-files-found: error

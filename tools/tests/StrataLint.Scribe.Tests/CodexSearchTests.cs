@@ -209,6 +209,40 @@ public sealed class CodexSearchTests
         return text;
     }
 
+    [Fact]
+    public void PositionalQuickKeepsScalarIdentifiersAndKernelPathResolution()
+    {
+        using var session = new Session();
+        session.ConfigurePositionalTools();
+        var resolved = Directory.CreateDirectory(Path.Combine(session.Root, "actual", "child"));
+        Directory.CreateSymbolicLink(Path.Combine(session.Root, "linked"), resolved.FullName);
+        var run = session.RunPositional("nyxid-oracle:example", "linked/../brief.md", "quick", "2611-2612");
+        var path = Path.Combine(session.Root, "actual", "brief.md");
+        Assert.Equal(0, run.Exit);
+        Assert.Empty(run.Error);
+        Assert.Equal($"RENDERED track=quick out=linked/../brief.md sha=abcdef bytes={new FileInfo(path).Length}\n", run.Output);
+        var markdown = File.ReadAllText(path);
+        Assert.Contains("November 2026 to December 2026", markdown, StringComparison.Ordinal);
+        Assert.EndsWith("#1 10.1234/\uE000, 10.1234/🦉, A123457, 𝟐𝟓𝟏𝟐.𝟏𝟐𝟑𝟒\n", markdown, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(session.Root, "brief.md")));
+    }
+
+    [Fact]
+    public void PositionalRefusalsPreserveEarlierOutputAndDiagnostics()
+    {
+        using var session = new Session();
+        session.ConfigurePositionalTools();
+        File.WriteAllText(Path.Combine(session.Root, "brief.md"), Previous);
+        var directory = session.RunPositional("A", "brief.md/nested", "deep");
+        Assert.Equal((1, "", "trureturing-search-brief: brief.md/nested: Not a directory (os error 20)\n"), directory);
+        var invalid = session.RunPositional("A", "brief.md", "bad");
+        Assert.Equal((13, "", "trureturing-search-brief: TRACK must be deep or quick, got 'bad'\n"), invalid);
+        File.Delete(Path.Combine(session.Root, "bin", "gh"));
+        var missing = session.RunPositional("A", "brief.md", "deep");
+        Assert.Equal((12, "", "trureturing-search-brief: gh: No such file or directory (os error 2)\n"), missing);
+        Assert.Equal(Previous, File.ReadAllText(Path.Combine(session.Root, "brief.md")));
+    }
+
     // The test assembly's executable serves as the positional renderer fixture.
     public static int Main(string[] args)
     {
@@ -258,7 +292,30 @@ public sealed class CodexSearchTests
         public (int Exit, string Output, string Error) Run(string carrier, params string[] args)
         {
             System.IO.File.WriteAllText(Path.Combine(Root, "fixture-markdown"), carrier);
-            var command = Environment.GetEnvironmentVariable("SCRIBE_SEARCH_TEST_COMMAND");
+            return RunCommand("SCRIBE_SEARCH_TEST_COMMAND", "codex-search", args);
+        }
+
+        public void ConfigurePositionalTools()
+        {
+            void Script(string name, string body)
+            {
+                var path = Path.Combine(Root, "bin", name);
+                System.IO.File.Delete(path);
+                System.IO.File.WriteAllText(path, "#!/bin/sh\n" + body + "\n");
+                if (OperatingSystem.IsWindows())
+                    throw new PlatformNotSupportedException("The positional archives run on Linux and macOS.");
+                System.IO.File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            Script("git", "case \"$1\" in fetch) exit 0;; rev-parse) echo abcdef;; *) exit 70;; esac");
+            Script("gh", "echo '#1 𝑥A123456 A123457 𝟐𝟓𝟏𝟐.𝟏𝟐𝟑𝟒 10.1234/🦉. 10.1234/\uE000'");
+        }
+
+        public (int Exit, string Output, string Error) RunPositional(params string[] args) =>
+            RunCommand("SCRIBE_POSITIONAL_TEST_COMMAND", "search-brief", args);
+
+        private (int Exit, string Output, string Error) RunCommand(string variable, string subcommand, string[] args)
+        {
+            var command = Environment.GetEnvironmentVariable(variable);
             var start = new ProcessStartInfo(command ?? Path.Combine(dotnetRoot, "dotnet"))
             {
                 WorkingDirectory = Root,
@@ -268,7 +325,8 @@ public sealed class CodexSearchTests
             };
             if (command is null)
                 start.ArgumentList.Add(typeof(ScribeCli).Assembly.Location);
-            start.ArgumentList.Add("codex-search");
+            if (command is null || subcommand == "codex-search")
+                start.ArgumentList.Add(subcommand);
             foreach (var arg in args)
                 start.ArgumentList.Add(arg);
             start.Environment["DOTNET_ROOT"] = dotnetRoot;
