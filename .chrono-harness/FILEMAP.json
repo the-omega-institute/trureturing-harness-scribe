@@ -2660,6 +2660,54 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Research/ReworkBrief.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/ReworkBrief/Body.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/ReworkBrief/actions-cache-block.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/ReworkBrief/rework-mirror-block.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Research/StageABaseBlocks.cs",
       "owner": "scribe",
       "surface": "product",
@@ -3949,6 +3997,18 @@
     },
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/ReviewRevisionsTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/ReworkBriefTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
       "cost": "unmeasured",

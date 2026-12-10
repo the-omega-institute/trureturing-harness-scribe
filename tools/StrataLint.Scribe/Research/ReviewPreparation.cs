@@ -96,7 +96,7 @@ internal static class ReviewPreparation
         return 4;
     }
 
-    private static (int Code, string Text) ProcessOutput(string tool, string directory, TextWriter error, string[] args, bool reset = false)
+    internal static (int Code, string Text) ProcessOutput(string tool, string directory, TextWriter error, string[] args, bool reset = false)
     {
         var info = new ProcessStartInfo(tool)
         {
