@@ -13,29 +13,8 @@ jobs:
         with:
           global-json-file: global.json
       - run: rustup toolchain install 1.95.0 --profile minimal
-      - name: Check out the historical Scribe consumer
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: the-omega-institute/trureturing
-          ref: 85857ce8e90e3141aac4f78b7af74303c9209a1c
-          path: consumer
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /CLAUDE.md
-            /.editorconfig
-            /Directory.Build.props
-            /Directory.Packages.props
-            /lakefile.toml
-            /global.json
-            /Meta/
-            /Golden/Projection/
-            /Blueprint/**/*.scribe.cs
-            /D5/S1/Solenoid/HiddenFiberCompact.lean
       - run: dotnet restore tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --locked-mode
-      - run: dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --no-restore -c Release
-        env:
-          TRURETURING_SCRIBE_TEST_CHECKOUT: ${{ github.workspace }}/consumer
+      - run: sh tests/run-scribe-project.sh
       - name: Read fork Lean inputs from the installed command
         shell: bash
         run: |
