@@ -21,6 +21,7 @@ public static class ScribeCli
         "rework-brief",
         "continuation-head",
         "rehead",
+        "stage-b-head",
         "content-check",
         "emit",
         "emit-selected",
@@ -51,6 +52,8 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (command == "stage-b-head")
+            return StageBHead.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "rehead")
             return Rehead.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "continuation-head")
