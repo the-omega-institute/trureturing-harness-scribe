@@ -26,6 +26,8 @@ public static class ScribeCli
         "mirror-fix-continuation",
         "compact-search-exclusions",
         "lane-from-probe",
+        "append-standing",
+        "standing-body",
         "content-check",
         "emit",
         "emit-selected",
@@ -56,6 +58,8 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (command is "standing-body" or "append-standing")
+            return StandingBody.Run(arguments, workingDirectory, output, error, input ?? Console.In);
         if (command == "lane-from-probe")
             return ProbeLane.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "compact-search-exclusions")
