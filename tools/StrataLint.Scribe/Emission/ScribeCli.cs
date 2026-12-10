@@ -28,6 +28,7 @@ public static class ScribeCli
         "lane-from-probe",
         "append-standing",
         "standing-body",
+        "search-sections",
         "seat-dispatch-brief",
         "final-ci-body",
         "content-check",
@@ -60,6 +61,8 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (command == "search-sections")
+            return SearchSections.Run(arguments, error);
         if (command == "seat-dispatch-brief")
             return SeatDispatchBrief.Run(arguments, error);
         if (arguments is ["final-ci-body"])
