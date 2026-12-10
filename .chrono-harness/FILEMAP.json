@@ -2624,6 +2624,30 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Research/ProbeLane.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/ProbeLane/Target.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Research/Rehead.cs",
       "owner": "scribe",
       "surface": "product",
@@ -4153,6 +4177,18 @@
     },
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/MirrorFindingsTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/ProbeLaneTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
       "cost": "unmeasured",

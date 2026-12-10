@@ -132,7 +132,7 @@ internal static class MirrorFindings
         return text + ".0";
     }
 
-    private static string Quote(string text, bool json)
+    internal static string Quote(string text, bool json)
     {
         char q = json || (text.Contains('\'') && !text.Contains('"')) ? '"' : '\'';
         var result = new StringBuilder().Append(q);
