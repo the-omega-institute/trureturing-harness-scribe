@@ -17,6 +17,7 @@ public static class ScribeCli
         "review-briefs",
         "apply-review-revisions",
         "prepare-review-round",
+        "prepare-codex-reviews",
         "content-check",
         "emit",
         "emit-selected",
@@ -47,6 +48,8 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (command == "prepare-codex-reviews")
+            return CodexReviewRound.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "prepare-review-round")
             return ReviewPreparation.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "apply-review-revisions")
