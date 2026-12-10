@@ -10,6 +10,7 @@
     <EmbeddedResource Include="Research/ReviewPreparation/*.md" LogicalName="ReviewPreparation.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Research/ReviewBriefs/*.md" LogicalName="ReviewBriefs.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Research/StagedPreparation/*.md" LogicalName="StagedPreparation.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Research/StageARetry/Head.md" LogicalName="StageARetry.Head.md" />
     <EmbeddedResource Include="Research/StageBHead/Head.md" LogicalName="StageBHead.Head.md" />
     <EmbeddedResource Include="Research/StageSplit/*.md" LogicalName="StageSplit.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Research/LaneBrief/*.md" LogicalName="LaneBrief.%(Filename)%(Extension)" />

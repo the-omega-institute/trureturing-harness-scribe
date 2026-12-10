@@ -22,6 +22,7 @@ public static class ScribeCli
         "continuation-head",
         "rehead",
         "stage-b-head",
+        "lock-retry-head",
         "content-check",
         "emit",
         "emit-selected",
@@ -52,6 +53,8 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (command == "lock-retry-head")
+            return LockRetryHead.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "stage-b-head")
             return StageBHead.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "rehead")
