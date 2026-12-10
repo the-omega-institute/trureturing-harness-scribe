@@ -52,13 +52,13 @@ internal static class LaneBrief
         return displayed.Length == 0 ? "." : displayed;
     }
 
-    private static string Read(string path) =>
+    internal static string Read(string path) =>
         Utf8.GetString(File.ReadAllBytes(path)).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
 
-    private static string Template(string name)
+    internal static string Template(string name, string group = "LaneBrief")
     {
-        using var source = typeof(LaneBrief).Assembly.GetManifestResourceStream("LaneBrief." + name + ".md")
-            ?? throw new MissingManifestResourceException("Missing lane brief template " + name);
+        using var source = typeof(LaneBrief).Assembly.GetManifestResourceStream(group + "." + name + ".md")
+            ?? throw new MissingManifestResourceException("Missing brief template " + group + "." + name);
         using var reader = new StreamReader(source, Utf8);
         return reader.ReadToEnd();
     }
