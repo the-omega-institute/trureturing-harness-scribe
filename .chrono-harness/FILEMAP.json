@@ -2492,6 +2492,13 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Resources/judgement-form-check-template.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
       "path": "tools/StrataLint.Scribe/Scripting/ScribeScriptAdmission.cs",
       "owner": "scribe",
       "surface": "product",
