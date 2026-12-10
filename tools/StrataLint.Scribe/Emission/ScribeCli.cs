@@ -8,6 +8,7 @@ public static class ScribeCli
     public static ImmutableArray<string> ImplementedCommands { get; } =
     [
         "add-base-blocks",
+        "lane-brief",
         "content-check",
         "emit",
         "emit-selected",
@@ -38,6 +39,8 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (command == "lane-brief")
+            return LaneBrief.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "add-base-blocks")
             return StageABaseBlocks.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         try
@@ -175,7 +178,7 @@ public static class ScribeCli
 
     private const string Usage =
         "usage: dotnet run --project tools/StrataLint.Scribe -- "
-        + "add-base-blocks [--base SOURCE] FILE... | emit-selected | filemap [--check] | lean-inputs [--affected] --paths-from <file|-> [--base <revision>] | emit --paths-from <file|-> [--scoped] [--check] "
+        + "add-base-blocks [--base SOURCE] FILE... | lane-brief SCRATCH SPEC.json | emit-selected | filemap [--check] | lean-inputs [--affected] --paths-from <file|-> [--base <revision>] | emit --paths-from <file|-> [--scoped] [--check] "
         + "| content-check --scoped [--report <file>] --targets-from <file> --paths-from <file> "
         + "| resources pack --out <file> | resources verify --pack <file> "
         + "| resources release --out <directory> "
