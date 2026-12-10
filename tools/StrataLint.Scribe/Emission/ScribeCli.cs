@@ -10,6 +10,7 @@ public static class ScribeCli
         "add-base-blocks",
         "lane-brief",
         "split-stage-brief",
+        "fix-brief-door-base",
         "content-check",
         "emit",
         "emit-selected",
@@ -40,6 +41,8 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (command == "fix-brief-door-base")
+            return BriefDoorBase.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "split-stage-brief")
             return StageBriefSplit.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "lane-brief")

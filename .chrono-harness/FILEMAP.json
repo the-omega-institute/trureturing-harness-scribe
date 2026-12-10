@@ -2420,6 +2420,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Research/BriefDoorBase.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Research/LaneBrief.cs",
       "owner": "scribe",
       "surface": "product",
@@ -3310,6 +3322,18 @@
       "surface": "product",
       "cost": "unmeasured",
       "edges": []
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/BriefDoorBaseTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
     },
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/LaneBriefTests.cs",
