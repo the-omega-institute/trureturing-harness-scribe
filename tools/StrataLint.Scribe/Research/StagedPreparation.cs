@@ -18,15 +18,19 @@ internal static class StagedPreparation
     ];
 
     internal static int RunSelected(string directory, TextWriter output, TextWriter error, string profile, string tool, string command, string[] arguments,
-        Func<string[], string, TextWriter, TextWriter, int> standalone)
+        Func<string[], string, TextWriter, TextWriter, int> standalone, string? workDirectory = null,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
+        workDirectory ??= directory;
         string scope = Path.Combine(directory, "Meta", profile);
-        if (!File.Exists(Path.Combine(scope, "mise.toml"))) return standalone(arguments, directory, output, error);
+        if (!File.Exists(Path.Combine(scope, "mise.toml"))) return standalone(arguments, workDirectory, output, error);
         var info = new ProcessStartInfo("mise")
         {
-            WorkingDirectory = directory, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
+            WorkingDirectory = workDirectory, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
         };
-        foreach (string arg in new[] { "-C", scope, "exec", "http:trureturing-scribe-" + tool, "--", "/usr/bin/env", "-C", directory,
+        if (environment != null)
+            foreach (var option in environment) info.Environment[option.Key] = option.Value;
+        foreach (string arg in new[] { "-C", scope, "exec", "http:trureturing-scribe-" + tool, "--", "/usr/bin/env", "-C", workDirectory,
             "trureturing-scribe", command }.Concat(arguments)) info.ArgumentList.Add(arg);
         try
         {
@@ -95,7 +99,7 @@ internal static class StagedPreparation
         catch (Win32Exception) { return Reject(error, 12, "PIPELINE_TOOL_MISSING git"); }
     }
 
-    internal static int Initialize(string directory, TextWriter error, out string scratch, out string main)
+    internal static int Initialize(string directory, TextWriter error, out string scratch, out string main, string? checkout = null)
     {
         scratch = main = "";
         string? prefix = Environment.GetEnvironmentVariable("OP_NAME_PREFIX");
@@ -113,7 +117,7 @@ internal static class StagedPreparation
         foreach (string folder in new[] { "briefs", "results", "logs", "preset", "waiters" })
             Directory.CreateDirectory(Path.Combine(scratch, folder));
         scratch = PhysicalPath(scratch);
-        return CheckCheckout(directory, error, out main);
+        return CheckCheckout(checkout ?? directory, error, out main);
     }
 
     internal static bool IsName(string name) => name is not ("" or "." or "..") &&

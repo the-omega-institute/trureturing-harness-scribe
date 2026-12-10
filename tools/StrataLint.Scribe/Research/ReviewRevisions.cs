@@ -9,11 +9,11 @@ internal static class ReviewRevisions
     private static readonly Regex PreviousCarrier = new(@"\*\*Carrier composition and its fallback\.\*\*.*?with no fallback evidence\.", RegexOptions.Singleline);
     private const string EmptyRevisions = "\nrevisions: []\n";
 
-    internal static int Run(string[] args, string directory, TextWriter output, TextWriter error)
+    internal static int Run(string[] args, string directory, TextWriter output, TextWriter error, string? scratch = null)
     {
         if (args.Length == 0 || args.Any(a => a.StartsWith("--invalid", StringComparison.Ordinal)))
             return Reject(error, 10, "BRIEF_ERROR invalid arguments; see module usage");
-        string? scratch = Environment.GetEnvironmentVariable("OP_SCRATCH");
+        scratch ??= Environment.GetEnvironmentVariable("OP_SCRATCH");
         if (string.IsNullOrEmpty(scratch)) return Reject(error, 11, "BRIEF_ERROR OP_SCRATCH required");
         string root = Path.GetFullPath(scratch, directory);
         if (!Directory.Exists(root)) return Reject(error, 11, "BRIEF_ERROR scratch directory missing: " + root);
