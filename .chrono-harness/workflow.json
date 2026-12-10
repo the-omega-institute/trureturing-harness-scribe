@@ -18,7 +18,8 @@
   },
   "integration": {
     "tests": [
-      "scribe-tests"
+      "scribe-tests",
+      "truth-tests"
     ],
     "bind": [
       "base",

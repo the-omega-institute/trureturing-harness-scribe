@@ -317,13 +317,13 @@
     },
     {
       "path": "tools/Trureturing.Truth/bin/",
-      "owner": "scribe",
+      "owner": "truth",
       "kind": "build-output",
       "tracked": false
     },
     {
       "path": "tools/Trureturing.Truth/obj/",
-      "owner": "scribe",
+      "owner": "truth",
       "kind": "build-output",
       "tracked": false
     },
@@ -336,6 +336,18 @@
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/obj/",
       "owner": "scribe-tests",
+      "kind": "build-output",
+      "tracked": false
+    },
+    {
+      "path": "tools/tests/Trureturing.Truth.Tests/bin/",
+      "owner": "truth-tests",
+      "kind": "build-output",
+      "tracked": false
+    },
+    {
+      "path": "tools/tests/Trureturing.Truth.Tests/obj/",
+      "owner": "truth-tests",
       "kind": "build-output",
       "tracked": false
     }

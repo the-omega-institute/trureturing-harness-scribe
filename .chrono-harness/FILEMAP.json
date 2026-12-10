@@ -393,6 +393,10 @@
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
@@ -405,6 +409,10 @@
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
@@ -498,6 +506,10 @@
         {
           "kind": "runtime-input",
           "to": "file:.config/mise/conf.d/scribe.toml"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
@@ -524,21 +536,36 @@
       "owner": "host",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": []
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
+        }
+      ]
     },
     {
       "path": "tools/Architecture/BannedSymbols.Guid.txt",
       "owner": "host",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": []
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
+        }
+      ]
     },
     {
       "path": "tools/Architecture/BannedSymbols.txt",
       "owner": "host",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": []
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
+        }
+      ]
     },
     {
       "path": "tools/Architecture/ScribeScriptAllowlist.txt",
@@ -2805,265 +2832,353 @@
     },
     {
       "path": "tools/Trureturing.Truth/Release/TruthReleaseBundleWriter.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/Release/TruthReleaseCompositionValidator.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/Release/TruthReleaseManifest.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/Release/TruthReleaseManifestJsonWriter.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/Release/TruthReleasePublication.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/Release/TruthReleasePublicationVerification.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/Release/TruthReleaseRawLeanReportValidator.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/Release/TruthReleaseVerification.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/Release/VerifiedTruthRelease.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/Sha256Sums.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/StrictOmegaMeasurement.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/StructuredCanonicalWriter.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/Trureturing.Truth.csproj",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/TruthExport/TruthExportJson.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/TruthExport/TruthExportSchema.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/TruthExport/TruthExportValidation.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/TruthGraph/SourceSnapshot.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/TruthGraph/TruthGraphJson.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/TruthGraph/TruthGraphSchema.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/TruthGraph/TruthGraphSnapshotIdentity.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/YamlSubsetParser.cs",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
     {
       "path": "tools/Trureturing.Truth/packages.lock.json",
-      "owner": "scribe",
+      "owner": "truth",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     },
@@ -3180,6 +3295,126 @@
       ]
     },
     {
+      "path": "tools/tests/Trureturing.Truth.Tests/Sha256SumsTests.cs",
+      "owner": "truth-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/Trureturing.Truth.Tests/SourceSnapshotJsonTests.cs",
+      "owner": "truth-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/Trureturing.Truth.Tests/StructuredCanonicalWriterTests.cs",
+      "owner": "truth-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/Trureturing.Truth.Tests/Trureturing.Truth.Tests.csproj",
+      "owner": "truth-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/Trureturing.Truth.Tests/TruthExportContractValidationTests.cs",
+      "owner": "truth-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/Trureturing.Truth.Tests/TruthExportJsonTests.cs",
+      "owner": "truth-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/Trureturing.Truth.Tests/TruthGraphJsonTests.cs",
+      "owner": "truth-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/Trureturing.Truth.Tests/TruthReleaseManifestReaderTests.cs",
+      "owner": "truth-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/Trureturing.Truth.Tests/TruthReleasePublicationTests.cs",
+      "owner": "truth-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/Trureturing.Truth.Tests/packages.lock.json",
+      "owner": "truth-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/truth-export/Cargo.lock",
       "owner": "host",
       "surface": "product",
@@ -3240,7 +3475,12 @@
       "owner": "host",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": []
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
+        }
+      ]
     },
     {
       "path": "verification/bytes.rs",
@@ -3265,6 +3505,10 @@
         {
           "kind": "test-execution",
           "to": "test:scribe-tests"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:truth-tests"
         }
       ]
     }
@@ -3275,6 +3519,14 @@
       "operations": [
         "restore.scribe-tests",
         "test.scribe"
+      ],
+      "timeout_seconds": 600,
+      "output_limit_bytes": 2097152
+    },
+    "test:truth-tests": {
+      "operations": [
+        "restore.truth-tests",
+        "test.truth"
       ],
       "timeout_seconds": 600,
       "output_limit_bytes": 2097152
@@ -3292,6 +3544,10 @@
   "test_costs": [
     {
       "test": "scribe-tests",
+      "cost": "unmeasured"
+    },
+    {
+      "test": "truth-tests",
       "cost": "unmeasured"
     }
   ]

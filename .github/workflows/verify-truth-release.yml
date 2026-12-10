@@ -81,3 +81,62 @@ jobs:
           "$EXPORTER" historical-source/Golden/Frozen/state "$bundle/truth-graph.v1.json" "$bundle/raw-lean-report.json" "$commit" "$tree" "$RUNNER_TEMP/regenerated.json"
           cmp "$RUNNER_TEMP/regenerated.json" "$bundle/truth-export.v1.json"
           echo "9bc2a6443d864a8ed5af2fdaecc7307a43f8976f4163d1433eaedcb5938d9c7e  $RUNNER_TEMP/regenerated.json" | sha256sum -c -
+  package-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Publish the framework-dependent Truth tests
+        env:
+          PROJECT: tools/tests/Trureturing.Truth.Tests/Trureturing.Truth.Tests.csproj
+        run: |
+          dotnet restore "$PROJECT" --locked-mode
+          dotnet publish "$PROJECT" --no-restore -c Release -p:UseAppHost=false \
+            -p:SatelliteResourceLanguages=en -o "$RUNNER_TEMP/truth-tests"
+          tar -C "$RUNNER_TEMP/truth-tests" -czf "$RUNNER_TEMP/trureturing-truth-tests.tar.gz" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: trureturing-truth-tests
+          path: ${{ runner.temp }}/trureturing-truth-tests.tar.gz
+          if-no-files-found: error
+  test-project:
+    needs: package-tests
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04-arm, macos-26]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sparse-checkout: global.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: trureturing-truth-tests
+          path: ${{ runner.temp }}/release
+      - name: Run the published assembly from an empty consumer directory
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir consumer truth-tests results
+          tar -xzf release/trureturing-truth-tests.tar.gz -C truth-tests
+          cp "$GITHUB_WORKSPACE/global.json" consumer/
+          cd consumer
+          dotnet --version
+          dll="$RUNNER_TEMP/truth-tests/Trureturing.Truth.Tests.dll"
+          dotnet vstest "$dll" --ResultsDirectory:"$RUNNER_TEMP/results" --Logger:"trx;LogFileName=full.trx"
+          dotnet vstest "$dll" --TestCaseFilter:"FullyQualifiedName~HashHexMatchesKnownSha256Vectors" \
+            --ResultsDirectory:"$RUNNER_TEMP/results" --Logger:"trx;LogFileName=selected.trx"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: truth-test-results-${{ matrix.runner }}
+          path: ${{ runner.temp }}/results/*.trx
+          if-no-files-found: error
