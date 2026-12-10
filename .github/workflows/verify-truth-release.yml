@@ -127,7 +127,9 @@ jobs:
         run: |
           mkdir consumer truth-tests results
           tar -xzf release/trureturing-truth-tests.tar.gz -C truth-tests
+          cp "$GITHUB_WORKSPACE/global.json" consumer/
           cd consumer
+          dotnet --version
           dll="$RUNNER_TEMP/truth-tests/Trureturing.Truth.Tests.dll"
           dotnet vstest "$dll" --ResultsDirectory:"$RUNNER_TEMP/results" --Logger:"trx;LogFileName=full.trx"
           dotnet vstest "$dll" --TestCaseFilter:"FullyQualifiedName~HashHexMatchesKnownSha256Vectors" \
