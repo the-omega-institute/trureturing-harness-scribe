@@ -8,7 +8,19 @@ public static class ScribeSdkFixtureInputs
         "global.json", ".editorconfig", "Directory.Build.props", "Directory.Packages.props",
         "tools/Architecture/BannedSymbols.txt", "tools/Architecture/BannedSymbols.Determinism.txt",
         "tools/Architecture/BannedSymbols.Guid.txt",
-    }.ToDictionary(path => path, path => TestRepositoryLayout.ReadAllText(RepositoryRelativePath.Create(path)), StringComparer.Ordinal);
+    }.ToDictionary(path => path, ReadInput, StringComparer.Ordinal);
+
+    private static string ReadInput(string path)
+    {
+        var checkout = Environment.GetEnvironmentVariable("TRURETURING_SCRIBE_TEST_CHECKOUT");
+        if (string.IsNullOrEmpty(checkout))
+            return TestRepositoryLayout.ReadAllText(RepositoryRelativePath.Create(path));
+
+        var architecture = Path.Combine(checkout, "tools", "Architecture");
+        if (path.StartsWith("tools/Architecture/", StringComparison.Ordinal) && !Directory.Exists(architecture))
+            return File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scripting", Path.GetFileName(path)));
+        return File.ReadAllText(Path.Combine(checkout, path));
+    }
 
     public static void Write(string root)
     {
