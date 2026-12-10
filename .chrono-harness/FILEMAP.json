@@ -2516,6 +2516,66 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Research/ReviewBriefs.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/ReviewBriefs/Review.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/ReviewBriefs/architecture.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/ReviewBriefs/quality.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/ReviewBriefs/tests.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Research/StageABaseBlocks.cs",
       "owner": "scribe",
       "surface": "product",
@@ -3769,6 +3829,18 @@
     },
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/ResourceManifestTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/ReviewBriefsTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
       "cost": "unmeasured",
