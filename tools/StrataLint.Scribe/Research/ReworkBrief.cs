@@ -20,22 +20,11 @@ internal static class ReworkBrief
     {
         if (args is not [var specFile] || specFile.StartsWith("--invalid", StringComparison.Ordinal))
             return Reject(error, 10, "BRIEF_ERROR invalid arguments; see module usage");
-        scratch ??= Environment.GetEnvironmentVariable("OP_SCRATCH");
-        if (string.IsNullOrEmpty(scratch)) return Reject(error, 11, "BRIEF_ERROR OP_SCRATCH required");
-        scratch = Path.GetFullPath(scratch, directory);
-        if (!Directory.Exists(scratch)) return Reject(error, 11, "BRIEF_ERROR scratch directory missing: " + scratch);
-        string? prefix = Environment.GetEnvironmentVariable("OP_NAME_PREFIX");
-        if (!string.IsNullOrEmpty(prefix) && (!char.IsAsciiLetterOrDigit(prefix[0]) || !StagedPreparation.IsName(prefix)))
-            return Reject(error, 13, "BRIEF_ERROR invalid name: " + prefix);
-
         try
         {
-            repository ??= Environment.GetEnvironmentVariable("SCRIBE_REVIEW_REPOSITORY") ?? directory;
-            foreach (string[] check in new[] { new[] { "worktree", "list", "--porcelain" }, new[] { "remote", "get-url", "origin" } })
-            {
-                var git = ReviewPreparation.ProcessOutput("git", repository, error, check);
-                if (git.Code != 0) return Reject(error, 16, "BRIEF_IO_ERROR git " + string.Join(' ', check) + " exited " + git.Code);
-            }
+            int context = ResearchBriefContext.Open(directory, error, out string resolved, scratch, repository);
+            if (context != 0) return context;
+            scratch = resolved;
             string input = Path.GetFullPath(specFile, directory);
             using var doc = JsonDocument.Parse(LaneBrief.Read(input));
             JsonElement spec = doc.RootElement;

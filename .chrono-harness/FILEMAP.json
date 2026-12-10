@@ -2444,6 +2444,42 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Research/Continuation/Head.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/Continuation/self-sweep-block.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/ContinuationHead.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Research/LaneBrief.cs",
       "owner": "scribe",
       "surface": "product",
@@ -2517,6 +2553,18 @@
     },
     {
       "path": "tools/StrataLint.Scribe/Research/MirrorFindings.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/ResearchBriefContext.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -3901,6 +3949,18 @@
     },
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/BriefDoorBaseTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/ContinuationHeadTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
       "cost": "unmeasured",
