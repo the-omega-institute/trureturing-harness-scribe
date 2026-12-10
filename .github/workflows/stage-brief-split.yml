@@ -44,12 +44,13 @@ jobs:
           cp tools/StrataLint.Scribe/Research/trureturing-scribe "$package/trureturing-scribe"
           export SCRIBE_STAGE_SPLIT_TEST_COMMAND="$package/trureturing-scribe"
           export SCRIBE_MIRROR_FINDINGS_TEST_COMMAND="$package/trureturing-scribe"
+          export SCRIBE_REVISIONS_TEST_COMMAND="$package/trureturing-scribe"
           export SCRIBE_REVIEW_TEST_COMMAND="$package/trureturing-scribe"
           export SCRIBE_STAGE_B_TEST_COMMAND="$package/trureturing-scribe"
           export SCRIBE_STAGED_PREP_TEST_COMMAND="$package/trureturing-scribe"
           export SCRIBE_BRIEF_DOOR_TEST_COMMAND="$package/trureturing-scribe"
           dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj \
-            --no-build -c Release --filter 'FullyQualifiedName~StageBriefSplitTests|FullyQualifiedName~BriefDoorBaseTests|FullyQualifiedName~StagedPreparationTests|FullyQualifiedName~MirrorFindingsTests|FullyQualifiedName~StageBPreparationTests|FullyQualifiedName~ReviewBriefsTests'
+            --no-build -c Release --filter 'FullyQualifiedName~StageBriefSplitTests|FullyQualifiedName~BriefDoorBaseTests|FullyQualifiedName~StagedPreparationTests|FullyQualifiedName~MirrorFindingsTests|FullyQualifiedName~StageBPreparationTests|FullyQualifiedName~ReviewBriefsTests|FullyQualifiedName~ReviewRevisionsTests'
           tar -czf "$RUNNER_TEMP/trureturing-scribe-stage-split-$PACKAGE_PLATFORM.tar.gz" -C "$package" .
       - uses: actions/upload-artifact@v6
         with:
