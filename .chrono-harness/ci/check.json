@@ -30,7 +30,9 @@
       "tools/Trureturing.Truth/bin/",
       "tools/Trureturing.Truth/obj/",
       "tools/tests/StrataLint.Scribe.Tests/bin/",
-      "tools/tests/StrataLint.Scribe.Tests/obj/"
+      "tools/tests/StrataLint.Scribe.Tests/obj/",
+      "tools/tests/Trureturing.Truth.Tests/bin/",
+      "tools/tests/Trureturing.Truth.Tests/obj/"
     ],
     "required_inputs": [
       ".chrono-harness/ci/check.json",
@@ -47,6 +49,12 @@
           "test:scribe-tests"
         ],
         "report_path": ".chrono-harness/state/scribe/check.json"
+      },
+      "truth": {
+        "tests": [
+          "test:truth-tests"
+        ],
+        "report_path": ".chrono-harness/state/truth/check.json"
       }
     },
     "shared_operations": {}

@@ -4,7 +4,9 @@
   "owners": [
     "host",
     "scribe",
-    "scribe-tests"
+    "scribe-tests",
+    "truth",
+    "truth-tests"
   ],
   "projects": [
     {
@@ -49,6 +51,55 @@
           "argv": [
             "test",
             "tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj",
+            "--no-restore",
+            "-c",
+            "Release"
+          ]
+        }
+      }
+    },
+    {
+      "id": "truth",
+      "kind": "production",
+      "language": "csharp",
+      "root": "tools/Trureturing.Truth",
+      "test_project": "truth-tests",
+      "actions": {
+        "build": {
+          "operation": "build.truth",
+          "tool": "dotnet",
+          "argv": [
+            "build",
+            "--no-restore",
+            "-c",
+            "Release",
+            "tools/Trureturing.Truth/Trureturing.Truth.csproj"
+          ]
+        }
+      }
+    },
+    {
+      "id": "truth-tests",
+      "kind": "test",
+      "language": "csharp",
+      "root": "tools/tests/Trureturing.Truth.Tests",
+      "tests_for": "truth",
+      "actions": {
+        "restore": {
+          "operation": "restore.truth-tests",
+          "tool": "dotnet",
+          "argv": [
+            "restore",
+            "tools/tests/Trureturing.Truth.Tests/Trureturing.Truth.Tests.csproj",
+            "--locked-mode"
+          ]
+        },
+        "execute": {
+          "operation": "test.truth",
+          "tool": "dotnet",
+          "argv": [
+            "test",
+            "tools/tests/Trureturing.Truth.Tests/Trureturing.Truth.Tests.csproj",
             "--no-restore",
             "-c",
             "Release"
