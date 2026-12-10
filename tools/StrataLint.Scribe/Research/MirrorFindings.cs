@@ -8,7 +8,7 @@ namespace StrataLint.Scribe;
 internal static class MirrorFindings
 {
     private const string Marker = "<<MIRROR_FIXES>>";
-    private sealed class InvalidResult(string message) : Exception(message);
+    internal sealed class InvalidResult(string message) : Exception(message);
 
     internal static int Run(string[] args, string directory, TextWriter output, TextWriter error)
     {
@@ -87,7 +87,7 @@ internal static class MirrorFindings
         _ => true
     };
 
-    private static List<JsonElement> Entries(JsonElement value)
+    internal static List<JsonElement> Entries(JsonElement value)
     {
         if (!Truthy(value)) return [];
         return value.ValueKind switch
@@ -100,10 +100,10 @@ internal static class MirrorFindings
         };
     }
 
-    private static string PythonText(JsonElement value) =>
+    internal static string PythonText(JsonElement value) =>
         value.ValueKind == JsonValueKind.String ? value.GetString()! : Format(value, json: false);
 
-    private static string Format(JsonElement value, bool json) => value.ValueKind switch
+    internal static string Format(JsonElement value, bool json) => value.ValueKind switch
     {
         JsonValueKind.String => Quote(value.GetString()!, json),
         JsonValueKind.Array => "[" + string.Join(", ", value.EnumerateArray().Select(x => Format(x, json))) + "]",
