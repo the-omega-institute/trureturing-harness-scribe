@@ -42,6 +42,83 @@ public sealed class SelectedEmissionTests
     }
 
     [Theory]
+    [InlineData("aggregate")]
+    [InlineData("older-host")]
+    [InlineData("standalone")]
+    public void ConsumerUsesTheDeclaredInterfaceWithoutOverridingSuppliedTools(string scenario)
+    {
+        var root = Directory.CreateTempSubdirectory("scribe report consumer ");
+        try
+        {
+            var workspace = Directory.CreateDirectory(Path.Combine(root.FullName, "Meta", "scoped-report-workspace"));
+            if (scenario != "older-host") File.WriteAllText(Path.Combine(workspace.FullName, "mise.toml"), "");
+            if (scenario == "aggregate") File.WriteAllText(Path.Combine(root.FullName, "Meta", "tools-release.json"), "{}");
+            var consumer = new ProcessStartInfo("report-consumer");
+            consumer.Environment.Clear();
+            consumer.Environment["STRATALINT_LEAN_PRODUCER_DLL"] = "explicit producer";
+            consumer.Environment["TRURETURING_REG_MANIFEST"] = "explicit manifest";
+            consumer.Environment["TRURETURING_INTERFACE_INVENTORY"] = "explicit interface";
+
+            Assert.Equal(0, SelectedEmission.BindReportConsumer(root.FullName, consumer));
+            Assert.Equal("explicit producer", consumer.Environment["STRATALINT_LEAN_PRODUCER_DLL"]);
+            Assert.Equal("explicit manifest", consumer.Environment["TRURETURING_REG_MANIFEST"]);
+            Assert.Equal("explicit interface", consumer.Environment["TRURETURING_INTERFACE_INVENTORY"]);
+            if (scenario == "standalone")
+            {
+                Assert.Equal("explicit interface", consumer.Environment["SCRIBE_LEAN_INTERFACE_INVENTORY"]);
+                consumer.Environment["SCRIBE_LEAN_INTERFACE_INVENTORY"] = "explicit renderer interface";
+                Assert.Equal(0, SelectedEmission.BindReportConsumer(root.FullName, consumer));
+                Assert.Equal("explicit renderer interface", consumer.Environment["SCRIBE_LEAN_INTERFACE_INVENTORY"]);
+            }
+            else
+            {
+                Assert.False(consumer.Environment.ContainsKey("SCRIBE_LEAN_INTERFACE_INVENTORY"));
+            }
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void ScopedInterfaceUsesDeclaredBytesAndPreservesIndexedSources()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var root = Directory.CreateTempSubdirectory("scribe-interface ");
+        try
+        {
+            const string source = "tools/lean-inspector-interface/Contract/Source.lean";
+            var empty = RawRepositorySnapshot.Create([], []);
+            var binary = Path.Combine(root.FullName, "inventory");
+            File.WriteAllText(binary, "#!/bin/sh\n[ \"$1\" = --ledger-sources ] && [ \"$2\" -ef . ] || { echo \"unexpected inventory arguments: $* from $PWD\" >&2; exit 2; }\ncat response.json\n");
+            File.SetUnixFileMode(binary, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            var file = Path.Combine(root.FullName, "response.json");
+            var row = """{"path":"PATH","bytes":[97,98]}""".Replace("PATH", source, StringComparison.Ordinal);
+            File.WriteAllText(file, "[" + row + "]");
+            var result = LeanCompiledArtifactReports.WithDeclaredInterface(root.FullName, empty, binary);
+            var entry = Assert.Single(result.Entries);
+            Assert.Equal(source, entry.Path);
+            Assert.Equal(new byte[] { 97, 98 }, entry.Bytes.ToArray());
+
+            foreach (var invalid in new[] { "[]", "[" + row + "," + row + "]", "{}",
+                "[" + row.Replace(source, "../outside.lean", StringComparison.Ordinal) + "]" })
+            {
+                File.WriteAllText(file, invalid);
+                Assert.Throws<InvalidDataException>(() => LeanCompiledArtifactReports.WithDeclaredInterface(root.FullName, empty, binary));
+            }
+            File.Delete(file);
+            Assert.Throws<InvalidDataException>(() => LeanCompiledArtifactReports.WithDeclaredInterface(root.FullName, empty, binary));
+            var tracked = RawRepositorySnapshot.Create([], [new(source, "100644", "absent", null, null)]);
+            var aggregate = RawRepositorySnapshot.Create([RawRepositoryEntry.FromText("Meta/tools-release.json", "{}")], []);
+            foreach (var snapshot in new[] { tracked, aggregate })
+                Assert.Same(snapshot, LeanCompiledArtifactReports.WithDeclaredInterface(root.FullName, snapshot, binary));
+            Assert.Same(empty, LeanCompiledArtifactReports.WithDeclaredInterface(root.FullName, empty, null));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
     [InlineData("explicit", 2, "projection manifest has no declarations array")]
     [InlineData("untracked", 2, "projection manifest has no declarations array")]
     [InlineData("tracked", 2, "projection manifest has no declarations array")]

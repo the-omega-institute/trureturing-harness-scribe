@@ -4347,6 +4347,18 @@
           "to": "test:scribe-tests"
         }
       ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/FileMapInventoryTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
     }
   ],
   "project_edges": [],

@@ -1,3 +1,9 @@
+using System.Collections.Immutable;
+using System.ComponentModel;
+using System.Text;
+using System.Text.Json;
+using StrataLint.Runtime;
+
 namespace StrataLint.Engine;
 
 public static class LeanCompiledArtifactReports
@@ -25,8 +31,9 @@ public static class LeanCompiledArtifactReports
     {
         if (!File.Exists(Path.Combine(root, ReportProducerScope.InputManifest)))
             return LeanReportScope.Create(ReadSources(root), targets);
-        var snapshot = Decode(GitRepositorySnapshotReader.ReadCurrentProjection(root,
-            static path => path == ReportProducerScope.InputManifest));
+        var raw = GitRepositorySnapshotReader.ReadCurrentProjection(root,
+            static path => path == ReportProducerScope.InputManifest);
+        var snapshot = Decode(WithDeclaredInterface(root, raw, Environment.GetEnvironmentVariable("SCRIBE_LEAN_INTERFACE_INVENTORY")));
         var policyPaths = snapshot.Files.Keys.Where(static path => FileMapDocuments.IsPolicyPath(path.Value))
             .Select(static path => ":(literal)" + path.Value).ToArray();
         return LeanReportScope.Create(snapshot, targets, path =>
@@ -40,6 +47,45 @@ public static class LeanCompiledArtifactReports
                 throw new InvalidOperationException("scoped Lean report source is missing: " + path.Value);
             return source;
         });
+    }
+
+    private static bool IsInterfaceSource(string path) =>
+        path.StartsWith("tools/lean-inspector-interface/", StringComparison.Ordinal)
+        && path.EndsWith(".lean", StringComparison.Ordinal);
+
+    internal static RawRepositorySnapshot WithDeclaredInterface(string root, RawRepositorySnapshot raw, string? binary)
+    {
+        if (string.IsNullOrEmpty(binary) || raw.Entries.Any(entry => entry.Path == ToolsRelease.PinPath)
+            || !raw.PathInventory.IsDefault && raw.PathInventory.Any(entry => IsInterfaceSource(entry.Path)))
+            return raw;
+        if (!Path.IsPathFullyQualified(binary))
+            throw new InvalidDataException("Scribe interface inventory requires an absolute executable path");
+        try
+        {
+            var output = BoundedProcessRunner.Run(binary, ["--ledger-sources", root], root,
+                BoundedProcessRunner.HangDetectionBudget, 16 * 1024 * 1024);
+            if (output.ExitCode != 0)
+                throw new InvalidDataException("Scribe interface inventory failed: " + Encoding.UTF8.GetString(output.StandardError).TrimEnd());
+            using var json = JsonDocument.Parse(output.StandardOutput);
+            var sources = new Dictionary<string, RawRepositoryEntry>(StringComparer.Ordinal);
+            foreach (var row in json.RootElement.EnumerateArray())
+            {
+                var path = row.GetProperty("path").GetString();
+                if (path is null || !IsInterfaceSource(path) || !RepoPath.TryCreate(path, out _))
+                    throw new InvalidDataException("invalid Scribe interface source path: " + path);
+                var bytes = row.GetProperty("bytes").EnumerateArray().Select(value => value.GetByte()).ToImmutableArray();
+                if (!sources.TryAdd(path, new RawRepositoryEntry(path, bytes)))
+                    throw new InvalidDataException("duplicate Scribe interface source: " + path);
+            }
+            if (sources.Count == 0)
+                throw new InvalidDataException("Scribe interface inventory returned no sources");
+            return RawRepositorySnapshot.Create(raw.Entries.Concat(sources.Values), raw.PathInventory);
+        }
+        catch (Exception error) when (error is Win32Exception or JsonException or KeyNotFoundException
+            or FormatException or InvalidOperationException)
+        {
+            throw new InvalidDataException("Scribe interface inventory: " + error.Message, error);
+        }
     }
 
     private static RepositorySnapshot Decode(RawRepositorySnapshot raw) =>
