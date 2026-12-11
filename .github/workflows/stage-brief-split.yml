@@ -32,7 +32,7 @@ jobs:
           tests=tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj
           dotnet restore "$tests" --locked-mode
           sh tests/run-scribe-project.sh
-      - name: Test the installed stage brief split command and pack the platform archive
+      - name: Test the installed stage commands and pack the platform archive
         shell: bash
         env:
           PACKAGE_PLATFORM: ${{ matrix.platform }}
@@ -43,8 +43,9 @@ jobs:
             -c Release --self-contained false --output "$package"
           cp tools/StrataLint.Scribe/Research/trureturing-scribe "$package/trureturing-scribe"
           export SCRIBE_STAGE_SPLIT_TEST_COMMAND="$package/trureturing-scribe"
+          export SCRIBE_BRIEF_DOOR_TEST_COMMAND="$package/trureturing-scribe"
           dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj \
-            --no-build -c Release --filter 'FullyQualifiedName~StageBriefSplitTests'
+            --no-build -c Release --filter 'FullyQualifiedName~StageBriefSplitTests|FullyQualifiedName~BriefDoorBaseTests'
           tar -czf "$RUNNER_TEMP/trureturing-scribe-stage-split-$PACKAGE_PLATFORM.tar.gz" -C "$package" .
       - uses: actions/upload-artifact@v6
         with:
