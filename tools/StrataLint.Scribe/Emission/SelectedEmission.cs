@@ -1,12 +1,14 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text;
 using StrataLint.Engine;
 
 namespace StrataLint.Scribe;
 
 internal static class SelectedEmission
 {
-    internal static int Run(string root, TextWriter error)
+    internal static int Run(string root, TextWriter error,
+        Func<ProcessStartInfo, Stream?, int>? execute = null)
     {
         var manifest = Environment.GetEnvironmentVariable("PATHS");
         DirectoryInfo? scratch = null;
@@ -19,24 +21,42 @@ internal static class SelectedEmission
                 var revision = Environment.GetEnvironmentVariable("BASE");
                 using var paths = File.Create(manifest);
                 var status = RunChild(root, "git", ["diff", "--name-only", "-z",
-                    string.IsNullOrEmpty(revision) ? "origin/dev" : revision, "--"], paths);
+                    string.IsNullOrEmpty(revision) ? "origin/dev" : revision, "--"], paths, execute);
                 if (status != 0) return status;
-                status = RunChild(root, "git", ["ls-files", "--others", "--exclude-standard", "-z"], paths);
+                status = RunChild(root, "git", ["ls-files", "--others", "--exclude-standard", "-z"], paths, execute);
                 if (status != 0) return status;
             }
             else
             {
                 manifest = Path.GetFullPath(manifest, root);
                 // POSIX test also rejects FIFOs before an attempted read could block.
-                if (RunChild(root, "test", ["-f", manifest]) != 0 || RunChild(root, "test", ["-r", manifest]) != 0)
+                if (RunChild(root, "test", ["-f", manifest], execute: execute) != 0
+                    || RunChild(root, "test", ["-r", manifest], execute: execute) != 0)
                 {
                     error.WriteLine("scribe: PATHS must be a readable regular file");
                     return 2;
                 }
             }
 
-            var changed = MarkdownFormulaScope.ParsePaths(File.ReadAllText(manifest));
-            var targets = string.Join(' ', ScribeLeanInputs.Select(root, changed));
+            using var selection = new MemoryStream();
+            var selectorStatus = RunChild(root, "dotnet", [typeof(ScribeCli).Assembly.Location,
+                "lean-inputs", "--paths-from", manifest], selection, execute);
+            if (selectorStatus != 0) return selectorStatus;
+            var modules = new List<string>();
+            using var lines = new StringReader(new UTF8Encoding(false, true).GetString(selection.ToArray()));
+            while (lines.ReadLine() is { } module)
+            {
+                if (!RepoPath.TryCreate(module.Replace('.', '/') + ".lean", out var path)
+                    || !FrozenStatePath.IsCanonicalModulePath(path)
+                    || LeanImportClosure.ModuleName(path) != module
+                    || modules.Count != 0 && StringComparer.Ordinal.Compare(modules[^1], module) >= 0)
+                {
+                    error.WriteLine("scribe: lean-inputs returned invalid or unordered module lines");
+                    return 2;
+                }
+                modules.Add(module);
+            }
+            var targets = string.Join(' ', modules);
             if (targets.Length == 0)
             {
                 error.WriteLine("scribe: Lean input scope is empty");
@@ -45,7 +65,7 @@ internal static class SelectedEmission
 
             foreach (var target in new[] { "lean-report-prepare", "lean-report-scoped" })
             {
-                var status = RunChild(root, "make", [target, "LEAN_TARGETS=" + targets]);
+                var status = RunChild(root, "make", [target, "LEAN_TARGETS=" + targets], execute: execute);
                 if (status != 0) return status;
             }
 
@@ -54,13 +74,18 @@ internal static class SelectedEmission
             var invocation = StartInfo(root, consumer, ["--role", "scribe-consumer", "--report", report,
                 "--targets", targets, "--", "dotnet", typeof(ScribeCli).Assembly.Location,
                 "emit", "--paths-from", manifest, "--scoped"]);
-            var bindings = BindReportConsumer(root, invocation);
-            return bindings == 0 ? Run(invocation) : bindings;
+            var bindings = BindReportConsumer(root, invocation, execute);
+            return bindings == 0 ? Run(invocation, execute: execute) : bindings;
         }
         catch (Win32Exception exception)
         {
             error.WriteLine(exception.Message);
             return exception.NativeErrorCode == 2 ? 127 : 126;
+        }
+        catch (DecoderFallbackException exception)
+        {
+            error.WriteLine(exception.Message);
+            return 2;
         }
         finally
         {
@@ -70,7 +95,8 @@ internal static class SelectedEmission
 
     // The nested report targets install both packages. The consumer starts later
     // and needs the same producer and Reg interface as the verified report.
-    internal static int BindReportConsumer(string root, ProcessStartInfo consumer)
+    internal static int BindReportConsumer(string root, ProcessStartInfo consumer,
+        Func<ProcessStartInfo, Stream?, int>? execute = null)
     {
         var workspace = Path.Combine(root, "Meta", "scoped-report-workspace");
         if (File.Exists(Path.Combine(root, "Meta", "tools-release.json"))
@@ -80,7 +106,7 @@ internal static class SelectedEmission
         if (!HasBinding(consumer, "STRATALINT_LEAN_PRODUCER_DLL"))
         {
             var lookup = StartInfo(root, "mise", ["-C", workspace, "where", "http:trureturing-compiled-judge-runtime"]);
-            var status = ReadPath(lookup, out var package);
+            var status = ReadPath(lookup, out var package, execute);
             if (status != 0) return status;
             consumer.Environment["STRATALINT_LEAN_PRODUCER_DLL"] = Path.Combine(package, "managed", "StrataLint.Lean.dll");
         }
@@ -97,7 +123,7 @@ internal static class SelectedEmission
             var lookup = StartInfo(root, "mise", ["-C", config, "which", tool, "--tool", "http:trureturing-interface-inventory"]);
             lookup.Environment["MISE_OVERRIDE_CONFIG_FILENAMES"] = "reg-interface.toml";
             lookup.Environment["MISE_CEILING_PATHS"] = Path.GetDirectoryName(config);
-            var status = ReadPath(lookup, out var binary);
+            var status = ReadPath(lookup, out var binary, execute);
             if (status != 0) return status;
             consumer.Environment[name] = binary;
         }
@@ -110,13 +136,13 @@ internal static class SelectedEmission
     private static bool HasBinding(ProcessStartInfo command, string name) =>
         command.Environment.TryGetValue(name, out var value) && !string.IsNullOrEmpty(value);
 
-    private static int ReadPath(ProcessStartInfo command, out string path)
+    private static int ReadPath(ProcessStartInfo command, out string path,
+        Func<ProcessStartInfo, Stream?, int>? execute)
     {
-        command.RedirectStandardOutput = true;
-        using var process = Process.Start(command) ?? throw new InvalidOperationException("Could not start mise.");
-        path = process.StandardOutput.ReadToEnd().TrimEnd('\r', '\n');
-        process.WaitForExit();
-        if (process.ExitCode != 0) return process.ExitCode;
+        using var output = new MemoryStream();
+        var status = Run(command, output, execute);
+        path = Encoding.UTF8.GetString(output.ToArray()).TrimEnd('\r', '\n');
+        if (status != 0) return status;
         if (!Path.IsPathFullyQualified(path))
             throw new InvalidDataException("mise returned an invalid installed path: " + path);
         return 0;
@@ -129,15 +155,21 @@ internal static class SelectedEmission
         return start;
     }
 
-    private static int RunChild(string root, string program, string[] arguments, Stream? capture = null) =>
-        Run(StartInfo(root, program, arguments), capture);
+    private static int RunChild(string root, string program, string[] arguments, Stream? capture = null,
+        Func<ProcessStartInfo, Stream?, int>? execute = null) =>
+        Run(StartInfo(root, program, arguments), capture, execute);
 
-    private static int Run(ProcessStartInfo start, Stream? capture = null)
+    private static int Run(ProcessStartInfo start, Stream? capture = null,
+        Func<ProcessStartInfo, Stream?, int>? execute = null)
     {
         start.RedirectStandardOutput = capture is not null;
+        if (execute is not null) return execute(start, capture);
         using var child = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {start.FileName}.");
-        if (capture is not null) child.StandardOutput.BaseStream.CopyTo(capture);
-        child.WaitForExit();
+        try
+        {
+            if (capture is not null) child.StandardOutput.BaseStream.CopyTo(capture);
+        }
+        finally { child.WaitForExit(); }
         return child.ExitCode;
     }
 }

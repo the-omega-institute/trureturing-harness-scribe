@@ -1,4 +1,4 @@
-using System.Diagnostics;
+
 using System.Text.Json;
 
 namespace StrataLint.Scribe.Tests;
@@ -33,14 +33,15 @@ public sealed class FileMapInventoryTests
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                 File.WriteAllText(file, bytes);
             }
-            Git(root.FullName, "init", "--quiet");
+            using var commands = new SnapshotCommandMock(root.FullName);
+            commands.Untracked.AddRange(["Meta/FILEMAP.toml", "Blueprint/New.scribe.cs", "Blueprint/Helper.scribe.cs"]);
             Write("global.json", "{}");
             Write(".gitignore", "Blueprint/Ignored.scribe.cs\n");
             Write("Meta/tools-release.json", """{"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}""");
             Write("Meta/FILEMAP.toml", Manifest);
             foreach (var name in new[] { "Tracked", "Missing", "New", "Helper", "Ignored" })
                 Write("Blueprint/" + name + ".scribe.cs", "");
-            Git(root.FullName, "add", "Blueprint/Tracked.scribe.cs", "Blueprint/Missing.scribe.cs");
+            commands.Tracked.AddRange(["Blueprint/Tracked.scribe.cs", "Blueprint/Missing.scribe.cs"]);
             File.Delete(Path.Combine(root.FullName, "Blueprint/Missing.scribe.cs"));
 
             using var output = new StringWriter();
@@ -74,13 +75,14 @@ public sealed class FileMapInventoryTests
         var outer = Directory.CreateTempSubdirectory();
         try
         {
-            Git(outer.FullName, "init", "--quiet");
+            using var commands = new SnapshotCommandMock(outer.FullName);
             File.WriteAllText(Path.Combine(outer.FullName, "global.json"), "{}");
             File.WriteAllText(Path.Combine(outer.CreateSubdirectory("Meta").FullName, "FILEMAP.toml"), Manifest);
             File.WriteAllText(Path.Combine(outer.CreateSubdirectory("Blueprint").FullName, "Outer.scribe.cs"), "");
 
             var inner = outer.CreateSubdirectory("candidate");
-            Git(inner.FullName, "init", "--quiet");
+            commands.Root = inner.FullName;
+            commands.Untracked.AddRange(["Meta/FILEMAP.toml", "Blueprint/Inner.scribe.cs"]);
             var meta = inner.CreateSubdirectory("Meta");
             File.WriteAllText(Path.Combine(meta.FullName, "FILEMAP.toml"), Manifest);
             if (hasSdk) File.WriteAllText(Path.Combine(inner.FullName, "global.json"), "{}");
@@ -100,15 +102,6 @@ public sealed class FileMapInventoryTests
         {
             outer.Delete(recursive: true);
         }
-    }
-
-    private static void Git(string root, params string[] arguments)
-    {
-        var start = new ProcessStartInfo("git") { WorkingDirectory = root };
-        foreach (var arg in arguments) start.ArgumentList.Add(arg);
-        using var git = Process.Start(start)!;
-        git.WaitForExit();
-        Assert.Equal(0, git.ExitCode);
     }
 
     private const string Manifest = """

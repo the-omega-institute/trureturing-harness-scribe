@@ -4359,6 +4359,30 @@
           "to": "test:scribe-tests"
         }
       ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/SelectedEmissionCommandTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/Support/SnapshotCommandMock.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
     }
   ],
   "project_edges": [],

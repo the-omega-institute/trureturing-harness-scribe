@@ -11,6 +11,7 @@ internal static class GitRepositorySnapshotReader
 {
     private const int MaximumGitOutputBytes = 64 * 1024 * 1024;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    internal static readonly AsyncLocal<Func<string, string, IReadOnlyList<string>, byte[]>?> ReadCommand = new();
 
     internal static string WorktreeRoot(string workingDirectory)
     {
@@ -89,13 +90,21 @@ internal static class GitRepositorySnapshotReader
         Action<string, ReadOnlyMemory<byte>>? observeContentDigest, bool includeToolsRelease)
     {
         var scopes = EnumerationScopes(pathspecs).ToArray();
-        var tracked = GitIndexRepositoryFiles.Read(root, scopes[0]);
+        Dictionary<string, GitIndexEntry> ReadIndex(IReadOnlyList<string> scope) => ReadCommand.Value is null
+            ? GitIndexRepositoryFiles.Read(root, scope)
+            : GitIndexRepositoryFiles.Read(scope, (arguments, _, _, read) =>
+            {
+                using var output = new MemoryStream(ReadCommand.Value("git", root, arguments));
+                return new StreamedProcessOutput<Dictionary<string, GitIndexEntry>>(0,
+                    read(output, CancellationToken.None).GetAwaiter().GetResult(), []);
+            });
+        var tracked = ReadIndex(scopes[0]);
         if (scopes.Length > 1)
         {
             for (var index = 1; index < scopes.Length; index++)
             {
                 var scope = scopes[index];
-                foreach (var (path, entry) in GitIndexRepositoryFiles.Read(root, scope))
+                foreach (var (path, entry) in ReadIndex(scope))
                 {
                     if (tracked.TryGetValue(path, out var previous) && previous.Mode != entry.Mode)
                         throw new InvalidOperationException($"git index mode changed during enumeration: {path}");
@@ -621,8 +630,10 @@ internal static class GitRepositorySnapshotReader
         // UTF-8 before returning a string, so re-encoding it would fabricate identity.
         // Windows reparse points store UTF-16; strict encoding preserves that contract.
         if (OperatingSystem.IsWindows()) return StrictUtf8.GetBytes(target);
-        var result = BoundedProcessRunner.Run("readlink", [fullPath], root,
-            BoundedProcessRunner.HangDetectionBudget, 64 * 1024);
+        var result = ReadCommand.Value is { } read
+            ? new ProcessOutput(0, read("readlink", root, [fullPath]), [])
+            : BoundedProcessRunner.Run("readlink", [fullPath], root,
+                BoundedProcessRunner.HangDetectionBudget, 64 * 1024);
         EnsureSuccess(result);
         var output = result.StandardOutput;
         if (output.Length == 0 || output[^1] != (byte)'\n')
@@ -641,6 +652,7 @@ internal static class GitRepositorySnapshotReader
 
     private static byte[] Git(string root, params string[] arguments)
     {
+        if (ReadCommand.Value is { } read) return read("git", root, arguments);
         var result = GitRaw(root, arguments, MaximumGitOutputBytes, default);
         EnsureSuccess(result);
         return result.StandardOutput;

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using StrataLint.Engine;
 
 namespace StrataLint.Scribe.Tests;
@@ -11,9 +12,8 @@ public sealed class SelectedEmissionTests
         var root = Directory.CreateTempSubdirectory();
         try
         {
-            using var setup = Process.Start(new ProcessStartInfo("git", "init -q") { WorkingDirectory = root.FullName })!;
-            setup.WaitForExit();
-            Assert.Equal(0, setup.ExitCode);
+            using var commands = new SnapshotCommandMock(root.FullName);
+            commands.Untracked.AddRange(["D5/Example.lean", "Meta/tools-release.json"]);
             Directory.CreateDirectory(Path.Combine(root.FullName, "D5"));
             Directory.CreateDirectory(Path.Combine(root.FullName, "Meta"));
             File.WriteAllText(Path.Combine(root.FullName, "D5", "Example.lean"), "def exampleValue := 1");
@@ -35,6 +35,7 @@ public sealed class SelectedEmissionTests
             Assert.Throws<InvalidDataException>(() => GitRepositorySnapshotReader.ReadCurrent(root.FullName,
                 pathspecs: [":(glob)*/**"]));
             File.CreateSymbolicLink(Path.Combine(root.FullName, "D5", "from-tools"), "../tools/referent");
+            commands.Untracked.Add("D5/from-tools");
             Assert.Throws<InvalidDataException>(() => GitRepositorySnapshotReader.ReadCurrent(root.FullName,
                 pathspecs: ["D5"]));
         }
@@ -88,12 +89,19 @@ public sealed class SelectedEmissionTests
             const string source = "tools/lean-inspector-interface/Contract/Source.lean";
             var empty = RawRepositorySnapshot.Create([], []);
             var binary = Path.Combine(root.FullName, "inventory");
-            File.WriteAllText(binary, "#!/bin/sh\n[ \"$1\" = --ledger-sources ] && [ \"$2\" -ef . ] || { echo \"unexpected inventory arguments: $* from $PWD\" >&2; exit 2; }\ncat response.json\n");
-            File.SetUnixFileMode(binary, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            (int, byte[], byte[]) Execute(string executable, IReadOnlyList<string> arguments)
+            {
+                Assert.Equal(binary, executable);
+                Assert.Equal(["--ledger-sources", root.FullName], arguments);
+                return (File.Exists(Path.Combine(root.FullName, "response.json")) ? 0 : 19,
+                    File.Exists(Path.Combine(root.FullName, "response.json"))
+                        ? File.ReadAllBytes(Path.Combine(root.FullName, "response.json")) : [],
+                    Encoding.UTF8.GetBytes("inventory failure"));
+            }
             var file = Path.Combine(root.FullName, "response.json");
             var row = """{"path":"PATH","bytes":[97,98]}""".Replace("PATH", source, StringComparison.Ordinal);
             File.WriteAllText(file, "[" + row + "]");
-            var result = LeanCompiledArtifactReports.WithDeclaredInterface(root.FullName, empty, binary);
+            var result = LeanCompiledArtifactReports.WithDeclaredInterface(root.FullName, empty, binary, Execute);
             var entry = Assert.Single(result.Entries);
             Assert.Equal(source, entry.Path);
             Assert.Equal(new byte[] { 97, 98 }, entry.Bytes.ToArray());
@@ -102,14 +110,14 @@ public sealed class SelectedEmissionTests
                 "[" + row.Replace(source, "../outside.lean", StringComparison.Ordinal) + "]" })
             {
                 File.WriteAllText(file, invalid);
-                Assert.Throws<InvalidDataException>(() => LeanCompiledArtifactReports.WithDeclaredInterface(root.FullName, empty, binary));
+                Assert.Throws<InvalidDataException>(() => LeanCompiledArtifactReports.WithDeclaredInterface(root.FullName, empty, binary, Execute));
             }
             File.Delete(file);
-            Assert.Throws<InvalidDataException>(() => LeanCompiledArtifactReports.WithDeclaredInterface(root.FullName, empty, binary));
+            Assert.Throws<InvalidDataException>(() => LeanCompiledArtifactReports.WithDeclaredInterface(root.FullName, empty, binary, Execute));
             var tracked = RawRepositorySnapshot.Create([], [new(source, "100644", "absent", null, null)]);
             var aggregate = RawRepositorySnapshot.Create([RawRepositoryEntry.FromText("Meta/tools-release.json", "{}")], []);
             foreach (var snapshot in new[] { tracked, aggregate })
-                Assert.Same(snapshot, LeanCompiledArtifactReports.WithDeclaredInterface(root.FullName, snapshot, binary));
+                Assert.Same(snapshot, LeanCompiledArtifactReports.WithDeclaredInterface(root.FullName, snapshot, binary, Execute));
             Assert.Same(empty, LeanCompiledArtifactReports.WithDeclaredInterface(root.FullName, empty, null));
         }
         finally
@@ -118,61 +126,4 @@ public sealed class SelectedEmissionTests
         }
     }
 
-    [Theory]
-    [InlineData("explicit", 2, "projection manifest has no declarations array")]
-    [InlineData("untracked", 2, "projection manifest has no declarations array")]
-    [InlineData("tracked", 2, "projection manifest has no declarations array")]
-    [InlineData("ignored", 2, "Scribe Lean input scope is empty")]
-    [InlineData("missing", 2, "PATHS must be a readable regular file")]
-    [InlineData("bad-base", 128, "absent-revision")]
-    public void SelectsPathsBeforeReadingLeanInputs(string scenario, int exit, string diagnostic)
-    {
-        var root = Directory.CreateTempSubdirectory();
-        try
-        {
-            Directory.CreateDirectory(Path.Combine(root.FullName, "Blueprint"));
-            File.WriteAllText(Path.Combine(root.FullName, "global.json"), "{}");
-            const string projection = "Golden/Projection/selected scope.json";
-            var file = Path.Combine(root.FullName, projection);
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file, "{}");
-            void Git(params string[] arguments)
-            {
-                var start = new ProcessStartInfo("git") { WorkingDirectory = root.FullName };
-                foreach (var argument in arguments) start.ArgumentList.Add(argument);
-                using var git = Process.Start(start)!;
-                git.WaitForExit();
-                Assert.Equal(0, git.ExitCode);
-            }
-
-            Git("init", "--quiet");
-            if (scenario == "tracked") Git("add", projection);
-            if (scenario == "ignored") File.WriteAllText(Path.Combine(root.FullName, ".gitignore"), projection + "\n");
-            Git("-c", "user.name=Scribe", "-c", "user.email=scribe@example.invalid",
-                "-c", "commit.gpgsign=false", "commit", "--allow-empty", "--quiet", "-m", "fixture");
-            Git("update-ref", "refs/remotes/origin/dev", "HEAD");
-            if (scenario == "tracked") File.AppendAllText(file, "\n");
-
-            var start = new ProcessStartInfo("dotnet") { WorkingDirectory = root.FullName, RedirectStandardError = true };
-            start.ArgumentList.Add(typeof(ScribeCli).Assembly.Location);
-            start.ArgumentList.Add("emit-selected");
-            start.Environment.Remove("PATHS");
-            start.Environment.Remove("BASE");
-            if (scenario is "explicit" or "missing")
-            {
-                start.Environment["PATHS"] = "chosen paths";
-                start.Environment["BASE"] = "absent-revision";
-                if (scenario == "explicit")
-                    File.WriteAllText(Path.Combine(root.FullName, "chosen paths"), "README.md\0" + projection + "\0");
-            }
-            if (scenario == "bad-base") start.Environment["BASE"] = "absent-revision";
-
-            using var child = Process.Start(start)!;
-            var error = child.StandardError.ReadToEnd();
-            child.WaitForExit();
-            Assert.Equal(exit, child.ExitCode);
-            Assert.Contains(diagnostic, error, StringComparison.Ordinal);
-        }
-        finally { root.Delete(recursive: true); }
-    }
 }

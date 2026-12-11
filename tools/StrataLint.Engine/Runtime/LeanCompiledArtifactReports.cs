@@ -53,7 +53,8 @@ public static class LeanCompiledArtifactReports
         path.StartsWith("tools/lean-inspector-interface/", StringComparison.Ordinal)
         && path.EndsWith(".lean", StringComparison.Ordinal);
 
-    internal static RawRepositorySnapshot WithDeclaredInterface(string root, RawRepositorySnapshot raw, string? binary)
+    internal static RawRepositorySnapshot WithDeclaredInterface(string root, RawRepositorySnapshot raw, string? binary,
+        Func<string, IReadOnlyList<string>, (int ExitCode, byte[] StandardOutput, byte[] StandardError)>? execute = null)
     {
         if (string.IsNullOrEmpty(binary) || raw.Entries.Any(entry => entry.Path == ToolsRelease.PinPath)
             || !raw.PathInventory.IsDefault && raw.PathInventory.Any(entry => IsInterfaceSource(entry.Path)))
@@ -62,8 +63,13 @@ public static class LeanCompiledArtifactReports
             throw new InvalidDataException("Scribe interface inventory requires an absolute executable path");
         try
         {
-            var output = BoundedProcessRunner.Run(binary, ["--ledger-sources", root], root,
-                BoundedProcessRunner.HangDetectionBudget, 16 * 1024 * 1024);
+            (int ExitCode, byte[] StandardOutput, byte[] StandardError) ReadInventory()
+            {
+                var result = BoundedProcessRunner.Run(binary, ["--ledger-sources", root], root,
+                    BoundedProcessRunner.HangDetectionBudget, 16 * 1024 * 1024);
+                return (result.ExitCode, result.StandardOutput, result.StandardError);
+            }
+            var output = execute is null ? ReadInventory() : execute(binary, ["--ledger-sources", root]);
             if (output.ExitCode != 0)
                 throw new InvalidDataException("Scribe interface inventory failed: " + Encoding.UTF8.GetString(output.StandardError).TrimEnd());
             using var json = JsonDocument.Parse(output.StandardOutput);
