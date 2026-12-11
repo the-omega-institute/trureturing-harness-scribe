@@ -15,6 +15,24 @@ jobs:
       - run: rustup toolchain install 1.95.0 --profile minimal
       - run: dotnet restore tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --locked-mode
       - run: sh tests/run-scribe-project.sh
+      - name: Update the renderer contract from its source checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          digest=tools/tests/StrataLint.Scribe.Tests/Projection/RendererCorpus.sha256
+          cp "$digest" "$RUNNER_TEMP/renderer-original.sha256"
+          make -C tools update-renderer-contract
+          cmp "$digest" "$RUNNER_TEMP/renderer-original.sha256"
+          printf '%064d\n' 0 > "$digest"
+          cp "$digest" "$RUNNER_TEMP/renderer-stale.sha256"
+          if STRATALINT_PRINT_RENDERER_CONTRACT=1 make -C tools update-renderer-contract; then
+            exit 1
+          fi
+          cmp "$digest" "$RUNNER_TEMP/renderer-stale.sha256"
+          make -C tools update-renderer-contract
+          cmp "$digest" "$RUNNER_TEMP/renderer-original.sha256"
+          dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --no-restore -c Release \
+            --filter FullyQualifiedName=StrataLint.Scribe.Tests.FormulaCorpusInventoryTests.FixedSyntheticCorpusFreezesRendererBehavior
       - name: Read fork Lean inputs from the installed command
         shell: bash
         run: |

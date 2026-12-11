@@ -560,6 +560,18 @@
       "edges": []
     },
     {
+      "path": "tools/Makefile",
+      "owner": "scribe-tests",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Engine/Admission/Admission.cs",
       "owner": "scribe",
       "surface": "product",
@@ -3658,6 +3670,22 @@
           "to": "test:scribe-tests"
         }
       ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/Projection/RendererCorpus.sha256",
+      "owner": "scribe-tests",
+      "surface": "membership",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
     },
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/Projection/RendererCorpusContractTests.cs",

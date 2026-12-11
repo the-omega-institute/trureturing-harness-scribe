@@ -8,8 +8,6 @@ namespace StrataLint.Scribe.Tests;
 
 public sealed partial class FormulaCorpusInventoryTests
 {
-    private const string CanonicalRendererSha256 =
-        "23d6e96decd4fe98c297ae13b3ef1c188db62ce7a02badd772ca6915e6608ea5";
     private const string UpdateCommand = "make -C tools update-renderer-contract";
 
     [Fact]
@@ -81,17 +79,28 @@ public sealed partial class FormulaCorpusInventoryTests
         }
 
         var actual = Convert.ToHexString(aggregate.GetHashAndReset()).ToLowerInvariant();
+        using var stream = typeof(FormulaCorpusInventoryTests).Assembly.GetManifestResourceStream(
+            "StrataLint.Scribe.Tests.RendererCorpus.sha256")
+            ?? throw new InvalidOperationException("Missing embedded renderer corpus digest.");
+        using var reader = new StreamReader(stream);
+        var expected = reader.ReadToEnd().TrimEnd('\r', '\n');
         if (Environment.GetEnvironmentVariable("STRATALINT_PRINT_RENDERER_CONTRACT") == "1")
         {
             throw new Xunit.Sdk.XunitException(
-                $"Renderer behavior contract print mode. expected={CanonicalRendererSha256}; "
+                $"Renderer behavior contract print mode. expected={expected}; "
                     + $"actual={actual}; update=`{UpdateCommand}`; "
                     + $"RENDERER_CONTRACT_SHA256={actual}");
         }
 
+        if (Environment.GetEnvironmentVariable("STRATALINT_CAPTURE_RENDERER_CONTRACT") is { Length: > 0 } capture)
+        {
+            File.WriteAllText(capture, actual + "\n");
+            return;
+        }
+
         Assert.True(
-            string.Equals(CanonicalRendererSha256, actual, StringComparison.Ordinal),
-            $"Renderer behavior contract changed. expected={CanonicalRendererSha256}; "
+            string.Equals(expected, actual, StringComparison.Ordinal),
+            $"Renderer behavior contract changed. expected={expected}; "
                 + $"actual={actual}. If intentional, run `{UpdateCommand}`.");
     }
 
