@@ -8,6 +8,8 @@ public static class ScribeCli
     public static ImmutableArray<string> ImplementedCommands { get; } =
     [
         "add-base-blocks",
+        "codex-search",
+        "search-brief",
         "content-check",
         "emit",
         "emit-selected",
@@ -40,6 +42,11 @@ public static class ScribeCli
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
         if (command == "add-base-blocks")
             return StageABaseBlocks.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
+        if (command == "search-brief")
+            return PositionalSearchCommand.Run(arguments, workingDirectory, output, error);
+        if (command == "codex-search")
+            return CodexSearchCommand.Run(arguments, workingDirectory, output, error);
+
         try
         {
             if (arguments is ["emit-selected"])
@@ -180,7 +187,7 @@ public static class ScribeCli
         + "| resources pack --out <file> | resources verify --pack <file> "
         + "| resources release --out <directory> "
         + "| resources verify-release --dir <directory> [--total-sha256 <digest>] "
-        + "| scripts verify [--paths-from <file|->]";
+        + "| scripts verify [--paths-from <file|->] | search-brief SEAT_ID OUT [deep|quick] [WINDOW] | codex-search LETTER ROUND [deep|quick] [WINDOW]";
 
     /// <summary>
     /// The paths to judge. `-` reads them from standard input, which keeps the change's

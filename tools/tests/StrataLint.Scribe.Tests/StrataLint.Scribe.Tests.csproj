@@ -3,6 +3,9 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <RendererCorpusDigest Condition="'$(RendererCorpusDigest)' == ''">Projection/RendererCorpus.sha256</RendererCorpusDigest>
+    <GenerateProgramFile>false</GenerateProgramFile>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>true</UseAppHost>
     <RootNamespace>StrataLint.Scribe.Tests</RootNamespace>
     <AssemblyName>StrataLint.Scribe.Tests</AssemblyName>
   </PropertyGroup>
