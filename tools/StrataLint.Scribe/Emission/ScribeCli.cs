@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 using StrataLint.Engine;
 
 namespace StrataLint.Scribe;
@@ -42,6 +43,17 @@ public static class ScribeCli
             return StageABaseBlocks.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         try
         {
+            if (arguments is ["filemap", "--actor-bindings"])
+            {
+                output.WriteLine(JsonSerializer.Serialize(new
+                {
+                    ScribeEmitter = typeof(ScribeEmitter).FullName,
+                    ScribeCompiler = typeof(ScribeScriptHost).FullName,
+                }));
+                return 0;
+            }
+            if (arguments is ["filemap", "--generated-artifacts"])
+                return FileMapEmitter.WriteGeneratedArtifacts(GitRepositorySnapshotReader.WorktreeRoot(workingDirectory), output);
             if (arguments is ["emit-selected"])
                 return SelectedEmission.Run(FindRepositoryRoot(workingDirectory), error);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var manifest, "--base", var revision])
@@ -175,7 +187,7 @@ public static class ScribeCli
 
     private const string Usage =
         "usage: dotnet run --project tools/StrataLint.Scribe -- "
-        + "add-base-blocks [--base SOURCE] FILE... | emit-selected | filemap [--check] | lean-inputs [--affected] --paths-from <file|-> [--base <revision>] | emit --paths-from <file|-> [--scoped] [--check] "
+        + "add-base-blocks [--base SOURCE] FILE... | emit-selected | filemap [--check|--generated-artifacts|--actor-bindings] | lean-inputs [--affected] --paths-from <file|-> [--base <revision>] | emit --paths-from <file|-> [--scoped] [--check] "
         + "| content-check --scoped [--report <file>] --targets-from <file> --paths-from <file> "
         + "| resources pack --out <file> | resources verify --pack <file> "
         + "| resources release --out <directory> "

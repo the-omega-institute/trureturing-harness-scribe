@@ -18,7 +18,7 @@ public sealed class ScribeCliCommandSetTests
     {
         var pinned = new[]
         {
-            "content-check", "emit", "emit-selected", "filemap", "lean-inputs", "resources", "resources release", "resources verify-release", "scripts",
+            "add-base-blocks", "content-check", "emit", "emit-selected", "filemap", "lean-inputs", "resources", "resources release", "resources verify-release", "scripts",
         };
 
         Assert.Equal(
