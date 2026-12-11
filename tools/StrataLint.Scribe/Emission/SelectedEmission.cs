@@ -165,11 +165,41 @@ internal static class SelectedEmission
         start.RedirectStandardOutput = capture is not null;
         if (execute is not null) return execute(start, capture);
         using var child = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {start.FileName}.");
+        return CaptureAndWait(capture is null ? null : child.StandardOutput.BaseStream, capture,
+            () =>
+            {
+                try { if (!child.HasExited) child.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) when (child.HasExited) { }
+            }, child.WaitForExit, () => child.ExitCode);
+    }
+
+    internal static int CaptureAndWait(Stream? output, Stream? capture, Action terminate,
+        Func<int, bool> waitForExit, Func<int> exitCode)
+    {
         try
         {
-            if (capture is not null) child.StandardOutput.BaseStream.CopyTo(capture);
+            if (output is not null) output.CopyTo(capture!);
         }
-        finally { child.WaitForExit(); }
-        return child.ExitCode;
+        catch (Exception captureError)
+        {
+            // A failed destination leaves stdout unread. Resolve that pipe and
+            // stop the producer before joining; never hide the capture failure.
+            var failures = new List<Exception> { captureError };
+            try { output?.Dispose(); }
+            catch (Exception error) { failures.Add(error); }
+            try { terminate(); }
+            catch (Exception error) { failures.Add(error); }
+            try
+            {
+                if (!waitForExit(5000))
+                    failures.Add(new TimeoutException("Child did not exit within 5 seconds after capture failed."));
+            }
+            catch (Exception error) { failures.Add(error); }
+            if (failures.Count > 1)
+                throw new AggregateException("Output capture and child cleanup failed.", failures);
+            throw;
+        }
+        waitForExit(Timeout.Infinite);
+        return exitCode();
     }
 }

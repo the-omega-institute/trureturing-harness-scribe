@@ -8,6 +8,142 @@ namespace StrataLint.Scribe.Tests;
 public sealed class SelectedEmissionCommandTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ProcessHelperWaitsBeforeReadingExitCode(bool captured)
+    {
+        var calls = new List<string>();
+        using var output = new CapturePipe(calls);
+        using var destination = new MemoryStream();
+        var status = SelectedEmission.CaptureAndWait(captured ? output : null,
+            captured ? destination : null, () => calls.Add("terminate"), timeout =>
+            {
+                Assert.Equal(Timeout.Infinite, timeout);
+                Assert.False(output.Closed);
+                Assert.Equal(captured ? output.Length : 0, output.Position);
+                calls.Add("wait");
+                return true;
+            }, () =>
+            {
+                Assert.Equal("wait", calls[^1]);
+                calls.Add("exit");
+                return 37;
+            });
+        Assert.Equal(37, status);
+        Assert.Equal(new[] { "wait", "exit" }, calls);
+        Assert.Equal(captured ? output.Length : 0, destination.Length);
+        Assert.True(destination.CanWrite);
+    }
+
+    [Fact]
+    public void ProcessHelperClosesUnreadPipeAndTerminatesBeforeWaitingOnWriteFailure()
+    {
+        var calls = new List<string>();
+        using var output = new CapturePipe(calls);
+        var failure = new IOException("destination disk full");
+        using var destination = new FailingCapture(failure);
+        var error = Assert.Throws<IOException>(() => SelectedEmission.CaptureAndWait(output, destination,
+            () =>
+            {
+                Assert.True(output.Closed);
+                Assert.InRange(output.Position, 1, output.Length - 1);
+                calls.Add("terminate");
+            }, timeout =>
+            {
+                Assert.InRange(timeout, 1, 5000);
+                Assert.Equal(new[] { "close", "terminate" }, calls);
+                calls.Add("wait");
+                return true;
+            }, () => throw new InvalidOperationException("No exit code after capture failure.")));
+        Assert.Same(failure, error);
+        Assert.Equal(new[] { "close", "terminate", "wait" }, calls);
+        Assert.True(destination.CanWrite);
+    }
+
+    [Theory]
+    [InlineData("close")]
+    [InlineData("terminate")]
+    [InlineData("wait")]
+    [InlineData("timeout")]
+    public void ProcessHelperRetainsCaptureAndCleanupFailuresAndAttemptsEveryCleanupStep(string failedStep)
+    {
+        var calls = new List<string>();
+        var original = new IOException("destination disk full");
+        var cleanup = new IOException("cleanup failed: " + failedStep);
+        // Dispose can report failure after closing the pipe; cleanup must still terminate and join.
+        var output = new CapturePipe(calls, failedStep == "close" ? cleanup : null);
+        using var destination = new FailingCapture(original);
+        var error = Assert.Throws<AggregateException>(() => SelectedEmission.CaptureAndWait(output, destination,
+            () =>
+            {
+                Assert.True(output.Closed);
+                calls.Add("terminate");
+                if (failedStep == "terminate") throw cleanup;
+            }, timeout =>
+            {
+                Assert.InRange(timeout, 1, 5000);
+                Assert.Equal(new[] { "close", "terminate" }, calls);
+                calls.Add("wait");
+                if (failedStep == "wait") throw cleanup;
+                return failedStep != "timeout";
+            }, () => throw new InvalidOperationException("No exit code after capture failure.")));
+        Assert.Equal(2, error.InnerExceptions.Count);
+        Assert.Same(original, error.InnerExceptions[0]);
+        if (failedStep == "timeout") Assert.IsType<TimeoutException>(error.InnerExceptions[1]);
+        else Assert.Same(cleanup, error.InnerExceptions[1]);
+        Assert.Equal(new[] { "close", "terminate", "wait" }, calls);
+        Assert.True(destination.CanWrite);
+    }
+
+    [Fact]
+    public void ProcessHelperPropagatesNormalWaitFailureWithoutReadingExitCode()
+    {
+        var failure = new InvalidOperationException("wait failed");
+        var error = Assert.Throws<InvalidOperationException>(() => SelectedEmission.CaptureAndWait(null, null,
+            () => throw new InvalidOperationException("Unexpected termination."),
+            _ => throw failure, () => throw new InvalidOperationException("Unexpected exit code.")));
+        Assert.Same(failure, error);
+    }
+
+    private sealed class FailingCapture(IOException failure) : MemoryStream
+    {
+        public override void Write(byte[] buffer, int offset, int count) => throw failure;
+    }
+
+    private sealed class CapturePipe(List<string> calls, Exception? closeFailure = null) : Stream
+    {
+        private long position;
+        internal bool Closed { get; private set; }
+        public override bool CanRead => !Closed;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => 32;
+        public override long Position { get => position; set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            Assert.False(Closed);
+            var size = (int)Math.Min(Math.Min(count, 8), Length - position);
+            Array.Fill(buffer, (byte)'x', offset, size);
+            position += size;
+            return size;
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (!Closed)
+            {
+                Closed = true;
+                calls.Add("close");
+                if (closeFailure is not null) throw closeFailure;
+            }
+            base.Dispose(disposing);
+        }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Theory]
     [InlineData(false, null)]
     [InlineData(false, "chosen-base")]
     [InlineData(true, "ignored-base")]
