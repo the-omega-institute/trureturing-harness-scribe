@@ -5,6 +5,7 @@
     <AssemblyName>StrataLint.Scribe</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Research/LaneBrief/*.md" LogicalName="LaneBrief.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Research/StageABaseSections.md" LogicalName="StageABaseSections.md" />
     <Compile Include="../../verification/NativeArtifactManifest.cs" Link="Verification/NativeArtifactManifest.cs" />
     <ProjectReference Include="../StrataLint.Engine/StrataLint.Engine.csproj" />
