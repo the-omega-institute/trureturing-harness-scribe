@@ -349,6 +349,18 @@
       ]
     },
     {
+      "path": ".github/workflows/stage-a-base-blocks.yml",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": ".github/workflows/verify-resource-manifest.yml",
       "owner": "host",
       "surface": "product",
@@ -2408,6 +2420,42 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Research/StageABaseBlocks.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/StageABaseSections.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/trureturing-scribe",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Resources/IncrementalScribeResources.cs",
       "owner": "scribe",
       "surface": "product",
@@ -3989,6 +4037,18 @@
     },
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/SelectedEmissionTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/StageABaseBlockTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
       "cost": "unmeasured",
