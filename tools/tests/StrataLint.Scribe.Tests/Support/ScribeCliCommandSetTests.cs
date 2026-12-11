@@ -20,7 +20,7 @@ public sealed class ScribeCliCommandSetTests
         {
             "add-base-blocks", "codex-search", "content-check", "emit", "emit-selected", "filemap",
             "lane-brief", "lean-inputs", "resources", "resources release", "resources verify-release",
-            "scripts", "search-brief",
+            "scripts", "search-brief", "split-stage-brief",
         };
 
         Assert.Equal(
