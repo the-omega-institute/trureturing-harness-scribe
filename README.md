@@ -6,8 +6,14 @@ The SDK version is in `global.json`. The renderer, its four referenced projects,
 
 ```sh
 dotnet restore tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --locked-mode
-dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --no-restore -c Release
+sh tests/run-scribe-project.sh
 ```
+
+The source test command checks out the historical consumer inputs in a temporary directory. Set `TRURETURING_SCRIBE_TEST_CHECKOUT` to an existing host checkout to exercise its files.
+
+After an intentional renderer change, run `make -C tools update-renderer-contract` here and review the change to `Projection/RendererCorpus.sha256` in the test project.
+
+The published `trureturing-scribe-tests.tar.gz` contains the framework-dependent test assembly and its analyzers. Extract it and run `SCRIBE_DOTNET="$(command -v dotnet)" dotnet vstest /path/to/StrataLint.Scribe.Tests.dll` with the same checkout selection.
 
 The writer tests use the two projection fixture schemas in `Golden/Projection`. Production reads the selected host's fixtures. See the [Chrono Harness installation guide](.chrono-harness/USAGE.md) for repository maintenance tools.
 
