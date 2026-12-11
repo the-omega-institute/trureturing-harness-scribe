@@ -96,13 +96,307 @@ public sealed class SelectedEmissionCommandTests
     }
 
     [Fact]
-    public void ProcessHelperPropagatesNormalWaitFailureWithoutReadingExitCode()
+    public void RejectsSelectorOverflowAtRunBoundaryBeforeValidationOrMake()
     {
-        var failure = new InvalidOperationException("wait failed");
-        var error = Assert.Throws<InvalidOperationException>(() => SelectedEmission.CaptureAndWait(null, null,
-            () => throw new InvalidOperationException("Unexpected termination."),
-            _ => throw failure, () => throw new InvalidOperationException("Unexpected exit code.")));
+        using var fixture = new Commands();
+        fixture.Selection = new byte[1024 * 1024 + 1];
+        Assert.Throws<InvalidDataException>(() => fixture.Run());
+        Assert.DoesNotContain("make", fixture.Calls);
+        Assert.False(File.Exists(fixture.Manifest));
+    }
+
+    [Fact]
+    public void NormalWaitFailureAttemptsSettlement()
+    {
+        var failure = new IOException("normal wait failed");
+        var waits = 0;
+        var killed = false;
+        var error = Assert.Throws<IOException>(() => SelectedEmission.CaptureAndWait(null, null,
+            () => killed = true, _ => ++waits == 1 ? throw failure : true,
+            () => throw new InvalidOperationException("No exit code after wait failure.")));
         Assert.Same(failure, error);
+        Assert.True(killed);
+        Assert.Equal(2, waits);
+    }
+
+    [Theory]
+    [InlineData("overflow")]
+    [InlineData("interruption")]
+    [InlineData("normal-wait")]
+    public void RunSettlesFailuresBeforeDeletingInput(string mode)
+    {
+        using var fixture = new Commands();
+        var original = new IOException("normal wait failed");
+        var mock = new ProcessMock(mode == "overflow"
+            ? new MemoryStream(new byte[SelectedEmission.SelectorOutputLimit + 1])
+            : mode == "interruption" ? new InterruptedPipe() : new MemoryStream("D5.One\n"u8.ToArray()));
+        if (mode == "normal-wait") mock.NormalWaitFailure = original;
+        var downstream = new List<string>();
+        var error = Assert.ThrowsAny<Exception>(() => RunWithProcessMocks(fixture, mock, downstream));
+        if (mode == "overflow") Assert.IsType<InvalidDataException>(error);
+        else if (mode == "interruption") Assert.IsType<OperationCanceledException>(error);
+        else Assert.Same(original, error);
+        Assert.True(mock.Killed);
+        Assert.Equal(1, mock.Releases);
+        Assert.False(File.Exists(fixture.Manifest));
+        Assert.Empty(downstream);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void RunRetainsUnresolvedChildIdentityHandleAndActualInput(bool killFails, bool waitThrows)
+    {
+        using var fixture = new Commands();
+        var mock = new ProcessMock(new InterruptedPipe()) { Settles = false,
+            KillFailure = killFails ? new IOException("kill failed") : null,
+            SettlementFailure = waitThrows ? new IOException("settlement wait failed") : null };
+        var downstream = new List<string>();
+        var deleted = false;
+        var error = Assert.Throws<SelectedEmission.UnsettledChildException>(() =>
+            RunWithProcessMocks(fixture, mock, downstream, _ => deleted = true));
+        try
+        {
+            Assert.Same(mock.Child, error.Child);
+            Assert.Contains("pid=731", error.Child.Identity);
+            Assert.Contains("start-utc=", error.Child.Identity);
+            Assert.Equal(fixture.Manifest, error.ProtectedInput);
+            Assert.Equal(Path.GetDirectoryName(fixture.Manifest), error.RetainedDirectory);
+            Assert.True(File.Exists(fixture.Manifest));
+            Assert.Contains("Blueprint/selected.scribe.cs", File.ReadAllText(fixture.Manifest));
+            Assert.Contains(error.Child.Identity, fixture.Error.ToString());
+            Assert.Contains(error.ProtectedInput!, fixture.Error.ToString());
+            Assert.False(deleted);
+            Assert.Equal(0, mock.Releases);
+            Assert.True(mock.Killed);
+            var failures = Assert.IsType<AggregateException>(error.InnerException).Flatten().InnerExceptions;
+            Assert.Contains(failures, e => e is OperationCanceledException);
+            Assert.Contains(failures, e => waitThrows ? ReferenceEquals(e, mock.SettlementFailure) : e is TimeoutException);
+            if (killFails) Assert.Contains(mock.KillFailure!, failures);
+            Assert.Empty(downstream);
+            // Recipient explicitly recovers the retained owner, then releases input.
+            mock.Settles = true;
+            mock.SettlementFailure = null;
+            Assert.True(error.Child.Wait(5000));
+            error.Child.Release();
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(fixture.Manifest)!, true); }
+    }
+
+    [Fact]
+    public void RunAggregatesOriginalKillReleaseAndInputDeletionFailures()
+    {
+        using var fixture = new Commands();
+        var kill = new IOException("kill failed");
+        var release = new IOException("release failed");
+        var deletion = new IOException("input deletion failed");
+        var mock = new ProcessMock(new InterruptedPipe()) { KillFailure = kill, ReleaseFailure = release };
+        var downstream = new List<string>();
+        var error = Assert.Throws<AggregateException>(() => RunWithProcessMocks(fixture, mock, downstream,
+            _ => throw deletion));
+        try
+        {
+            var failures = error.Flatten().InnerExceptions;
+            Assert.Contains(failures, e => e is OperationCanceledException);
+            Assert.Contains(kill, failures);
+            Assert.Contains(release, failures);
+            Assert.Contains(deletion, failures);
+            Assert.True(File.Exists(fixture.Manifest));
+            Assert.Equal(1, mock.Releases);
+            Assert.Empty(downstream);
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(fixture.Manifest)!, true); }
+    }
+
+    [Fact]
+    public void RunNormalWaitFailureWithUnresolvedSettlementRetainsManifest()
+    {
+        using var fixture = new Commands();
+        var original = new IOException("normal wait failed");
+        var mock = new ProcessMock(new MemoryStream("D5.One\n"u8.ToArray()))
+            { NormalWaitFailure = original, Settles = false };
+        var error = Assert.Throws<SelectedEmission.UnsettledChildException>(() =>
+            RunWithProcessMocks(fixture, mock, []));
+        try
+        {
+            Assert.Contains(original, Assert.IsType<AggregateException>(error.InnerException).InnerExceptions);
+            Assert.True(File.Exists(fixture.Manifest));
+            Assert.Equal(0, mock.Releases);
+            Assert.True(mock.Killed);
+            mock.Settles = true;
+            Assert.True(error.Child.Wait(5000));
+            error.Child.Release();
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(fixture.Manifest)!, true); }
+    }
+
+    [Fact]
+    public void CancellableStalledReadEntersSettlementInsteadOfWaitingForEof()
+    {
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(30));
+        using var pipe = new StalledPipe();
+        using var destination = new MemoryStream();
+        var killed = false;
+        Assert.ThrowsAny<OperationCanceledException>(() => SelectedEmission.CaptureAndWait(pipe, destination,
+            () => killed = true, _ => true, () => 0, cancellationToken: cancellation.Token));
+        Assert.True(killed);
+        Assert.True(pipe.Closed);
+    }
+
+    [Fact]
+    public async Task RunRetainsPendingNativeReadAndInputUntilRecipientRecovers()
+    {
+        using var fixture = new Commands();
+        using var cancellation = new CancellationTokenSource();
+        var pipe = new UncancellablePipe(cancellation.Cancel);
+        var mock = new ProcessMock(pipe);
+        try
+        {
+            var error = Assert.Throws<SelectedEmission.UnsettledChildException>(() =>
+                RunWithProcessMocks(fixture, mock, [], cancellation: cancellation.Token));
+            Assert.Same(pipe.PendingCompletion.Task, error.PendingRead);
+            Assert.False(error.PendingRead!.IsCompleted);
+            Assert.True(File.Exists(fixture.Manifest));
+            Assert.True(mock.Killed);
+            Assert.Equal(0, mock.Releases);
+            Assert.Contains(Assert.IsType<AggregateException>(error.InnerException).InnerExceptions,
+                e => e is TimeoutException);
+            pipe.PendingCompletion.SetResult(0);
+            await error.PendingRead;
+            Assert.True(error.Child.Wait(5000));
+            error.Child.Release();
+        }
+        finally
+        {
+            pipe.PendingCompletion.TrySetResult(0);
+            if (File.Exists(fixture.Manifest)) Directory.Delete(Path.GetDirectoryName(fixture.Manifest)!, true);
+        }
+    }
+
+    private sealed class UncancellablePipe(Action cancel) : MemoryStream
+    {
+        internal TaskCompletionSource<int> PendingCompletion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancel();
+            return new(PendingCompletion.Task);
+        }
+    }
+
+    [Fact]
+    public void RunSettlesMiseOverflowBeforeDeletingInput()
+    {
+        using var fixture = new Commands(bindings: true);
+        var selector = new ProcessMock(new MemoryStream("D5.One\n"u8.ToArray()));
+        var lookup = new ProcessMock(new MemoryStream(new byte[SelectedEmission.PathOutputLimit + 1]));
+        var downstream = new List<string>();
+        Assert.Throws<InvalidDataException>(() => RunWithProcessMocks(fixture, selector, downstream, lookup: lookup));
+        Assert.Equal(new[] { "make", "make", "mise" }, downstream);
+        Assert.True(lookup.Killed);
+        Assert.Equal(1, lookup.Releases);
+        Assert.Equal(1, selector.Releases);
+        Assert.False(File.Exists(fixture.Manifest));
+    }
+
+    [Fact]
+    public void RunRetainsInputWhenFinalUncapturedConsumerWaitCannotSettle()
+    {
+        using var fixture = new Commands();
+        var selector = new ProcessMock(new MemoryStream("D5.One\n"u8.ToArray()));
+        var original = new IOException("consumer wait failed");
+        var consumer = new ProcessMock(null) { NormalWaitFailure = original, Settles = false };
+        var downstream = new List<string>();
+        var error = Assert.Throws<SelectedEmission.UnsettledChildException>(() =>
+            RunWithProcessMocks(fixture, selector, downstream, consumer: consumer));
+        try
+        {
+            Assert.Equal(3, downstream.Count);
+            Assert.EndsWith("report-consumer.sh", downstream[^1]);
+            Assert.True(File.Exists(fixture.Manifest));
+            Assert.Equal(fixture.Manifest, error.ProtectedInput);
+            Assert.Same(consumer.Child, error.Child);
+            Assert.Contains(original, Assert.IsType<AggregateException>(error.InnerException).InnerExceptions);
+            Assert.True(consumer.Killed);
+            Assert.Equal(0, consumer.Releases);
+            Assert.Equal(1, selector.Releases);
+            consumer.Settles = true;
+            Assert.True(error.Child.Wait(5000));
+            error.Child.Release();
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(fixture.Manifest)!, true); }
+    }
+
+    private static int RunWithProcessMocks(Commands fixture, ProcessMock selector,
+        List<string> downstream, Action<DirectoryInfo>? delete = null,
+        CancellationToken cancellation = default, ProcessMock? lookup = null, ProcessMock? consumer = null) => fixture.RunProcesses(start =>
+        {
+            if (start.FileName == "dotnet")
+            {
+                fixture.Manifest = start.ArgumentList[^1];
+                Assert.True(File.Exists(fixture.Manifest));
+                return selector.Child;
+            }
+            if (start.FileName != "git") downstream.Add(start.FileName);
+            if (start.FileName == "mise" && lookup is not null) return lookup.Child;
+            if (start.FileName.EndsWith("report-consumer.sh", StringComparison.Ordinal) && consumer is not null)
+                return consumer.Child;
+            var output = start.RedirectStandardOutput
+                ? new MemoryStream("Blueprint/selected.scribe.cs\0"u8.ToArray()) : null;
+            return new SelectedEmission.Child(output, () => { }, _ => true, () => 0,
+                () => output?.Dispose(), "mock settled child");
+        }, delete, cancellation);
+
+    private sealed class ProcessMock
+    {
+        internal bool Killed;
+        internal bool Settles = true;
+        internal int Releases;
+        internal Exception? NormalWaitFailure;
+        internal Exception? KillFailure;
+        internal Exception? SettlementFailure;
+        internal Exception? ReleaseFailure;
+        internal SelectedEmission.Child Child { get; }
+        internal ProcessMock(Stream? output)
+        {
+            Child = new SelectedEmission.Child(output, () =>
+            {
+                Killed = true;
+                if (KillFailure is not null) throw KillFailure;
+            }, timeout =>
+            {
+                if (timeout == Timeout.Infinite)
+                {
+                    if (NormalWaitFailure is not null) throw NormalWaitFailure;
+                    return true;
+                }
+                Assert.InRange(timeout, 1, 5000);
+                if (SettlementFailure is not null) throw SettlementFailure;
+                return Settles;
+            }, () => 0, () =>
+            {
+                Releases++;
+                output?.Dispose();
+                if (ReleaseFailure is not null) throw ReleaseFailure;
+            }, "pid=731; start-utc=2026-12-11T22:42:48Z; owner=test");
+        }
+    }
+
+    private sealed class InterruptedPipe : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => ValueTask.FromException<int>(new OperationCanceledException("capture interrupted"));
+    }
+
+    private sealed class StalledPipe : MemoryStream
+    {
+        internal bool Closed;
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+        protected override void Dispose(bool disposing) { Closed = true; base.Dispose(disposing); }
     }
 
     private sealed class FailingCapture(IOException failure) : MemoryStream
@@ -323,7 +617,7 @@ public sealed class SelectedEmissionCommandTests
         private bool selected;
         internal List<string> Calls { get; } = [];
         internal StringWriter Error { get; } = new();
-        internal string Manifest { get; private set; } = "";
+        internal string Manifest { get; set; } = "";
         internal int? FailAt { get; set; }
         internal int? SpawnError { get; set; }
         internal int? InvalidPathAt { get; set; }
@@ -356,6 +650,10 @@ public sealed class SelectedEmissionCommandTests
                 Environment.SetEnvironmentVariable("SCRIBE_LEAN_INTERFACE_INVENTORY", "explicit renderer inventory");
             }
         }
+
+        internal int RunProcesses(Func<ProcessStartInfo, SelectedEmission.Child> start, Action<DirectoryInfo>? delete,
+            CancellationToken cancellation) => SelectedEmission.Run(root.FullName, Error,
+                startChild: start, deleteScratch: delete, captureCancellation: cancellation);
 
         internal int Run() => SelectedEmission.Run(root.FullName, Error, Execute);
 

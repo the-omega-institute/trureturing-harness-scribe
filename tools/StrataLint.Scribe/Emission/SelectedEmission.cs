@@ -8,8 +8,15 @@ namespace StrataLint.Scribe;
 internal static class SelectedEmission
 {
     internal static int Run(string root, TextWriter error,
-        Func<ProcessStartInfo, Stream?, int>? execute = null)
+        Func<ProcessStartInfo, Stream?, int>? execute = null,
+        Func<ProcessStartInfo, Child>? startChild = null, Action<DirectoryInfo>? deleteScratch = null,
+        CancellationToken captureCancellation = default)
     {
+        if (startChild is not null && execute is not null)
+            throw new ArgumentException("Choose one process boundary.");
+        execute ??= (start, capture) => RunProcess(start, capture, startChild ?? StartChild, captureCancellation);
+        Exception? primary = null;
+        var retainInput = false;
         var manifest = Environment.GetEnvironmentVariable("PATHS");
         DirectoryInfo? scratch = null;
         try
@@ -38,7 +45,7 @@ internal static class SelectedEmission
                 }
             }
 
-            using var selection = new MemoryStream();
+            using var selection = new LimitedCapture(SelectorOutputLimit);
             var selectorStatus = RunChild(root, "dotnet", [typeof(ScribeCli).Assembly.Location,
                 "lean-inputs", "--paths-from", manifest], selection, execute);
             if (selectorStatus != 0) return selectorStatus;
@@ -77,19 +84,50 @@ internal static class SelectedEmission
             var bindings = BindReportConsumer(root, invocation, execute);
             return bindings == 0 ? Run(invocation, execute: execute) : bindings;
         }
+        catch (UnsettledChildException exception)
+        {
+            primary = exception;
+            retainInput = true;
+            exception.ProtectedInput = manifest;
+            exception.RetainedDirectory = scratch?.FullName;
+            try
+            {
+                error.WriteLine($"scribe: child settlement unknown; caller owns recovery: {exception.Child.Identity}; input retained: {exception.ProtectedInput}; owned directory: {exception.RetainedDirectory ?? "none (supplied input)"}; release only after child and pending read settle");
+            }
+            catch (Exception diagnostic) { throw new AggregateException("Recovery handoff diagnostic failed.", exception, diagnostic); }
+            throw;
+        }
         catch (Win32Exception exception)
         {
+            primary = exception;
             error.WriteLine(exception.Message);
             return exception.NativeErrorCode == 2 ? 127 : 126;
         }
         catch (DecoderFallbackException exception)
         {
+            primary = exception;
             error.WriteLine(exception.Message);
             return 2;
         }
+        catch (Exception exception)
+        {
+            primary = exception;
+            throw;
+        }
         finally
         {
-            scratch?.Delete(recursive: true);
+            if (scratch is not null && !retainInput)
+            {
+                try
+                {
+                    if (deleteScratch is null) scratch.Delete(recursive: true);
+                    else deleteScratch(scratch);
+                }
+                catch (Exception cleanup) when (primary is not null)
+                {
+                    throw new AggregateException("Emission and input cleanup failed.", primary, cleanup);
+                }
+            }
         }
     }
 
@@ -139,7 +177,7 @@ internal static class SelectedEmission
     private static int ReadPath(ProcessStartInfo command, out string path,
         Func<ProcessStartInfo, Stream?, int>? execute)
     {
-        using var output = new MemoryStream();
+        using var output = new LimitedCapture(PathOutputLimit);
         var status = Run(command, output, execute);
         path = Encoding.UTF8.GetString(output.ToArray()).TrimEnd('\r', '\n');
         if (status != 0) return status;
@@ -164,42 +202,161 @@ internal static class SelectedEmission
     {
         start.RedirectStandardOutput = capture is not null;
         if (execute is not null) return execute(start, capture);
-        using var child = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {start.FileName}.");
-        return CaptureAndWait(capture is null ? null : child.StandardOutput.BaseStream, capture,
+        return RunProcess(start, capture, StartChild);
+    }
+
+    // Metadata is captured at launch, before an uncertain wait can discard it.
+    // On unresolved settlement this object, including its real Process handle,
+    // transfers to the exception recipient; Dispose is never treated as a join.
+    internal sealed record Child(Stream? Output, Action Terminate, Func<int, bool> Wait,
+        Func<int> ExitCode, Action Release, string Identity, Process? Process = null);
+
+    internal sealed class UnsettledChildException(Child child, Exception failure)
+        : Exception($"Child settlement unknown; caller must recover {child.Identity} and retain its input.", failure)
+    {
+        internal Child Child { get; } = child;
+        internal Task? PendingRead { get; } = failure.Data[PendingReadKey] as Task;
+        internal string? ProtectedInput { get; set; }
+        internal string? RetainedDirectory { get; set; }
+    }
+
+    private static Child StartChild(ProcessStartInfo start)
+    {
+        var process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {start.FileName}.");
+        // PID plus the retained native handle identify this particular process.
+        // StartTime may be unavailable; the retained handle still fixes identity.
+        var identity = $"pid={process.Id}; launched-by={Environment.ProcessId}; command={start.FileName}; cwd={start.WorkingDirectory}";
+        try { identity += $"; start-utc={process.StartTime.ToUniversalTime():O}"; }
+        catch (Exception error) { identity += $"; start-time=unknown({error.Message})"; }
+        return new Child(start.RedirectStandardOutput ? process.StandardOutput.BaseStream : null,
             () =>
             {
-                try { if (!child.HasExited) child.Kill(entireProcessTree: true); }
-                catch (InvalidOperationException) when (child.HasExited) { }
-            }, child.WaitForExit, () => child.ExitCode);
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) when (process.HasExited) { }
+            }, process.WaitForExit, () => process.ExitCode, process.Dispose, identity, process);
+    }
+
+    private static int RunProcess(ProcessStartInfo start, Stream? capture, Func<ProcessStartInfo, Child> launch,
+        CancellationToken captureCancellation = default)
+    {
+        var child = launch(start);
+        var settled = false;
+        int status;
+        try
+        {
+            status = CaptureAndWait(child.Output, capture, child.Terminate, child.Wait, child.ExitCode,
+                value => settled = value, captureCancellation);
+        }
+        catch (Exception failure)
+        {
+            if (!settled) throw new UnsettledChildException(child, failure);
+            try { child.Release(); }
+            catch (Exception cleanup) { throw new AggregateException("Child operation and release failed.", failure, cleanup); }
+            throw;
+        }
+        child.Release();
+        return status;
+    }
+
+    // A selector emits module names, not report material. 1 MiB accommodates
+    // over 10,000 names of 100 bytes; 16 KiB is the installed-path budget.
+    // Both reject excess bytes before retention or decoding, never truncate.
+    internal const int SelectorOutputLimit = 1024 * 1024;
+    internal const int PathOutputLimit = 16 * 1024;
+    private const string PendingReadKey = "scribe.unresolved-output-read";
+    private sealed class LimitedCapture(int maximumBytes) : MemoryStream
+    {
+        private void Check(int count)
+        {
+            if (Length + count > maximumBytes)
+                throw new InvalidDataException($"Captured output exceeded {maximumBytes} bytes.");
+        }
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            Check(count);
+            base.Write(buffer, offset, count);
+        }
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            Check(buffer.Length);
+            base.Write(buffer);
+        }
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Write(buffer, offset, count);
+            return Task.CompletedTask;
+        }
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Write(buffer.Span);
+            return ValueTask.CompletedTask;
+        }
     }
 
     internal static int CaptureAndWait(Stream? output, Stream? capture, Action terminate,
-        Func<int, bool> waitForExit, Func<int> exitCode)
+        Func<int, bool> waitForExit, Func<int> exitCode, Action<bool>? settlement = null,
+        CancellationToken cancellationToken = default)
     {
+        Task<int>? pendingRead = null;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromMinutes(5));
         try
         {
-            if (output is not null) output.CopyTo(capture!);
+            if (output is not null)
+            {
+                var buffer = new byte[8192];
+                while (true)
+                {
+                    // Bound the wait even when a native read ignores cancellation.
+                    // Only this thread writes the destination, never the read task.
+                    pendingRead = output.ReadAsync(buffer, deadline.Token).AsTask();
+                    var count = pendingRead.WaitAsync(deadline.Token).GetAwaiter().GetResult();
+                    pendingRead = null;
+                    if (count == 0) break;
+                    capture!.Write(buffer, 0, count);
+                }
+            }
+            if (!waitForExit(Timeout.Infinite)) throw new TimeoutException("Child normal wait did not confirm exit.");
+            settlement?.Invoke(true);
+            return exitCode();
         }
-        catch (Exception captureError)
+        catch (Exception original)
         {
-            // A failed destination leaves stdout unread. Resolve that pipe and
-            // stop the producer before joining; never hide the capture failure.
-            var failures = new List<Exception> { captureError };
+            var failures = new List<Exception> { original };
+            using var settlementDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             try { output?.Dispose(); }
             catch (Exception error) { failures.Add(error); }
             try { terminate(); }
             catch (Exception error) { failures.Add(error); }
+            var exited = false;
             try
             {
-                if (!waitForExit(5000))
-                    failures.Add(new TimeoutException("Child did not exit within 5 seconds after capture failed."));
+                exited = waitForExit(5000);
+                if (!exited) failures.Add(new TimeoutException("Child did not exit within 5 seconds after failure."));
             }
             catch (Exception error) { failures.Add(error); }
-            if (failures.Count > 1)
-                throw new AggregateException("Output capture and child cleanup failed.", failures);
+            if (pendingRead is not null)
+            {
+                try
+                {
+                    pendingRead.WaitAsync(settlementDeadline.Token).GetAwaiter().GetResult();
+                }
+                catch (OperationCanceledException error) when (!pendingRead.IsCompleted && settlementDeadline.IsCancellationRequested)
+                { failures.Add(new TimeoutException("Output read did not settle within 5 seconds after failure.", error)); }
+                catch (OperationCanceledException) when (original is OperationCanceledException && pendingRead.IsCanceled)
+                { /* Both waits observed cancellation of this same read. */ }
+                catch (Exception error) when (!ReferenceEquals(error, original)) { failures.Add(error); }
+                catch (Exception) { /* The original read failure is already retained. */ }
+            }
+            var readEnded = pendingRead is null || pendingRead.IsCompleted;
+            settlement?.Invoke(exited && readEnded);
+            Exception failure = failures.Count > 1
+                ? new AggregateException("Child operation and settlement failed.", failures) : original;
+            if (!readEnded) failure.Data[PendingReadKey] = pendingRead;
+            if (!ReferenceEquals(failure, original)) throw failure;
             throw;
         }
-        waitForExit(Timeout.Infinite);
-        return exitCode();
     }
 }
