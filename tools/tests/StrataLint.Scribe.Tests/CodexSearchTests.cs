@@ -275,10 +275,9 @@ public sealed class CodexSearchTests
             Directory.CreateSymbolicLink(Path.Combine(Root, "scratch"), Path.GetDirectoryName(Briefs)!);
             var bin = Directory.CreateDirectory(Path.Combine(Root, "bin"));
             RendererPath = Path.Combine(bin.FullName, Renderer);
-            var fixture = Path.ChangeExtension(typeof(CodexSearchTests).Assembly.Location, null);
-            System.IO.File.CreateSymbolicLink(RendererPath, fixture);
-            System.IO.File.CreateSymbolicLink(Path.Combine(bin.FullName, "gh"), fixture);
-            System.IO.File.CreateSymbolicLink(Path.Combine(bin.FullName, "git"), fixture);
+            WriteTool(Renderer, "exec \"$DOTNET_ROOT/dotnet\" \"$SCRIBE_SEARCH_FIXTURE\" \"$@\"");
+            System.IO.File.CreateSymbolicLink(Path.Combine(bin.FullName, "gh"), RendererPath);
+            System.IO.File.CreateSymbolicLink(Path.Combine(bin.FullName, "git"), RendererPath);
         }
 
         public string File(string round = "1") => Path.Combine(Briefs, $"codex-search-A-r{round}.md");
@@ -295,19 +294,20 @@ public sealed class CodexSearchTests
             return RunCommand("SCRIBE_SEARCH_TEST_COMMAND", "codex-search", args);
         }
 
+        private void WriteTool(string name, string body)
+        {
+            if (OperatingSystem.IsWindows())
+                throw new PlatformNotSupportedException("The search archives run on Linux and macOS.");
+            var path = Path.Combine(Root, "bin", name);
+            System.IO.File.Delete(path);
+            System.IO.File.WriteAllText(path, "#!/bin/sh\n" + body + "\n");
+            System.IO.File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
         public void ConfigurePositionalTools()
         {
-            void Script(string name, string body)
-            {
-                var path = Path.Combine(Root, "bin", name);
-                System.IO.File.Delete(path);
-                System.IO.File.WriteAllText(path, "#!/bin/sh\n" + body + "\n");
-                if (OperatingSystem.IsWindows())
-                    throw new PlatformNotSupportedException("The positional archives run on Linux and macOS.");
-                System.IO.File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            }
-            Script("git", "case \"$1\" in fetch) exit 0;; rev-parse) echo abcdef;; *) exit 70;; esac");
-            Script("gh", "echo '#1 𝑥A123456 A123457 𝟐𝟓𝟏𝟐.𝟏𝟐𝟑𝟒 10.1234/🦉. 10.1234/\uE000'");
+            WriteTool("git", "case \"$1\" in fetch) exit 0;; rev-parse) echo abcdef;; *) exit 70;; esac");
+            WriteTool("gh", "echo '#1 𝑥A123456 A123457 𝟐𝟓𝟏𝟐.𝟏𝟐𝟑𝟒 10.1234/🦉. 10.1234/\uE000'");
         }
 
         public (int Exit, string Output, string Error) RunPositional(params string[] args) =>
@@ -330,6 +330,7 @@ public sealed class CodexSearchTests
             foreach (var arg in args)
                 start.ArgumentList.Add(arg);
             start.Environment["DOTNET_ROOT"] = dotnetRoot;
+            start.Environment["SCRIBE_SEARCH_FIXTURE"] = typeof(CodexSearchTests).Assembly.Location;
             start.Environment["PATH"] = Path.GetDirectoryName(RendererPath);
             start.Environment["OP_SCRATCH"] = "scratch";
             start.Environment["OP_NAME_PREFIX"] = Prefix;
