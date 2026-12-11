@@ -14,7 +14,7 @@ jobs:
           global-json-file: global.json
       - run: rustup toolchain install 1.95.0 --profile minimal
       - run: dotnet restore tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --locked-mode
-      - run: dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --no-restore -c Release
+      - run: sh tests/run-scribe-project.sh
       - name: Read fork Lean inputs from the installed command
         shell: bash
         run: |
@@ -30,3 +30,78 @@ jobs:
           status=0
           "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs --paths-from missing > modules || status=$?
           test "$status" -eq 2 && test ! -s modules
+
+      - name: Publish the Scribe project tests
+        run: |
+          dotnet publish tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --no-restore -c Release \
+            -p:UseAppHost=false -p:SatelliteResourceLanguages=en -o "$RUNNER_TEMP/scribe-tests"
+          tar -C "$RUNNER_TEMP/scribe-tests" -czf "$RUNNER_TEMP/trureturing-scribe-tests.tar.gz" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: trureturing-scribe-tests
+          path: ${{ runner.temp }}/trureturing-scribe-tests.tar.gz
+          if-no-files-found: error
+  test-project:
+    needs: renderer
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, macos-26]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out the historical Scribe consumer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: the-omega-institute/trureturing
+          ref: 85857ce8e90e3141aac4f78b7af74303c9209a1c
+          path: consumer
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /CLAUDE.md
+            /.editorconfig
+            /Directory.Build.props
+            /Directory.Packages.props
+            /lakefile.toml
+            /global.json
+            /Meta/
+            /Golden/Projection/
+            /Blueprint/**/*.scribe.cs
+            /D5/S1/Solenoid/HiddenFiberCompact.lean
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: consumer/global.json
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: trureturing-scribe-tests
+          path: ${{ runner.temp }}/release
+      - name: Exercise the installed tests against the historical checkout
+        working-directory: consumer
+        run: |
+          set -euo pipefail
+          export SCRIBE_DOTNET="$(command -v dotnet)"
+          export TRURETURING_SCRIBE_TEST_CHECKOUT="$PWD"
+          package="$RUNNER_TEMP/scribe-tests"
+          results="$RUNNER_TEMP/results"
+          mkdir -p "$package" "$results"
+          tar -xzf "$RUNNER_TEMP/release/trureturing-scribe-tests.tar.gz" -C "$package"
+          dll="$package/StrataLint.Scribe.Tests.dll"
+          run_test() {
+            local phase="$1"
+            shift
+            dotnet vstest "$dll" "$@" --ResultsDirectory:"$results" --Logger:"trx;LogFileName=$phase.trx"
+          }
+          run_test full
+          run_test selected --TestCaseFilter:FullyQualifiedName~ADeletedProjectionLeavesNothingToJudge
+          selection=--TestCaseFilter:FullyQualifiedName~ReadsTypedRepositoryRelativePaths
+          if TRURETURING_SCRIBE_TEST_CHECKOUT="$RUNNER_TEMP/absent-host" run_test missing "$selection"; then
+            exit 1
+          fi
+          run_test restored "$selection"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: scribe-test-results-${{ matrix.runner }}
+          path: ${{ runner.temp }}/results/*.trx
+          if-no-files-found: error
