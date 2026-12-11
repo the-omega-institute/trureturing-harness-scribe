@@ -14,8 +14,15 @@ internal static class SelectedEmission
     {
         if (startChild is not null && execute is not null)
             throw new ArgumentException("Choose one process boundary.");
-        execute ??= (start, capture) => RunProcess(start, capture, startChild ?? StartChild, captureCancellation);
         Exception? primary = null;
+        var executeCommand = execute
+            ?? ((start, capture) => RunProcess(start, capture, startChild ?? StartChild, captureCancellation));
+        execute = (start, capture) =>
+        {
+            var status = executeCommand(start, capture);
+            if (status != 0) primary = new CommandFailedException(start, status);
+            return status;
+        };
         var retainInput = false;
         var manifest = Environment.GetEnvironmentVariable("PATHS");
         DirectoryInfo? scratch = null;
@@ -90,11 +97,6 @@ internal static class SelectedEmission
             retainInput = true;
             exception.ProtectedInput = manifest;
             exception.RetainedDirectory = scratch?.FullName;
-            try
-            {
-                error.WriteLine($"scribe: child settlement unknown; caller owns recovery: {exception.Child.Identity}; input retained: {exception.ProtectedInput}; owned directory: {exception.RetainedDirectory ?? "none (supplied input)"}; release only after child and pending read settle");
-            }
-            catch (Exception diagnostic) { throw new AggregateException("Recovery handoff diagnostic failed.", exception, diagnostic); }
             throw;
         }
         catch (Win32Exception exception)
@@ -208,8 +210,18 @@ internal static class SelectedEmission
     // Metadata is captured at launch, before an uncertain wait can discard it.
     // On unresolved settlement this object, including its real Process handle,
     // transfers to the exception recipient; Dispose is never treated as a join.
+    // Exited is a success-only native exit notification, independent of Wait.
     internal sealed record Child(Stream? Output, Action Terminate, Func<int, bool> Wait,
-        Func<int> ExitCode, Action Release, string Identity, Process? Process = null);
+        Func<int> ExitCode, Action Release, string Identity, Task Exited, Process? Process = null);
+
+    internal sealed class CommandFailedException(ProcessStartInfo command, int status)
+        : Exception($"Command {command.FileName} [{string.Join(", ", command.ArgumentList)}] in {command.WorkingDirectory} exited {status}.")
+    {
+        internal string Program { get; } = command.FileName;
+        internal string[] Arguments { get; } = command.ArgumentList.ToArray();
+        internal string WorkingDirectory { get; } = command.WorkingDirectory;
+        internal int ExitStatus { get; } = status;
+    }
 
     internal sealed class UnsettledChildException(Child child, Exception failure)
         : Exception($"Child settlement unknown; caller must recover {child.Identity} and retain its input.", failure)
@@ -222,7 +234,21 @@ internal static class SelectedEmission
 
     private static Child StartChild(ProcessStartInfo start)
     {
-        var process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {start.FileName}.");
+        // Register the native completion channel before launch. Unlike a failed
+        // WaitForExit call, this notification remains owned by the same Process.
+        // It only completes successfully on Exited; it has no recovery deadline.
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var process = new Process { StartInfo = start, EnableRaisingEvents = true };
+        process.Exited += (_, _) => exited.TrySetResult();
+        try
+        {
+            if (!process.Start()) throw new InvalidOperationException($"Could not start {start.FileName}.");
+        }
+        catch
+        {
+            process.Dispose();
+            throw;
+        }
         // PID plus the retained native handle identify this particular process.
         // StartTime may be unavailable; the retained handle still fixes identity.
         var identity = $"pid={process.Id}; launched-by={Environment.ProcessId}; command={start.FileName}; cwd={start.WorkingDirectory}";
@@ -233,7 +259,7 @@ internal static class SelectedEmission
             {
                 try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
                 catch (InvalidOperationException) when (process.HasExited) { }
-            }, process.WaitForExit, () => process.ExitCode, process.Dispose, identity, process);
+            }, process.WaitForExit, () => process.ExitCode, process.Dispose, identity, exited.Task, process);
     }
 
     private static int RunProcess(ProcessStartInfo start, Stream? capture, Func<ProcessStartInfo, Child> launch,
@@ -254,7 +280,12 @@ internal static class SelectedEmission
             catch (Exception cleanup) { throw new AggregateException("Child operation and release failed.", failure, cleanup); }
             throw;
         }
-        child.Release();
+        try { child.Release(); }
+        catch (Exception cleanup) when (status != 0)
+        {
+            throw new AggregateException("Command failed and child release failed.",
+                new CommandFailedException(start, status), cleanup);
+        }
         return status;
     }
 

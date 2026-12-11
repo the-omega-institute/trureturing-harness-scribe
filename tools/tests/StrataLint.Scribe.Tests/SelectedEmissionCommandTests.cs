@@ -165,8 +165,6 @@ public sealed class SelectedEmissionCommandTests
             Assert.Equal(Path.GetDirectoryName(fixture.Manifest), error.RetainedDirectory);
             Assert.True(File.Exists(fixture.Manifest));
             Assert.Contains("Blueprint/selected.scribe.cs", File.ReadAllText(fixture.Manifest));
-            Assert.Contains(error.Child.Identity, fixture.Error.ToString());
-            Assert.Contains(error.ProtectedInput!, fixture.Error.ToString());
             Assert.False(deleted);
             Assert.Equal(0, mock.Releases);
             Assert.True(mock.Killed);
@@ -274,6 +272,172 @@ public sealed class SelectedEmissionCommandTests
         }
     }
 
+    [Fact]
+    public void NonzeroSelectorStatusSurvivesChildReleaseFailure()
+    {
+        using var fixture = new Commands();
+        var release = new IOException("release failed after status 37");
+        var selector = new ProcessMock(new MemoryStream()) { Status = 37, ReleaseFailure = release };
+        var downstream = new List<string>();
+        var error = Assert.Throws<AggregateException>(() => RunWithProcessMocks(fixture, selector, downstream));
+        var failures = error.Flatten().InnerExceptions;
+        var command = Assert.Single(failures.OfType<SelectedEmission.CommandFailedException>());
+        Assert.Equal(37, command.ExitStatus);
+        Assert.Equal("dotnet", command.Program);
+        Assert.Equal(new[] { typeof(ScribeCli).Assembly.Location, "lean-inputs", "--paths-from", fixture.Manifest }, command.Arguments);
+        Assert.Equal(fixture.Root, command.WorkingDirectory);
+        Assert.Contains(release, failures);
+        Assert.Equal(1, selector.Releases);
+        Assert.False(File.Exists(fixture.Manifest));
+        Assert.Empty(downstream);
+    }
+
+    [Theory]
+    [InlineData(false, 0, "git")]
+    [InlineData(false, 1, "git")]
+    [InlineData(false, 2, "dotnet")]
+    [InlineData(false, 3, "make")]
+    [InlineData(false, 4, "make")]
+    [InlineData(false, 5, "consumer")]
+    [InlineData(true, 5, "mise")]
+    [InlineData(true, 6, "mise")]
+    [InlineData(true, 7, "mise")]
+    public void NonzeroCommandStatusSurvivesScratchDeletionFailure(bool bindings, int position, string program)
+    {
+        using var fixture = new Commands(bindings: bindings) { FailAt = position };
+        var deletion = new IOException("scratch deletion failed after status 37");
+        var error = Assert.Throws<AggregateException>(() => fixture.Run(_ => throw deletion));
+        try
+        {
+            var failures = error.Flatten().InnerExceptions;
+            var command = Assert.Single(failures.OfType<SelectedEmission.CommandFailedException>());
+            Assert.Equal(37, command.ExitStatus);
+            Assert.Equal(program == "consumer" ? Path.Combine(fixture.Root, "tools/scripts/report/report-consumer.sh") : program,
+                command.Program);
+            Assert.NotEmpty(command.Arguments);
+            Assert.Equal(fixture.Root, command.WorkingDirectory);
+            Assert.Contains(deletion, failures);
+            Assert.Equal(position + 1, fixture.Calls.Count);
+            Assert.True(File.Exists(fixture.Manifest));
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(fixture.Manifest)!, true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ActualCliOwnsNativeExitAndReadUntilBothSettle(bool readFirst)
+    {
+        using var fixture = new Commands();
+        using var cancellation = new CancellationTokenSource();
+        var pipe = new UncancellablePipe(cancellation.Cancel);
+        var selector = new ProcessMock(pipe) { Settles = false,
+            SettlementFailure = new IOException("bounded wait unavailable") };
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deleted = false;
+        var downstream = new List<string>();
+        using var error = new RecoveryWriter(received);
+        var run = Task.Run(() => RunWithProcessMocks(fixture, selector, downstream, directory =>
+        {
+            Assert.True(selector.ExitNotification.Task.IsCompletedSuccessfully);
+            Assert.True(pipe.PendingCompletion.Task.IsCompleted);
+            Assert.Equal(1, selector.Releases);
+            directory.Delete(recursive: true);
+            deleted = true;
+        }, cancellation.Token, throughCli: true, error: error));
+        try
+        {
+            await received.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.False(run.IsCompleted);
+            Assert.False(deleted);
+            Assert.True(File.Exists(fixture.Manifest));
+            Assert.Equal(0, selector.Releases);
+            Assert.Contains(selector.Child.Identity, error.ToString());
+            Assert.Contains(fixture.Manifest, error.ToString());
+            if (readFirst) pipe.PendingCompletion.SetResult(0);
+            else selector.ExitNotification.SetResult();
+            Assert.False(run.IsCompleted);
+            Assert.False(deleted);
+            Assert.True(File.Exists(fixture.Manifest));
+            Assert.Equal(0, selector.Releases);
+        }
+        finally
+        {
+            // Release both mocked native notifications and always join the CLI.
+            pipe.PendingCompletion.TrySetResult(0);
+            selector.ExitNotification.TrySetResult();
+            await run.WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        Assert.Equal(2, await run);
+        Assert.True(deleted);
+        Assert.False(File.Exists(fixture.Manifest));
+        Assert.Equal(1, selector.Releases);
+        Assert.Contains("bounded wait unavailable", error.ToString());
+        Assert.Empty(downstream);
+    }
+
+    private sealed class RecoveryWriter(TaskCompletionSource received) : StringWriter
+    {
+        public override void WriteLine(string? value)
+        {
+            base.WriteLine(value);
+            if (value?.Contains("CLI retains recovery ownership", StringComparison.Ordinal) == true)
+                received.TrySetResult();
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(37)]
+    public void ActualCliPreservesNormalStatusAndSuccessfulCleanup(int status)
+    {
+        using var fixture = new Commands();
+        var selector = new ProcessMock(new MemoryStream("D5.One\n"u8.ToArray())) { Status = status };
+        var downstream = new List<string>();
+        Assert.Equal(status, RunWithProcessMocks(fixture, selector, downstream, throughCli: true));
+        Assert.Equal(1, selector.Releases);
+        Assert.False(File.Exists(fixture.Manifest));
+        Assert.Equal(status == 0 ? 3 : 0, downstream.Count);
+        Assert.Empty(fixture.Error.ToString());
+    }
+
+    [Fact]
+    public async Task ActualCliRetainsUncapturedConsumerAndPreservesRecoveryCleanupFailures()
+    {
+        using var fixture = new Commands();
+        var selector = new ProcessMock(new MemoryStream("D5.One\n"u8.ToArray()));
+        var release = new IOException("consumer release failed");
+        var deletion = new IOException("retained input deletion failed");
+        var consumer = new ProcessMock(null) { NormalWaitFailure = new IOException("consumer wait failed"),
+            Settles = false, ReleaseFailure = release };
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var error = new RecoveryWriter(received);
+        var run = Task.Run(() => RunWithProcessMocks(fixture, selector, [], directory =>
+        {
+            Assert.True(consumer.ExitNotification.Task.IsCompletedSuccessfully);
+            Assert.Equal(1, consumer.Releases);
+            throw deletion;
+        }, consumer: consumer, throughCli: true, error: error));
+        try
+        {
+            await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(run.IsCompleted);
+            Assert.Equal(0, consumer.Releases);
+            Assert.True(File.Exists(fixture.Manifest));
+        }
+        finally
+        {
+            consumer.ExitNotification.TrySetResult();
+            await run.WaitAsync(TimeSpan.FromSeconds(5));
+            if (File.Exists(fixture.Manifest)) Directory.Delete(Path.GetDirectoryName(fixture.Manifest)!, true);
+        }
+        Assert.Equal(2, await run);
+        Assert.Contains("consumer wait failed", error.ToString());
+        Assert.Contains(release.Message, error.ToString());
+        Assert.Contains(deletion.Message, error.ToString());
+        Assert.Equal(1, consumer.Releases);
+    }
+
     private sealed class UncancellablePipe(Action cancel) : MemoryStream
     {
         internal TaskCompletionSource<int> PendingCompletion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -329,7 +493,8 @@ public sealed class SelectedEmissionCommandTests
 
     private static int RunWithProcessMocks(Commands fixture, ProcessMock selector,
         List<string> downstream, Action<DirectoryInfo>? delete = null,
-        CancellationToken cancellation = default, ProcessMock? lookup = null, ProcessMock? consumer = null) => fixture.RunProcesses(start =>
+        CancellationToken cancellation = default, ProcessMock? lookup = null, ProcessMock? consumer = null,
+        bool throughCli = false, TextWriter? error = null) => fixture.RunProcesses(start =>
         {
             if (start.FileName == "dotnet")
             {
@@ -344,14 +509,16 @@ public sealed class SelectedEmissionCommandTests
             var output = start.RedirectStandardOutput
                 ? new MemoryStream("Blueprint/selected.scribe.cs\0"u8.ToArray()) : null;
             return new SelectedEmission.Child(output, () => { }, _ => true, () => 0,
-                () => output?.Dispose(), "mock settled child");
-        }, delete, cancellation);
+                () => output?.Dispose(), "mock settled child", Task.CompletedTask);
+        }, delete, cancellation, throughCli, error);
 
     private sealed class ProcessMock
     {
         internal bool Killed;
         internal bool Settles = true;
         internal int Releases;
+        internal int Status;
+        internal TaskCompletionSource ExitNotification { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal Exception? NormalWaitFailure;
         internal Exception? KillFailure;
         internal Exception? SettlementFailure;
@@ -373,12 +540,12 @@ public sealed class SelectedEmissionCommandTests
                 Assert.InRange(timeout, 1, 5000);
                 if (SettlementFailure is not null) throw SettlementFailure;
                 return Settles;
-            }, () => 0, () =>
+            }, () => Status, () =>
             {
                 Releases++;
                 output?.Dispose();
                 if (ReleaseFailure is not null) throw ReleaseFailure;
-            }, "pid=731; start-utc=2026-12-11T22:42:48Z; owner=test");
+            }, "pid=731; start-utc=2026-12-11T22:42:48Z; owner=test", ExitNotification.Task);
         }
     }
 
@@ -622,11 +789,14 @@ public sealed class SelectedEmissionCommandTests
         internal int? SpawnError { get; set; }
         internal int? InvalidPathAt { get; set; }
         internal byte[] Selection { get; set; } = Encoding.UTF8.GetBytes("D5.One\r\nD5.Two\r\n");
+        internal string Root => root.FullName;
 
         internal Commands(bool supplied = false, string? revision = null, string? config = null, bool bindings = false)
         {
             this.supplied = supplied; this.revision = revision; this.bindings = bindings;
             this.config = config is null ? Path.Combine(root.FullName, ".config", "mise", "conf.d") : Path.Combine(root.FullName, config);
+            File.WriteAllText(Path.Combine(root.FullName, "global.json"), "{}");
+            Directory.CreateDirectory(Path.Combine(root.FullName, "Blueprint"));
             foreach (var name in Variables) Environment.SetEnvironmentVariable(name, null);
             Environment.SetEnvironmentVariable("BASE", revision);
             Environment.SetEnvironmentVariable("TRURETURING_REG_CONFIG_DIR", config);
@@ -652,10 +822,14 @@ public sealed class SelectedEmissionCommandTests
         }
 
         internal int RunProcesses(Func<ProcessStartInfo, SelectedEmission.Child> start, Action<DirectoryInfo>? delete,
-            CancellationToken cancellation) => SelectedEmission.Run(root.FullName, Error,
+            CancellationToken cancellation, bool throughCli, TextWriter? error) => throughCli
+            ? ScribeCli.Run(["emit-selected"], root.FullName, TextWriter.Null, error ?? Error, input: null,
+                startChild: start, deleteScratch: delete, captureCancellation: cancellation)
+            : SelectedEmission.Run(root.FullName, error ?? Error,
                 startChild: start, deleteScratch: delete, captureCancellation: cancellation);
 
-        internal int Run() => SelectedEmission.Run(root.FullName, Error, Execute);
+        internal int Run(Action<DirectoryInfo>? delete = null) => SelectedEmission.Run(root.FullName, Error, Execute,
+            deleteScratch: delete);
 
         private int Execute(ProcessStartInfo start, Stream? output)
         {
