@@ -10,6 +10,10 @@ public static class ScribeCli
     public static ImmutableArray<string> ImplementedCommands { get; } =
     [
         "add-base-blocks",
+        "codex-search",
+        "search-brief",
+        "lane-brief",
+        "split-stage-brief",
         "content-check",
         "emit",
         "emit-selected",
@@ -43,8 +47,17 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (command == "split-stage-brief")
+            return StageBriefSplit.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
+        if (command == "lane-brief")
+            return LaneBrief.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "add-base-blocks")
             return StageABaseBlocks.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
+        if (command == "search-brief")
+            return PositionalSearchCommand.Run(arguments, workingDirectory, output, error);
+        if (command == "codex-search")
+            return CodexSearchCommand.Run(arguments, workingDirectory, output, error);
+
         try
         {
             if (arguments is ["filemap", "--actor-bindings"])
@@ -225,12 +238,12 @@ public static class ScribeCli
 
     private const string Usage =
         "usage: dotnet run --project tools/StrataLint.Scribe -- "
-        + "add-base-blocks [--base SOURCE] FILE... | emit-selected | filemap [--check|--generated-artifacts|--actor-bindings] | lean-inputs [--affected] --paths-from <file|-> [--base <revision>] | emit --paths-from <file|-> [--scoped] [--check] "
+        + "add-base-blocks [--base SOURCE] FILE... | lane-brief SCRATCH SPEC.json | split-stage-brief SCRATCH LANE WORKTREE BRANCH MODULE [NYXID_SEAT] | emit-selected | filemap [--check|--generated-artifacts|--actor-bindings] | lean-inputs [--affected] --paths-from <file|-> [--base <revision>] | emit --paths-from <file|-> [--scoped] [--check] "
         + "| content-check --scoped [--report <file>] --targets-from <file> --paths-from <file> "
         + "| resources pack --out <file> | resources verify --pack <file> "
         + "| resources release --out <directory> "
         + "| resources verify-release --dir <directory> [--total-sha256 <digest>] "
-        + "| scripts verify [--paths-from <file|->]";
+        + "| scripts verify [--paths-from <file|->] | search-brief SEAT_ID OUT [deep|quick] [WINDOW] | codex-search LETTER ROUND [deep|quick] [WINDOW]";
 
     /// <summary>
     /// The paths to judge. `-` reads them from standard input, which keeps the change's
