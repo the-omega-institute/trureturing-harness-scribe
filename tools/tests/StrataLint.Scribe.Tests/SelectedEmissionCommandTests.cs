@@ -373,16 +373,109 @@ public sealed class SelectedEmissionCommandTests
         Assert.False(File.Exists(fixture.Manifest));
         Assert.Equal(1, selector.Releases);
         Assert.Contains("bounded wait unavailable", error.ToString());
+        Assert.Contains("Emission failed; CLI joined child and output read.", error.ToString());
         Assert.Empty(downstream);
     }
 
-    private sealed class RecoveryWriter(TaskCompletionSource received) : StringWriter
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ActualCliRetainsEveryFailureWhenFinalDiagnosticThrows(bool initialThrows, bool readFirst)
+    {
+        using var fixture = new Commands();
+        var original = new IOException("original capture failure");
+        var settlement = new IOException("native settlement failed");
+        var readFailure = new IOException("pending read failed");
+        var release = new IOException("child release failed");
+        var deletion = new IOException("scratch deletion failed");
+        var initialReport = new IOException("initial diagnostic failed");
+        var finalReport = new IOException("final diagnostic failed");
+        var pending = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var child = new ProcessMock(null) { ReleaseFailure = release };
+        // Supply the collected operation/settlement failure and pending-read handoff
+        // at the mocked command boundary; exercise the actual CLI recovery owner.
+        var retained = new AggregateException(original, settlement);
+        retained.Data["scribe.unresolved-output-read"] = pending.Task;
+        var recovery = new SelectedEmission.UnsettledChildException(child.Child, retained);
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = new List<string>();
+        using var error = new RecoveryWriter(received, value =>
+        {
+            if (value?.Contains("CLI retains recovery ownership", StringComparison.Ordinal) == true)
+            {
+                calls.Add("initial report");
+                Assert.Equal(0, child.Releases);
+                Assert.True(File.Exists(fixture.Manifest));
+                if (initialThrows) throw initialReport;
+            }
+            else
+            {
+                Assert.True(child.ExitNotification.Task.IsCompletedSuccessfully);
+                Assert.True(pending.Task.IsFaulted);
+                Assert.Equal(1, child.Releases);
+                Assert.Equal(new[] { "initial report", "delete" }, calls);
+                calls.Add("final report");
+                throw finalReport;
+            }
+        });
+        var run = Task.Run(() => fixture.RunProcesses(start =>
+        {
+            if (start.FileName == "dotnet")
+            {
+                fixture.Manifest = start.ArgumentList[^1];
+                throw recovery;
+            }
+            Assert.Equal("git", start.FileName);
+            var output = new MemoryStream("Blueprint/selected.scribe.cs\0"u8.ToArray());
+            return new SelectedEmission.Child(output, () => { }, _ => true, () => 0,
+                output.Dispose, "mock settled git", Task.CompletedTask);
+        }, directory =>
+        {
+            Assert.True(child.ExitNotification.Task.IsCompletedSuccessfully);
+            Assert.True(pending.Task.IsFaulted);
+            Assert.Equal(1, child.Releases);
+            calls.Add("delete");
+            throw deletion;
+        }, default, throughCli: true, error: error));
+        AggregateException propagated;
+        try
+        {
+            await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(run.IsCompleted);
+            Assert.Equal(0, child.Releases);
+            if (readFirst) pending.SetException(readFailure);
+            else child.ExitNotification.SetResult();
+            Assert.False(run.IsCompleted);
+            Assert.Equal(0, child.Releases);
+        }
+        finally
+        {
+            pending.TrySetException(readFailure);
+            child.ExitNotification.TrySetResult();
+            propagated = await Assert.ThrowsAsync<AggregateException>(() => run.WaitAsync(TimeSpan.FromSeconds(5)));
+            if (recovery.RetainedDirectory is { } directory) Directory.Delete(directory, true);
+        }
+        Assert.Same(retained, Assert.IsType<AggregateException>(propagated.InnerExceptions[0]).InnerExceptions[0]);
+        Assert.Same(finalReport, propagated.InnerExceptions[1]);
+        var failures = propagated.Flatten().InnerExceptions;
+        foreach (var failure in new Exception[] { original, settlement, readFailure, release, deletion, finalReport })
+            Assert.Single(failures, actual => ReferenceEquals(failure, actual));
+        if (initialThrows) Assert.Single(failures, actual => ReferenceEquals(initialReport, actual));
+        else Assert.DoesNotContain(initialReport, failures);
+        Assert.Equal(initialThrows ? 7 : 6, failures.Count);
+        Assert.Equal(new[] { "initial report", "delete", "final report" }, calls);
+    }
+
+    private sealed class RecoveryWriter(TaskCompletionSource received, Action<string?>? written = null) : StringWriter
     {
         public override void WriteLine(string? value)
         {
             base.WriteLine(value);
             if (value?.Contains("CLI retains recovery ownership", StringComparison.Ordinal) == true)
                 received.TrySetResult();
+            written?.Invoke(value);
         }
     }
 

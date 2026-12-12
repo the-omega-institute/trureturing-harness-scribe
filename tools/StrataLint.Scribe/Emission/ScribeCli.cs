@@ -118,7 +118,12 @@ public static class ScribeCli
                 }
                 catch (Exception cleanup) { failures.Add(cleanup); }
             }
-            error.WriteLine(new AggregateException("Emission failed; CLI joined child and output read.", failures).Flatten().Message);
+            var failure = new AggregateException("Emission failed; CLI joined child and output read.", failures);
+            try { error.WriteLine(failure.Flatten().Message); }
+            catch (Exception diagnostic)
+            {
+                throw new AggregateException("Emission failed and final recovery diagnostic failed.", failure, diagnostic);
+            }
             return 2;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
