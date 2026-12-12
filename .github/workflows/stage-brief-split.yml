@@ -44,6 +44,7 @@ jobs:
           cp tools/StrataLint.Scribe/Research/trureturing-scribe "$package/trureturing-scribe"
           export SCRIBE_STAGE_SPLIT_TEST_COMMAND="$package/trureturing-scribe"
           export SCRIBE_MIRROR_FINDINGS_TEST_COMMAND="$package/trureturing-scribe"
+          export SCRIBE_STANDING_TEST_COMMAND="$package/trureturing-scribe"
           export SCRIBE_PROBE_LANE_TEST_COMMAND="$package/trureturing-scribe"
           export SCRIBE_EXCLUSIONS_TEST_COMMAND="$package/trureturing-scribe"
           export SCRIBE_MIRROR_CONT_TEST_COMMAND="$package/trureturing-scribe"
@@ -59,7 +60,7 @@ jobs:
           export SCRIBE_STAGED_PREP_TEST_COMMAND="$package/trureturing-scribe"
           export SCRIBE_BRIEF_DOOR_TEST_COMMAND="$package/trureturing-scribe"
           dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj \
-            --no-build -c Release --filter 'FullyQualifiedName~StageBriefSplitTests|FullyQualifiedName~BriefDoorBaseTests|FullyQualifiedName~StagedPreparationTests|FullyQualifiedName~MirrorFindingsTests|FullyQualifiedName~StageBPreparationTests|FullyQualifiedName~ReviewBriefsTests|FullyQualifiedName~ReviewRevisionsTests|FullyQualifiedName~ReviewPreparationTests|FullyQualifiedName~ReworkBriefTests|FullyQualifiedName~ContinuationHeadTests|FullyQualifiedName~ReheadTests|FullyQualifiedName~StageBHeadTests|FullyQualifiedName~LockRetryHeadTests|FullyQualifiedName~MirrorContinuationTests|FullyQualifiedName~SearchExclusionsTests|FullyQualifiedName~ProbeLaneTests'
+            --no-build -c Release --filter 'FullyQualifiedName~StageBriefSplitTests|FullyQualifiedName~BriefDoorBaseTests|FullyQualifiedName~StagedPreparationTests|FullyQualifiedName~MirrorFindingsTests|FullyQualifiedName~StageBPreparationTests|FullyQualifiedName~ReviewBriefsTests|FullyQualifiedName~ReviewRevisionsTests|FullyQualifiedName~ReviewPreparationTests|FullyQualifiedName~ReworkBriefTests|FullyQualifiedName~ContinuationHeadTests|FullyQualifiedName~ReheadTests|FullyQualifiedName~StageBHeadTests|FullyQualifiedName~LockRetryHeadTests|FullyQualifiedName~MirrorContinuationTests|FullyQualifiedName~SearchExclusionsTests|FullyQualifiedName~ProbeLaneTests|FullyQualifiedName~StandingBodyTests'
           tar -czf "$RUNNER_TEMP/trureturing-scribe-stage-split-$PACKAGE_PLATFORM.tar.gz" -C "$package" .
       - uses: actions/upload-artifact@v6
         with:
