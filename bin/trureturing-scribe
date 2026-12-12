@@ -5,7 +5,9 @@ component=$(cd "$(dirname "$0")/.." && pwd -P)
 case "${1:-}" in
   emit|filemap|release|lean-inputs|codex-search|search-brief)
     project="$component/tools/StrataLint.Scribe/StrataLint.Scribe.csproj"
-    if [[ "$1" != codex-search && "$1" != search-brief ]]; then
+    if [[ "$1" == filemap && "${2:-}" == --actor-bindings ]]; then
+      cd "$component"
+    elif [[ "$1" != codex-search && "$1" != search-brief ]]; then
       root=$(git rev-parse --show-toplevel)
       case "$(pwd -P)" in "$root") ;; *) cd "$root" ;; esac
     fi
@@ -19,7 +21,7 @@ case "${1:-}" in
       dotnet restore "$project" --locked-mode
       dotnet build "$project" --no-restore -c Release
     }
-    if [[ "$1" == lean-inputs || "$1" == codex-search || "$1" == search-brief ]]; then
+    if [[ "$1" == lean-inputs || "$1" == codex-search || "$1" == search-brief || ( "$1" == filemap && ( "${2:-}" == --generated-artifacts || "${2:-}" == --actor-bindings ) ) ]]; then
       build_cli >&2
       exec dotnet "$cli" "$@"
     fi
@@ -32,5 +34,5 @@ case "${1:-}" in
     dotnet "$cli" resources release --out "$output"
     dotnet "$cli" resources verify-release --dir "$output"
     printf 'SCRIBE_RELEASE verified %s\n' "$output" ;;
-  *) echo 'Usage: trureturing-scribe emit|release|filemap [--check]|lean-inputs --paths-from FILE|codex-search LETTER ROUND [deep|quick] [WINDOW]|search-brief SEAT_ID OUT [deep|quick] [WINDOW]' >&2; exit 2 ;;
+  *) echo 'Usage: trureturing-scribe emit|release|filemap [--check|--generated-artifacts|--actor-bindings]|lean-inputs --paths-from FILE|codex-search LETTER ROUND [deep|quick] [WINDOW]|search-brief SEAT_ID OUT [deep|quick] [WINDOW]' >&2; exit 2 ;;
 esac

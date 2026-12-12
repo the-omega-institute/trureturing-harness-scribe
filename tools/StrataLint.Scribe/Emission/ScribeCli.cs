@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Diagnostics;
+using System.Text.Json;
 using StrataLint.Engine;
 
 namespace StrataLint.Scribe;
@@ -40,7 +42,10 @@ public static class ScribeCli
         string workingDirectory,
         TextWriter output,
         TextWriter error,
-        TextReader? input)
+        TextReader? input,
+        Func<ProcessStartInfo, SelectedEmission.Child>? startChild = null,
+        Action<DirectoryInfo>? deleteScratch = null,
+        CancellationToken captureCancellation = default)
     {
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
@@ -73,8 +78,20 @@ public static class ScribeCli
 
         try
         {
+            if (arguments is ["filemap", "--actor-bindings"])
+            {
+                output.WriteLine(JsonSerializer.Serialize(new
+                {
+                    ScribeEmitter = typeof(ScribeEmitter).FullName,
+                    ScribeCompiler = typeof(ScribeScriptHost).FullName,
+                }));
+                return 0;
+            }
+            if (arguments is ["filemap", "--generated-artifacts"])
+                return FileMapEmitter.WriteGeneratedArtifacts(GitRepositorySnapshotReader.WorktreeRoot(workingDirectory), output);
             if (arguments is ["emit-selected"])
-                return SelectedEmission.Run(FindRepositoryRoot(workingDirectory), error);
+                return SelectedEmission.Run(FindRepositoryRoot(workingDirectory), error,
+                    startChild: startChild, deleteScratch: deleteScratch, captureCancellation: captureCancellation);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var manifest, "--base", var revision])
                 return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadPaths(manifest, input), output, revision);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var changed])
@@ -88,6 +105,44 @@ public static class ScribeCli
                 "--paths-from", var paths] && !string.IsNullOrWhiteSpace(emptyTargets) && !string.IsNullOrWhiteSpace(paths))
                 return PullRequestLeanChecks.Check(FindRepositoryRoot(workingDirectory), null,
                     ReadPaths(emptyTargets, input), ReadPaths(paths, input), output, error);
+        }
+        catch (SelectedEmission.UnsettledChildException exception)
+        {
+            // Program.Main calls this boundary. Keep the live owner and input
+            // here, rather than unwinding into process exit or claiming stderr
+            // transfers a Process/Task. These joins deliberately have no timeout:
+            // the capture/recovery deadlines do not end caller responsibility.
+            var failures = new List<Exception> { exception.InnerException! };
+            try
+            {
+                error.WriteLine($"scribe: CLI retains recovery ownership: {exception.Child.Identity}; input retained: {exception.ProtectedInput}; waiting for native exit and pending output read");
+            }
+            catch (Exception diagnostic) { failures.Add(diagnostic); }
+            exception.Child.Exited.GetAwaiter().GetResult();
+            if (exception.PendingRead is { } read)
+            {
+                try { read.GetAwaiter().GetResult(); }
+                catch (Exception readFailure) { failures.Add(readFailure); }
+            }
+            try { exception.Child.Release(); }
+            catch (Exception release) { failures.Add(release); }
+            if (exception.RetainedDirectory is { } directory)
+            {
+                try
+                {
+                    var scratch = new DirectoryInfo(directory);
+                    if (deleteScratch is null) scratch.Delete(recursive: true);
+                    else deleteScratch(scratch);
+                }
+                catch (Exception cleanup) { failures.Add(cleanup); }
+            }
+            var failure = new AggregateException("Emission failed; CLI joined child and output read.", failures);
+            try { error.WriteLine(failure.Flatten().Message); }
+            catch (Exception diagnostic)
+            {
+                throw new AggregateException("Emission failed and final recovery diagnostic failed.", failure, diagnostic);
+            }
+            return 2;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
             or ArgumentException or FormatException or InvalidOperationException or InvalidDataException)
@@ -206,7 +261,7 @@ public static class ScribeCli
 
     private const string Usage =
         "usage: dotnet run --project tools/StrataLint.Scribe -- "
-        + "add-base-blocks [--base SOURCE] FILE... | lane-brief SCRATCH SPEC.json | split-stage-brief SCRATCH LANE WORKTREE BRANCH MODULE [NYXID_SEAT] | emit-selected | filemap [--check] | lean-inputs [--affected] --paths-from <file|-> [--base <revision>] | emit --paths-from <file|-> [--scoped] [--check] "
+        + "add-base-blocks [--base SOURCE] FILE... | lane-brief SCRATCH SPEC.json | split-stage-brief SCRATCH LANE WORKTREE BRANCH MODULE [NYXID_SEAT] | emit-selected | filemap [--check|--generated-artifacts|--actor-bindings] | lean-inputs [--affected] --paths-from <file|-> [--base <revision>] | emit --paths-from <file|-> [--scoped] [--check] "
         + "| content-check --scoped [--report <file>] --targets-from <file> --paths-from <file> "
         + "| resources pack --out <file> | resources verify --pack <file> "
         + "| resources release --out <directory> "

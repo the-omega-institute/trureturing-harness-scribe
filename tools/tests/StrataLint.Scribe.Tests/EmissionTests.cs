@@ -189,7 +189,7 @@ public sealed class EmissionTests
             error);
 
         Assert.Equal(2, exit);
-        Assert.Contains("filemap [--check]", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("add-base-blocks [--base SOURCE] FILE... | lane-brief SCRATCH SPEC.json | split-stage-brief SCRATCH LANE WORKTREE BRANCH MODULE [NYXID_SEAT] | emit-selected | filemap [--check|--generated-artifacts|--actor-bindings]", error.ToString(), StringComparison.Ordinal);
     }
 
     private static DocumentDefinition SyntheticDefinition()
