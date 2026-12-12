@@ -77,7 +77,7 @@ internal static class MirrorFindings
     private static string Field(JsonElement o, string key) =>
         o.TryGetProperty(key, out var value) ? PythonText(value) : "";
 
-    private static bool Truthy(JsonElement value) => value.ValueKind switch
+    internal static bool Truthy(JsonElement value) => value.ValueKind switch
     {
         JsonValueKind.Undefined or JsonValueKind.Null or JsonValueKind.False => false,
         JsonValueKind.String => value.GetString()!.Length != 0,

@@ -2696,6 +2696,54 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Research/ReworkBrief.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/ReworkBrief/Body.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/ReworkBrief/actions-cache-block.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/ReworkBrief/rework-mirror-block.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Research/StageABaseBlocks.cs",
       "owner": "scribe",
       "surface": "product",
@@ -4423,6 +4471,18 @@
       ]
     },
     {
+      "path": "tools/tests/StrataLint.Scribe.Tests/FileMapInventoryTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/tests/StrataLint.Scribe.Tests/FormulaTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
@@ -4799,6 +4859,18 @@
       ]
     },
     {
+      "path": "tools/tests/StrataLint.Scribe.Tests/ReworkBriefTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/tests/StrataLint.Scribe.Tests/ScribeNodeTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
@@ -4919,6 +4991,18 @@
       ]
     },
     {
+      "path": "tools/tests/StrataLint.Scribe.Tests/SelectedEmissionCommandTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/tests/StrataLint.Scribe.Tests/SelectedEmissionTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
@@ -5028,6 +5112,18 @@
     },
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/Support/ScribeCliCommandSetTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/Support/SnapshotCommandMock.cs",
       "owner": "scribe-tests",
       "surface": "test",
       "cost": "unmeasured",
@@ -5347,42 +5443,6 @@
       "path": "verification/resource-manifest.rs",
       "owner": "scribe",
       "surface": "product",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/tests/StrataLint.Scribe.Tests/FileMapInventoryTests.cs",
-      "owner": "scribe-tests",
-      "surface": "test",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/tests/StrataLint.Scribe.Tests/SelectedEmissionCommandTests.cs",
-      "owner": "scribe-tests",
-      "surface": "test",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/tests/StrataLint.Scribe.Tests/Support/SnapshotCommandMock.cs",
-      "owner": "scribe-tests",
-      "surface": "test",
       "cost": "unmeasured",
       "edges": [
         {
