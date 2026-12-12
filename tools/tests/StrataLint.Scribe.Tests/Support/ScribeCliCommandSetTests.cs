@@ -22,7 +22,7 @@ public sealed class ScribeCliCommandSetTests
             "emit", "emit-selected", "filemap", "fill-mirror-fixes", "fix-brief-door-base", "lane-brief",
             "lean-inputs", "prepare-codex-reviews", "prepare-review-round", "prepare-stage-b",
             "prepare-stage-briefs", "rehead", "resources", "resources release", "resources verify-release",
-            "review-briefs", "rework-brief", "scripts", "search-brief", "split-stage-brief",
+            "review-briefs", "rework-brief", "scripts", "search-brief", "split-stage-brief", "stage-b-head",
         };
 
         Assert.Equal(
