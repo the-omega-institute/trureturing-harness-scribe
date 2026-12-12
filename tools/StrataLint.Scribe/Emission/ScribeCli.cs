@@ -17,6 +17,7 @@ public static class ScribeCli
         "fill-mirror-fixes",
         "prepare-stage-b",
         "review-briefs",
+        "apply-review-revisions",
         "content-check",
         "emit",
         "emit-selected",
@@ -47,6 +48,8 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (command == "apply-review-revisions")
+            return ReviewRevisions.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "review-briefs")
             return ReviewBriefs.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "prepare-stage-b")
