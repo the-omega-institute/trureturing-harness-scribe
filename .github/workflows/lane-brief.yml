@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
           tests=tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj
           dotnet restore "$tests" --locked-mode
-          dotnet test "$tests" --no-restore -c Release
+          sh tests/run-scribe-project.sh
       - name: Test the installed implementation lane brief command and pack the platform archive
         shell: bash
         env:
