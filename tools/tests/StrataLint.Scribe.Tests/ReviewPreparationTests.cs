@@ -59,7 +59,7 @@ public sealed class ReviewPreparationTests : IDisposable
         return Git(tree, "rev-parse", "HEAD");
     }
 
-    private (int Code, string Output, string Error) Run(string head)
+    private (int Code, string Output, string Error) Run(string head, string? round = null)
     {
         string? installed = Environment.GetEnvironmentVariable("SCRIBE_REVIEW_ROUND_TEST_COMMAND");
         var i = new ProcessStartInfo(installed ?? "dotnet")
@@ -67,7 +67,7 @@ public sealed class ReviewPreparationTests : IDisposable
             WorkingDirectory = main, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
         };
         if (installed == null) i.ArgumentList.Add(typeof(ScribeCli).Assembly.Location);
-        foreach (string arg in new[] { "prepare-review-round", "q", "17", "review", tree, "envelope", Path.Combine(main, "target.md"), "quality" })
+        foreach (string arg in new[] { round == null ? "prepare-review-round" : "prepare-codex-reviews", "q", "17", "review", tree, "envelope", Path.Combine(main, "target.md"), round ?? "quality" })
             i.ArgumentList.Add(arg);
         i.Environment["PATH"] = Path.Combine(root, "bin") + Path.PathSeparator + i.Environment["PATH"];
         i.Environment["OP_SCRATCH"] = Path.Combine(root, "scratch");
@@ -78,6 +78,32 @@ public sealed class ReviewPreparationTests : IDisposable
         Task<string> stdout = p.StandardOutput.ReadToEndAsync(), stderr = p.StandardError.ReadToEndAsync();
         p.WaitForExit();
         return (p.ExitCode, stdout.GetAwaiter().GetResult(), stderr.GetAwaiter().GetResult());
+    }
+
+    [Theory]
+    [InlineData("002")]
+    [InlineData("٢")]
+    public void NumberedReviewsUseLocalSeatsAndTheSessionImportRule(string round)
+    {
+        File.WriteAllText(Path.Combine(Briefs, "mirror-import-rule-block.md"), "\r\nSession import guidance Ω\r\n");
+        var result = Run(pullHead, round);
+        Assert.Equal((0, ""), (result.Code, result.Error));
+        foreach (string role in new[] { "architecture", "quality", "tests" })
+        {
+            string numbered = File.ReadAllText(Path.Combine(Briefs, $"review-q-{role}-r{round}.md"));
+            Assert.Contains("Local seat Ω", numbered);
+            Assert.EndsWith("\nSession import guidance Ω\n", numbered);
+            Assert.DoesNotContain("keep the reply under 12,000 characters", numbered);
+        }
+        Assert.Equal(6, Directory.GetFiles(Briefs, "review-q-*.md").Length);
+    }
+
+    [Fact]
+    public void DeclinesZeroRoundBeforeCallingThePreparation()
+    {
+        var result = Run(pullHead, "00");
+        Assert.Equal((13, "", "BRIEF_ERROR positive round required\n"), result);
+        Assert.Empty(Directory.GetFiles(Briefs, "review-q-*.md"));
     }
 
     [Fact]
