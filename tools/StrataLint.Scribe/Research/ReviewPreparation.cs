@@ -96,7 +96,7 @@ internal static class ReviewPreparation
         return 4;
     }
 
-    internal static (int Code, string Text) ProcessOutput(string tool, string directory, TextWriter error, string[] args, bool reset = false)
+    internal static (int Code, string Text) ProcessOutput(string tool, string directory, TextWriter error, string[] args, bool reset = false, int? timeoutMilliseconds = null)
     {
         var info = new ProcessStartInfo(tool)
         {
@@ -106,8 +106,15 @@ internal static class ReviewPreparation
         if (reset) info.Environment["LEAN4_GUARDRAILS_BYPASS"] = "1";
         using var process = Process.Start(info)!;
         Task<string> stderr = process.StandardError.ReadToEndAsync();
-        string text = process.StandardOutput.ReadToEnd();
+        Task<string> stdout = process.StandardOutput.ReadToEndAsync();
+        if (timeoutMilliseconds is int timeout && !process.WaitForExit(timeout))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit();
+            throw new TimeoutException($"{tool} timed out after {timeout / 1000} seconds");
+        }
         process.WaitForExit();
+        string text = stdout.GetAwaiter().GetResult();
         error.Write(stderr.GetAwaiter().GetResult());
         return (process.ExitCode, text.TrimEnd('\r', '\n'));
     }

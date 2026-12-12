@@ -28,6 +28,7 @@ public static class ScribeCli
         "stage-b-head",
         "lock-retry-head",
         "mirror-fix-continuation",
+        "compact-search-exclusions",
         "content-check",
         "emit",
         "emit-selected",
@@ -61,6 +62,8 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (command == "compact-search-exclusions")
+            return SearchExclusions.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "mirror-fix-continuation")
             return MirrorContinuation.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "lock-retry-head")
