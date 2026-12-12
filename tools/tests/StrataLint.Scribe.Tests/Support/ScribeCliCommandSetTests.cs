@@ -21,7 +21,7 @@ public sealed class ScribeCliCommandSetTests
             "add-base-blocks", "apply-review-revisions", "codex-search", "content-check", "continuation-head",
             "emit", "emit-selected", "filemap", "fill-mirror-fixes", "fix-brief-door-base", "lane-brief",
             "lean-inputs", "prepare-codex-reviews", "prepare-review-round", "prepare-stage-b",
-            "prepare-stage-briefs", "resources", "resources release", "resources verify-release",
+            "prepare-stage-briefs", "rehead", "resources", "resources release", "resources verify-release",
             "review-briefs", "rework-brief", "scripts", "search-brief", "split-stage-brief",
         };
 
