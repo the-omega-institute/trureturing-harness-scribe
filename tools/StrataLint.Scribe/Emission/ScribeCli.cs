@@ -29,6 +29,7 @@ public static class ScribeCli
         "lock-retry-head",
         "mirror-fix-continuation",
         "compact-search-exclusions",
+        "lane-from-probe",
         "content-check",
         "emit",
         "emit-selected",
@@ -62,6 +63,8 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (command == "lane-from-probe")
+            return ProbeLane.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "compact-search-exclusions")
             return SearchExclusions.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "mirror-fix-continuation")

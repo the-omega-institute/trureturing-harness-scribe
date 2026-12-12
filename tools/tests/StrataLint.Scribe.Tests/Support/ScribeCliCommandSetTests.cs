@@ -20,10 +20,10 @@ public sealed class ScribeCliCommandSetTests
         {
             "add-base-blocks", "apply-review-revisions", "codex-search", "compact-search-exclusions",
             "content-check", "continuation-head", "emit", "emit-selected", "filemap", "fill-mirror-fixes",
-            "fix-brief-door-base", "lane-brief", "lean-inputs", "lock-retry-head", "mirror-fix-continuation",
-            "prepare-codex-reviews", "prepare-review-round", "prepare-stage-b", "prepare-stage-briefs",
-            "rehead", "resources", "resources release", "resources verify-release", "review-briefs",
-            "rework-brief", "scripts", "search-brief", "split-stage-brief", "stage-b-head",
+            "fix-brief-door-base", "lane-brief", "lane-from-probe", "lean-inputs", "lock-retry-head",
+            "mirror-fix-continuation", "prepare-codex-reviews", "prepare-review-round", "prepare-stage-b",
+            "prepare-stage-briefs", "rehead", "resources", "resources release", "resources verify-release",
+            "review-briefs", "rework-brief", "scripts", "search-brief", "split-stage-brief", "stage-b-head",
         };
 
         Assert.Equal(
