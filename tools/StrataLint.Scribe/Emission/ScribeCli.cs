@@ -32,6 +32,7 @@ public static class ScribeCli
         "lane-from-probe",
         "append-standing",
         "standing-body",
+        "seat-recovery-brief",
         "search-sections",
         "seat-dispatch-brief",
         "final-ci-body",
@@ -68,6 +69,8 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (command == "seat-recovery-brief")
+            return SeatRecoveryBrief.Run(arguments, error);
         if (command == "search-sections")
             return SearchSections.Run(arguments, error);
         if (command == "seat-dispatch-brief")

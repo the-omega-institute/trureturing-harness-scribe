@@ -25,7 +25,7 @@ public sealed class ScribeCliCommandSetTests
             "prepare-codex-reviews", "prepare-review-round", "prepare-stage-b", "prepare-stage-briefs",
             "rehead", "resources", "resources release", "resources verify-release", "review-briefs",
             "rework-brief", "scripts", "search-brief", "search-sections", "seat-dispatch-brief",
-            "split-stage-brief", "stage-b-head", "standing-body",
+            "seat-recovery-brief", "split-stage-brief", "stage-b-head", "standing-body",
         };
 
         Assert.Equal(
