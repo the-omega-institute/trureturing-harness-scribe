@@ -17,50 +17,37 @@ internal static class StagedPreparation
         "result-node", "reuse-sweep", "scribe-vocab", "stagea-scribe-build", "stagea-stop", "stageb-body-rules"
     ];
 
+    internal static int RunSelected(string directory, TextWriter output, TextWriter error, string profile, string tool, string command, string[] arguments,
+        Func<string[], string, TextWriter, TextWriter, int> standalone)
+    {
+        string scope = Path.Combine(directory, "Meta", profile);
+        if (!File.Exists(Path.Combine(scope, "mise.toml"))) return standalone(arguments, directory, output, error);
+        var info = new ProcessStartInfo("mise")
+        {
+            WorkingDirectory = directory, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        foreach (string arg in new[] { "-C", scope, "exec", "http:trureturing-scribe-" + tool, "--", "/usr/bin/env", "-C", directory,
+            "trureturing-scribe", command }.Concat(arguments)) info.ArgumentList.Add(arg);
+        try
+        {
+            using var child = Process.Start(info)!;
+            Task<string> stdout = child.StandardOutput.ReadToEndAsync(), stderr = child.StandardError.ReadToEndAsync();
+            child.WaitForExit();
+            output.Write(stdout.GetAwaiter().GetResult());
+            error.Write(stderr.GetAwaiter().GetResult());
+            return child.ExitCode;
+        }
+        catch (Win32Exception e) { return Reject(error, 127, "mise: " + e.Message); }
+    }
+
     internal static int Run(string[] args, string directory, TextWriter output, TextWriter error)
     {
         if (args.Length != 2) return Reject(error, 10, "BRIEF_ERROR --lane-spec LANE NYXID_SEAT");
-        int Selected(string profile, string tool, string command, string[] arguments,
-            Func<string[], string, TextWriter, TextWriter, int> standalone)
-        {
-            string scope = Path.Combine(directory, "Meta", profile);
-            if (!File.Exists(Path.Combine(scope, "mise.toml"))) return standalone(arguments, directory, output, error);
-            var info = new ProcessStartInfo("mise")
-            {
-                WorkingDirectory = directory, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
-            };
-            foreach (string arg in new[] { "-C", scope, "exec", "http:trureturing-scribe-" + tool, "--", "/usr/bin/env", "-C", directory,
-                "trureturing-scribe", command }.Concat(arguments)) info.ArgumentList.Add(arg);
-            try
-            {
-                using var child = Process.Start(info)!;
-                Task<string> stdout = child.StandardOutput.ReadToEndAsync(), stderr = child.StandardError.ReadToEndAsync();
-                child.WaitForExit();
-                output.Write(stdout.GetAwaiter().GetResult());
-                error.Write(stderr.GetAwaiter().GetResult());
-                return child.ExitCode;
-            }
-            catch (Win32Exception e) { return Reject(error, 127, "mise: " + e.Message); }
-        }
-        string? prefix = Environment.GetEnvironmentVariable("OP_NAME_PREFIX");
-        if (!string.IsNullOrEmpty(prefix) && !IsName(prefix))
-            return Reject(error, 13, "PIPELINE_INVALID_NAME " + prefix);
-        foreach (string variable in new[] { "OP_POLL_SECONDS", "OP_LOCK_ROUNDS" })
-        {
-            string? setting = Environment.GetEnvironmentVariable(variable);
-            if (!string.IsNullOrEmpty(setting) && !setting.All(char.IsAsciiDigit))
-                return Reject(error, 13, $"PIPELINE_INVALID_INPUT {variable} must be a nonnegative integer");
-        }
-        string? value = Environment.GetEnvironmentVariable("OP_SCRATCH");
-        if (string.IsNullOrEmpty(value)) return Reject(error, 11, "PIPELINE_INPUT_MISSING OP_SCRATCH");
         try
         {
-            string scratch = Path.GetFullPath(value, directory);
-            foreach (string folder in new[] { "briefs", "results", "logs", "preset", "waiters" })
-                Directory.CreateDirectory(Path.Combine(scratch, folder));
-            scratch = PhysicalPath(scratch);
-            int checkout = CheckCheckout(directory, error);
-            if (checkout != 0) return checkout;
+            int initialized = Initialize(directory, error, out string scratch, out _);
+            if (initialized != 0) return initialized;
+            string? prefix = Environment.GetEnvironmentVariable("OP_NAME_PREFIX");
             string lane = args[0], briefs = Path.Combine(scratch, "briefs");
             if (!IsName(lane)) return Reject(error, 13, "PIPELINE_INVALID_NAME " + lane);
             string specPath = Path.Combine(scratch, "lanes", lane + ".json");
@@ -86,17 +73,17 @@ internal static class StagedPreparation
                 return Reject(error, 11, "PIPELINE_INPUT_MISSING ");
             }
 
-            int generated = Selected("lane-brief", "lane-brief", "lane-brief", [scratch, specPath], LaneBrief.Run);
+            int generated = RunSelected(directory, output, error, "lane-brief", "lane-brief", "lane-brief", [scratch, specPath], LaneBrief.Run);
             if (generated != 0) return generated;
             using var spec = JsonDocument.Parse(LaneBrief.Read(specPath));
             string Field(string key) => spec.RootElement.GetProperty(key).GetString()!;
-            int split = Selected("stage-brief-split", "stage-split", "split-stage-brief",
+            int split = RunSelected(directory, output, error, "stage-brief-split", "stage-split", "split-stage-brief",
                 [scratch, lane, Field("worktree"), Field("branch"), Field("module"), args[1]], StageBriefSplit.Run);
             if (split != 0) return split;
             string stem = Path.Combine(briefs, "impl-op-w1-" + lane);
             string stageA = stem + ".stageA.md", stageB = stem + ".stageB.md", mirror = Path.Combine(briefs, "mirror-check-" + lane + ".md");
             Patch(stem + ".md", stageA, stageB, mirror, blocks, output);
-            int updated = Selected("brief-door-base", "brief-door-base", "fix-brief-door-base", [stageA, stageB, mirror], BriefDoorBase.Run);
+            int updated = RunSelected(directory, output, error, "brief-door-base", "brief-door-base", "fix-brief-door-base", [stageA, stageB, mirror], BriefDoorBase.Run);
             if (updated != 0) return updated;
             if (!LaneBrief.Read(mirror).Contains("Reuse spot-check before the freeze", StringComparison.Ordinal))
                 File.AppendAllText(mirror, blocks["mirror-reuse"], Utf8);
@@ -108,7 +95,28 @@ internal static class StagedPreparation
         catch (Win32Exception) { return Reject(error, 12, "PIPELINE_TOOL_MISSING git"); }
     }
 
-    private static bool IsName(string name) => name is not ("" or "." or "..") &&
+    internal static int Initialize(string directory, TextWriter error, out string scratch, out string main)
+    {
+        scratch = main = "";
+        string? prefix = Environment.GetEnvironmentVariable("OP_NAME_PREFIX");
+        if (!string.IsNullOrEmpty(prefix) && !IsName(prefix))
+            return Reject(error, 13, "PIPELINE_INVALID_NAME " + prefix);
+        foreach (string variable in new[] { "OP_POLL_SECONDS", "OP_LOCK_ROUNDS" })
+        {
+            string? setting = Environment.GetEnvironmentVariable(variable);
+            if (!string.IsNullOrEmpty(setting) && !setting.All(char.IsAsciiDigit))
+                return Reject(error, 13, $"PIPELINE_INVALID_INPUT {variable} must be a nonnegative integer");
+        }
+        string? value = Environment.GetEnvironmentVariable("OP_SCRATCH");
+        if (string.IsNullOrEmpty(value)) return Reject(error, 11, "PIPELINE_INPUT_MISSING OP_SCRATCH");
+        scratch = Path.GetFullPath(value, directory);
+        foreach (string folder in new[] { "briefs", "results", "logs", "preset", "waiters" })
+            Directory.CreateDirectory(Path.Combine(scratch, folder));
+        scratch = PhysicalPath(scratch);
+        return CheckCheckout(directory, error, out main);
+    }
+
+    internal static bool IsName(string name) => name is not ("" or "." or "..") &&
         name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
 
     private static string PhysicalPath(string path)
@@ -122,7 +130,7 @@ internal static class StagedPreparation
         return resolved;
     }
 
-    private static int CheckCheckout(string directory, TextWriter error)
+    private static int CheckCheckout(string directory, TextWriter error, out string main)
     {
         static string Git(string cwd, params string[] args)
         {
@@ -133,9 +141,10 @@ internal static class StagedPreparation
             git.WaitForExit();
             return git.ExitCode == 0 ? result.TrimEnd('\r', '\n') : "";
         }
+        main = "";
         string first = Git(directory, "worktree", "list", "--porcelain").Split('\n', 2)[0];
         if (!first.StartsWith("worktree ", StringComparison.Ordinal)) return Reject(error, 16, "PIPELINE_MAIN_CHECKOUT cannot read first worktree");
-        string main = first["worktree ".Length..];
+        main = first["worktree ".Length..];
         return Directory.Exists(main) && Git(main, "rev-parse", "--is-bare-repository") == "false" ? 0 :
             Reject(error, 11, "PIPELINE_MAIN_CHECKOUT first worktree is not a non-bare checkout");
     }

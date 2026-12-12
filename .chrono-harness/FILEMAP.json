@@ -2576,6 +2576,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Research/StageBPreparation.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Research/StageBriefSplit.cs",
       "owner": "scribe",
       "surface": "product",
@@ -2696,6 +2708,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Research/StagedPreparation/ci-gate-block.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Research/StagedPreparation/compile-cost-block.md",
       "owner": "scribe",
       "surface": "product",
@@ -2745,6 +2769,18 @@
     },
     {
       "path": "tools/StrataLint.Scribe/Research/StagedPreparation/escape-audit-block.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/StagedPreparation/frozen-state-contract-block.md",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -2864,6 +2900,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Research/StagedPreparation/one-builder-commit-block.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Research/StagedPreparation/opr-shape-block.md",
       "owner": "scribe",
       "surface": "product",
@@ -2889,6 +2937,18 @@
     },
     {
       "path": "tools/StrataLint.Scribe/Research/StagedPreparation/reuse-sweep-block.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/StagedPreparation/scoped-doors-block.md",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -2937,6 +2997,18 @@
     },
     {
       "path": "tools/StrataLint.Scribe/Research/StagedPreparation/stageb-body-rules-block.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/StagedPreparation/sync-before-emit-block.md",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -4680,6 +4752,18 @@
     },
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/StageABaseBlockTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/StageBPreparationTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
       "cost": "unmeasured",

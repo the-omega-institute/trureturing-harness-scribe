@@ -9,7 +9,7 @@ internal static class LaneBrief
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly string[] Fields = ["lane", "title", "worktree", "branch", "module", "gid", "target_md", "commit_subject"];
-    private sealed class BriefInputException(string message) : Exception(message);
+    internal sealed class BriefInputException(string message) : Exception(message);
 
     internal static int Run(string[] args, string directory, TextWriter output, TextWriter error)
     {
@@ -69,7 +69,7 @@ internal static class LaneBrief
             throw new BriefInputException("invalid name: " + name);
     }
 
-    private static Dictionary<string, string> ReadSpec(string json)
+    internal static Dictionary<string, string> ReadSpec(string json)
     {
         using var parsed = JsonDocument.Parse(json);
         if (parsed.RootElement.ValueKind != JsonValueKind.Object)

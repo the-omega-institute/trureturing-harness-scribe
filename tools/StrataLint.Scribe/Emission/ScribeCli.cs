@@ -15,6 +15,7 @@ public static class ScribeCli
         "fix-brief-door-base",
         "prepare-stage-briefs",
         "fill-mirror-fixes",
+        "prepare-stage-b",
         "content-check",
         "emit",
         "emit-selected",
@@ -45,6 +46,8 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (command == "prepare-stage-b")
+            return StageBPreparation.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "fill-mirror-fixes")
             return MirrorFindings.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "prepare-stage-briefs")
