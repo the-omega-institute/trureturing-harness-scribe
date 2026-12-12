@@ -32,6 +32,7 @@ public static class ScribeCli
         "lane-from-probe",
         "append-standing",
         "standing-body",
+        "final-ci-body",
         "content-check",
         "emit",
         "emit-selected",
@@ -65,6 +66,8 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (arguments is ["final-ci-body"])
+            return FinalCiBody.Run(input ?? Console.In, output, error);
         if (command is "standing-body" or "append-standing")
             return StandingBody.Run(arguments, workingDirectory, output, error, input ?? Console.In);
         if (command == "lane-from-probe")
