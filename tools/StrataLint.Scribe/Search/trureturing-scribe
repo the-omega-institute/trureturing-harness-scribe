@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+if [ "${0##*/}" = trureturing-search-brief ]; then
+    set -- search-brief "$@"
+fi
+if [ -n "${DOTNET_ROOT:-}" ] && [ -x "$DOTNET_ROOT/dotnet" ]; then
+    exec "$DOTNET_ROOT/dotnet" "${0%/*}/StrataLint.Scribe.dll" "$@"
+fi
+exec dotnet "${0%/*}/StrataLint.Scribe.dll" "$@"
