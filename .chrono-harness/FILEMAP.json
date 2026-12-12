@@ -2588,6 +2588,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Research/LockRetryHead.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Research/MirrorFindings.cs",
       "owner": "scribe",
       "surface": "product",
@@ -2817,6 +2829,18 @@
     },
     {
       "path": "tools/StrataLint.Scribe/Research/StageABaseSections.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/StageARetry/Head.md",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -4628,6 +4652,18 @@
     },
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/LeanReportFixture.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/LockRetryHeadTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
       "cost": "unmeasured",
