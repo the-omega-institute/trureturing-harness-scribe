@@ -24,7 +24,8 @@ public sealed class ScribeCliCommandSetTests
             "lane-from-probe", "lean-inputs", "lock-retry-head", "mirror-fix-continuation",
             "prepare-codex-reviews", "prepare-review-round", "prepare-stage-b", "prepare-stage-briefs",
             "rehead", "resources", "resources release", "resources verify-release", "review-briefs",
-            "rework-brief", "scripts", "search-brief", "split-stage-brief", "stage-b-head", "standing-body",
+            "rework-brief", "scripts", "search-brief", "seat-dispatch-brief", "split-stage-brief",
+            "stage-b-head", "standing-body",
         };
 
         Assert.Equal(
