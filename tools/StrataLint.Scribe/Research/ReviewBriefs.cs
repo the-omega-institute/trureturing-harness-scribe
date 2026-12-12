@@ -10,13 +10,13 @@ internal static class ReviewBriefs
     private const string LocalReply = "Return exactly one result envelope (shape at the end / contract appended).";
     private const string RemoteReply = "Return EXACTLY one JSON object inside a single ```json fence and nothing else (shape at the end); keep the reply under 12,000 characters.";
 
-    internal static int Run(string[] args, string directory, TextWriter output, TextWriter error)
+    internal static int Run(string[] args, string directory, TextWriter output, TextWriter error, string? scratch = null, string? owner = null)
     {
         if (args is not [var lane, var pr, var branch, var worktree, var envelope, var targetFile, var remoteSeat] ||
             args.Any(a => a.StartsWith("--invalid", StringComparison.Ordinal)))
             return Reject(error, 10, "BRIEF_ERROR invalid arguments; see module usage");
 
-        string? scratch = Environment.GetEnvironmentVariable("OP_SCRATCH");
+        scratch ??= Environment.GetEnvironmentVariable("OP_SCRATCH");
         if (string.IsNullOrEmpty(scratch)) return Reject(error, 11, "BRIEF_ERROR OP_SCRATCH required");
         scratch = Path.GetFullPath(scratch, directory);
         if (!Directory.Exists(scratch)) return Reject(error, 11, "BRIEF_ERROR scratch directory missing: " + scratch);
@@ -28,7 +28,7 @@ internal static class ReviewBriefs
 
         try
         {
-            string repository = Environment.GetEnvironmentVariable("SCRIBE_REVIEW_REPOSITORY") ?? directory;
+            string repository = owner ?? Environment.GetEnvironmentVariable("SCRIBE_REVIEW_REPOSITORY") ?? directory;
             string origin = ReadCommand(directory, error, "git", "-C", repository, "remote", "get-url", "origin");
             string slug = Regex.Replace(Regex.Replace(origin, @"^.*github\.com[:/]", ""), @"\.git$", "");
             if (remoteSeat is not ("architecture" or "quality"))

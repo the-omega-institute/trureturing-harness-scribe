@@ -5,6 +5,7 @@
     <AssemblyName>StrataLint.Scribe</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Research/ReviewPreparation/*.md" LogicalName="ReviewPreparation.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Research/ReviewBriefs/*.md" LogicalName="ReviewBriefs.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Research/StagedPreparation/*.md" LogicalName="StagedPreparation.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Research/StageSplit/*.md" LogicalName="StageSplit.%(Filename)%(Extension)" />
