@@ -1,0 +1,33 @@
+using StrataLint.Scribe;
+
+namespace StrataLint.Scribe.Tests;
+
+public sealed class ScribeCliCommandSetTests
+{
+    [Fact]
+    public void ScribeAssemblyHasAnExecutableEntryPoint()
+    {
+        var assembly = typeof(ScribeCli).Assembly;
+        Assert.NotNull(assembly.EntryPoint);
+        using var error = new StringWriter();
+        Assert.Equal("StrataLint.Scribe.ScribeProgram", assembly.EntryPoint.DeclaringType!.FullName);
+    }
+
+    [Fact]
+    public void ImplementedCommandsMatchTheLinkagePinnedSet()
+    {
+        var pinned = new[]
+        {
+            "add-base-blocks", "apply-review-revisions", "codex-search", "content-check", "continuation-head",
+            "emit", "emit-selected", "filemap", "fill-mirror-fixes", "fix-brief-door-base", "lane-brief",
+            "lean-inputs", "lock-retry-head", "prepare-codex-reviews", "prepare-review-round",
+            "prepare-stage-b", "prepare-stage-briefs", "rehead", "resources", "resources release",
+            "resources verify-release", "review-briefs", "rework-brief", "scripts", "search-brief",
+            "split-stage-brief", "stage-b-head",
+        };
+
+        Assert.Equal(
+            pinned.OrderBy(static v => v, StringComparer.Ordinal),
+            ScribeCli.ImplementedCommands.OrderBy(static v => v, StringComparer.Ordinal));
+    }
+}
