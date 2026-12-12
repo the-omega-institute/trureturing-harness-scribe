@@ -123,13 +123,28 @@ internal static class StagedPreparation
     internal static bool IsName(string name) => name is not ("" or "." or "..") &&
         name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
 
-    private static string PhysicalPath(string path)
+    internal static string PhysicalPath(string path) => PhysicalPath(path, new HashSet<string>(StringComparer.Ordinal));
+
+    private static string PhysicalPath(string path, HashSet<string> links)
     {
         string resolved = Path.GetPathRoot(path)!;
         foreach (string part in path[resolved.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
         {
-            var directory = new DirectoryInfo(Path.Combine(resolved, part));
-            resolved = directory.ResolveLinkTarget(true)?.FullName ?? directory.FullName;
+            if (part == ".") continue;
+            if (part == "..")
+            {
+                resolved = Path.GetDirectoryName(resolved) ?? resolved;
+                continue;
+            }
+            var entry = new FileInfo(Path.Combine(resolved, part));
+            if (entry.LinkTarget is not string target)
+            {
+                resolved = entry.FullName;
+                continue;
+            }
+            if (!links.Add(entry.FullName)) throw new IOException("symbolic link loop at " + entry.FullName);
+            resolved = PhysicalPath(Path.Combine(resolved, target), links);
+            links.Remove(entry.FullName);
         }
         return resolved;
     }

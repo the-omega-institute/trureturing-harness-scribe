@@ -2516,6 +2516,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Research/ContinuationInputs.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Research/LaneBrief.cs",
       "owner": "scribe",
       "surface": "product",
@@ -2589,6 +2601,42 @@
     },
     {
       "path": "tools/StrataLint.Scribe/Research/LockRetryHead.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/MirrorContinuation.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/MirrorContinuation/Implementation.md",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Research/MirrorContinuation/Mirror.md",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -4676,6 +4724,18 @@
     },
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/MarkdownWriterTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/MirrorContinuationTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
       "cost": "unmeasured",
