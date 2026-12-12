@@ -23,6 +23,7 @@ public static class ScribeCli
         "prepare-review-round",
         "prepare-codex-reviews",
         "rework-brief",
+        "continuation-head",
         "content-check",
         "emit",
         "emit-selected",
@@ -56,6 +57,8 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(error);
 
         var command = arguments.Count == 0 ? string.Empty : arguments[0];
+        if (command == "continuation-head")
+            return ContinuationHead.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "rework-brief")
             return ReworkBrief.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "prepare-codex-reviews")

@@ -5,6 +5,7 @@
     <AssemblyName>StrataLint.Scribe</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Research/Continuation/*.md" LogicalName="Continuation.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Research/ReworkBrief/*.md" LogicalName="ReworkBrief.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Research/ReviewPreparation/*.md" LogicalName="ReviewPreparation.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Research/ReviewBriefs/*.md" LogicalName="ReviewBriefs.%(Filename)%(Extension)" />

@@ -123,6 +123,13 @@ internal static class StageBPreparation
         path = "";
         if (!Regex.IsMatch(id, @"\A[0-9a-f]{24}\z"))
             return Reject(error, 16, "PIPELINE_DATA_ERROR invalid flight id");
+        path = LatestResult(flights, id) ?? "";
+        return path.Length > 0 ? 0 : Reject(error, 11, $"PIPELINE_INPUT_MISSING {role} result {id}");
+    }
+
+    internal static string? LatestResult(string flights, string id)
+    {
+        string path = "";
         string folder = Path.Combine(flights,id);
         BigInteger newest = -1;
         if (Directory.Exists(folder))
@@ -130,10 +137,11 @@ internal static class StageBPreparation
             foreach (string attempt in Directory.EnumerateDirectories(folder, "attempt-*"))
             {
                 string number = Path.GetFileName(attempt)["attempt-".Length..];
-                if (number.Length == 0 || !number.All(char.IsAsciiDigit)) continue;
+                if (number.Length == 0 || number.EnumerateRunes().Any(r => Rune.GetUnicodeCategory(r) != UnicodeCategory.DecimalDigitNumber)) continue;
                 string candidate = Path.Combine(attempt, "result.json");
                 if (!File.Exists(candidate)) continue;
-                var parsed = BigInteger.Parse(number,CultureInfo.InvariantCulture);
+                BigInteger parsed = 0;
+                foreach (Rune rune in number.EnumerateRunes()) parsed = parsed * 10 + (int)Rune.GetNumericValue(rune);
                 if (parsed > newest || (parsed == newest && string.CompareOrdinal(candidate,path) > 0))
                 {
                     newest = parsed;
@@ -141,7 +149,7 @@ internal static class StageBPreparation
                 }
             }
         }
-        return path.Length > 0 ? 0 : Reject(error, 11, $"PIPELINE_INPUT_MISSING {role} result {id}");
+        return path.Length == 0 ? null : path;
     }
 
     private static string Verdict(JsonElement conclusion) => MirrorFindings.PythonText(
