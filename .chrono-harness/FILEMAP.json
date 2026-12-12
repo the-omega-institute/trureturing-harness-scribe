@@ -2912,6 +2912,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Research/SearchSections.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Research/SeatDispatchBrief.cs",
       "owner": "scribe",
       "surface": "product",
@@ -5292,6 +5304,18 @@
     },
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/SearchExclusionsTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/SearchSectionsTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
       "cost": "unmeasured",
