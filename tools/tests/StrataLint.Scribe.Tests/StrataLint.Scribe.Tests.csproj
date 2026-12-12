@@ -2,10 +2,17 @@
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <RendererCorpusDigest Condition="'$(RendererCorpusDigest)' == ''">Projection/RendererCorpus.sha256</RendererCorpusDigest>
+    <GenerateProgramFile>false</GenerateProgramFile>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>true</UseAppHost>
     <RootNamespace>StrataLint.Scribe.Tests</RootNamespace>
     <AssemblyName>StrataLint.Scribe.Tests</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="$(RendererCorpusDigest)" LogicalName="StrataLint.Scribe.Tests.RendererCorpus.sha256" />
+    <ProjectReference Include="../../TestSupport/StrataLint.RegistrationTestSupport/StrataLint.RegistrationTestSupport.csproj" />
+    <ProjectReference Include="../../TestSupport/StrataLint.TestSupport/StrataLint.TestSupport.csproj" />
     <ProjectReference Include="../../StrataLint.Scribe/StrataLint.Scribe.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
