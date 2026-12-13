@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using StrataLint.Engine;
 
 namespace StrataLint.Scribe;
@@ -77,14 +78,18 @@ internal static class SelectedEmission
                 return 2;
             }
 
-            foreach (var target in new[] { "lean-report-prepare", "lean-report-scoped" })
+            var report = FindReusableReport(root, modules);
+            if (report is null)
             {
-                var status = RunChild(root, "make", [target, "LEAN_TARGETS=" + targets], execute: execute);
-                if (status != 0) return status;
+                foreach (var target in new[] { "lean-report-prepare", "lean-report-scoped" })
+                {
+                    var status = RunChild(root, "make", [target, "LEAN_TARGETS=" + targets], execute: execute);
+                    if (status != 0) return status;
+                }
+                report = Path.Combine(root, ".lake/build/stratalint/scoped-lean-report.json");
             }
 
             var consumer = Path.Combine(root, "tools/scripts/report/report-consumer.sh");
-            var report = Path.Combine(root, ".lake/build/stratalint/scoped-lean-report.json");
             var invocation = StartInfo(root, consumer, ["--role", "scribe-consumer", "--report", report,
                 "--targets", targets, "--", "dotnet", typeof(ScribeCli).Assembly.Location,
                 "emit", "--paths-from", manifest, "--scoped"]);
@@ -133,8 +138,44 @@ internal static class SelectedEmission
         }
     }
 
-    // The nested report targets install both packages. The consumer starts later
-    // and needs the same producer and Reg interface as the verified report.
+    private static string? FindReusableReport(string root, IReadOnlyList<string> modules)
+    {
+        var configured = Environment.GetEnvironmentVariable("STRATALINT_LEAN_REPORT");
+        if (string.IsNullOrWhiteSpace(configured)) return null;
+
+        // This sidecar only selects a candidate. The consumer verifies the bundle
+        // snapshot against the independently selected live roots before rendering.
+        try
+        {
+            var report = Path.GetFullPath(configured, root);
+            var provenance = report + ".provenance.json";
+            if (new FileInfo(report).Length == 0 || new FileInfo(provenance).Length == 0) return null;
+
+            using var stream = File.OpenRead(provenance);
+            using var json = JsonDocument.Parse(stream, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            var document = json.RootElement;
+            if (document.ValueKind != JsonValueKind.Object
+                || !document.TryGetProperty("schema", out var schema) || schema.ValueKind != JsonValueKind.String
+                || !schema.ValueEquals("stratalint-scoped-lean-report-provenance-v1")
+                || !document.TryGetProperty("inputs", out var inputs) || inputs.ValueKind != JsonValueKind.Object
+                || !inputs.TryGetProperty("schema", out var inputSchema) || inputSchema.ValueKind != JsonValueKind.String
+                || !inputSchema.ValueEquals(RawLeanReportArtifact.ScopedSchema)
+                || !inputs.TryGetProperty("scope", out var scope) || scope.ValueKind != JsonValueKind.Object
+                || !scope.TryGetProperty("roots", out var roots) || roots.ValueKind != JsonValueKind.Array)
+                return null;
+
+            var reportRoots = roots.EnumerateArray()
+                .Select(static entry => entry.ValueKind == JsonValueKind.String ? entry.GetString() : null);
+            return reportRoots.SequenceEqual(modules, StringComparer.Ordinal) ? report : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or ArgumentException or JsonException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    // The consumer needs the installed producer and Reg interface used to prepare the report.
     internal static int BindReportConsumer(string root, ProcessStartInfo consumer,
         Func<ProcessStartInfo, Stream?, int>? execute = null)
     {
