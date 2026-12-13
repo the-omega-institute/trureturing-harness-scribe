@@ -77,14 +77,22 @@ internal static class SelectedEmission
                 return 2;
             }
 
-            foreach (var target in new[] { "lean-report-prepare", "lean-report-scoped" })
+            var report = Environment.GetEnvironmentVariable("STRATALINT_LEAN_REPORT");
+            if (string.IsNullOrWhiteSpace(report))
             {
-                var status = RunChild(root, "make", [target, "LEAN_TARGETS=" + targets], execute: execute);
-                if (status != 0) return status;
+                foreach (var target in new[] { "lean-report-prepare", "lean-report-scoped" })
+                {
+                    var status = RunChild(root, "make", [target, "LEAN_TARGETS=" + targets], execute: execute);
+                    if (status != 0) return status;
+                }
+                report = Path.Combine(root, ".lake/build/stratalint/scoped-lean-report.json");
+            }
+            else
+            {
+                report = Path.GetFullPath(report, root);
             }
 
             var consumer = Path.Combine(root, "tools/scripts/report/report-consumer.sh");
-            var report = Path.Combine(root, ".lake/build/stratalint/scoped-lean-report.json");
             var invocation = StartInfo(root, consumer, ["--role", "scribe-consumer", "--report", report,
                 "--targets", targets, "--", "dotnet", typeof(ScribeCli).Assembly.Location,
                 "emit", "--paths-from", manifest, "--scoped"]);
@@ -133,8 +141,7 @@ internal static class SelectedEmission
         }
     }
 
-    // The nested report targets install both packages. The consumer starts later
-    // and needs the same producer and Reg interface as the verified report.
+    // The consumer needs the installed producer and Reg interface used to prepare the report.
     internal static int BindReportConsumer(string root, ProcessStartInfo consumer,
         Func<ProcessStartInfo, Stream?, int>? execute = null)
     {

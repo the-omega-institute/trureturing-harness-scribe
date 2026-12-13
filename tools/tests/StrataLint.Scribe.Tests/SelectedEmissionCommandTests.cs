@@ -698,12 +698,15 @@ public sealed class SelectedEmissionCommandTests
     }
 
     [Theory]
-    [InlineData(false, null)]
-    [InlineData(false, "chosen-base")]
-    [InlineData(true, "ignored-base")]
-    public void WaitsForSelectorBeforePreparingAndRetainsManifestUntilConsumerCompletes(bool supplied, string? revision)
+    [InlineData(false, null, null)]
+    [InlineData(false, "chosen-base", null)]
+    [InlineData(true, "ignored-base", null)]
+    [InlineData(true, "ignored-base", " ")]
+    public void WaitsForSelectorBeforePreparingAndRetainsManifestUntilConsumerCompletes(
+        bool supplied, string? revision, string? report)
     {
         using var fixture = new Commands(supplied, revision);
+        Environment.SetEnvironmentVariable("STRATALINT_LEAN_REPORT", report);
         Assert.Equal(0, fixture.Run());
         Assert.Equal(supplied ? ["test", "test", "dotnet", "make", "make", "consumer"]
             : ["git", "git", "dotnet", "make", "make", "consumer"], fixture.Calls);
@@ -712,22 +715,43 @@ public sealed class SelectedEmissionCommandTests
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("\n")]
-    [InlineData("D5.One\n\nD5.Two\n")]
-    [InlineData("D5.Two\nD5.One\n")]
-    [InlineData("D5.One\nD5.One\n")]
-    [InlineData("D5.One D5.Two\n")]
-    [InlineData("D5/One\n")]
-    [InlineData("../Outside\n")]
-    [InlineData("D5.One\0\n")]
-    [InlineData("make: restored\nD5.One\n")]
-    public void RejectsMalformedOrEmptySelectorOutputBeforeMake(string output)
+    [InlineData("delivery", false, 0)]
+    [InlineData("delivery", true, 0)]
+    [InlineData("mismatched scope", false, 23)]
+    [InlineData("stale bytes", false, 24)]
+    [InlineData("renderer failure", false, 47)]
+    public void SendsRequestedReportAndLiveScopeToConsumerWithoutProducing(string bundle, bool absolute, int status)
+    {
+        using var fixture = new Commands(supplied: true);
+        var relative = Path.Combine(".lake", bundle + " report.json");
+        fixture.ExpectedReport = Path.Combine(fixture.Root, relative);
+        Environment.SetEnvironmentVariable("STRATALINT_LEAN_REPORT", absolute ? fixture.ExpectedReport : relative);
+        fixture.ConsumerStatus = status;
+
+        Assert.Equal(status, fixture.Run());
+        Assert.Equal(["test", "test", "dotnet", "consumer"], fixture.Calls);
+        Assert.True(File.Exists(fixture.Manifest));
+    }
+
+    [Theory]
+    [InlineData("", null)]
+    [InlineData("", "delivery report.json")]
+    [InlineData("\n", null)]
+    [InlineData("D5.One\n\nD5.Two\n", null)]
+    [InlineData("D5.Two\nD5.One\n", null)]
+    [InlineData("D5.One\nD5.One\n", null)]
+    [InlineData("D5.One D5.Two\n", null)]
+    [InlineData("D5/One\n", null)]
+    [InlineData("../Outside\n", null)]
+    [InlineData("D5.One\0\n", null)]
+    [InlineData("make: restored\nD5.One\n", null)]
+    public void RejectsMalformedOrEmptySelectorOutputBeforeReportUse(string output, string? report)
     {
         using var fixture = new Commands();
+        Environment.SetEnvironmentVariable("STRATALINT_LEAN_REPORT", report);
         fixture.Selection = Encoding.UTF8.GetBytes(output);
         Assert.Equal(2, fixture.Run());
-        Assert.DoesNotContain("make", fixture.Calls);
+        Assert.Equal(["git", "git", "dotnet"], fixture.Calls);
         Assert.False(File.Exists(fixture.Manifest));
         Assert.NotEmpty(fixture.Error.ToString());
     }
@@ -867,7 +891,7 @@ public sealed class SelectedEmissionCommandTests
     {
         private static readonly string[] Variables = ["PATHS", "BASE", "TRURETURING_REG_CONFIG_DIR",
             "STRATALINT_LEAN_PRODUCER_DLL", "TRURETURING_REG_MANIFEST", "TRURETURING_INTERFACE_INVENTORY",
-            "SCRIBE_LEAN_INTERFACE_INVENTORY", "SCRIBE_TEST_INHERITED"];
+            "SCRIBE_LEAN_INTERFACE_INVENTORY", "STRATALINT_LEAN_REPORT", "SCRIBE_TEST_INHERITED"];
         private readonly Dictionary<string, string?> previous = Variables.ToDictionary(name => name, Environment.GetEnvironmentVariable);
         private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("scribe command boundary ");
         private readonly bool supplied;
@@ -878,6 +902,8 @@ public sealed class SelectedEmissionCommandTests
         internal List<string> Calls { get; } = [];
         internal StringWriter Error { get; } = new();
         internal string Manifest { get; set; } = "";
+        internal string ExpectedReport { get; set; }
+        internal int ConsumerStatus { get; set; }
         internal int? FailAt { get; set; }
         internal int? SpawnError { get; set; }
         internal int? InvalidPathAt { get; set; }
@@ -888,6 +914,7 @@ public sealed class SelectedEmissionCommandTests
         {
             this.supplied = supplied; this.revision = revision; this.bindings = bindings;
             this.config = config is null ? Path.Combine(root.FullName, ".config", "mise", "conf.d") : Path.Combine(root.FullName, config);
+            ExpectedReport = Path.Combine(root.FullName, ".lake/build/stratalint/scoped-lean-report.json");
             File.WriteAllText(Path.Combine(root.FullName, "global.json"), "{}");
             Directory.CreateDirectory(Path.Combine(root.FullName, "Blueprint"));
             foreach (var name in Variables) Environment.SetEnvironmentVariable(name, null);
@@ -983,7 +1010,7 @@ public sealed class SelectedEmissionCommandTests
                     {
                         Assert.Equal("consumer", program);
                         Assert.Equal(Path.Combine(root.FullName, "tools/scripts/report/report-consumer.sh"), start.FileName);
-                        Assert.Equal(["--role", "scribe-consumer", "--report", Path.Combine(root.FullName, ".lake/build/stratalint/scoped-lean-report.json"),
+                        Assert.Equal(["--role", "scribe-consumer", "--report", ExpectedReport,
                             "--targets", "D5.One D5.Two", "--", "dotnet", typeof(ScribeCli).Assembly.Location, "emit", "--paths-from", Manifest, "--scoped"], args);
                         Assert.Equal(bindings ? Path.Combine(root.FullName, "package", "managed", "StrataLint.Lean.dll") : "explicit producer", start.Environment["STRATALINT_LEAN_PRODUCER_DLL"]);
                         Assert.Equal(bindings ? Path.Combine(root.FullName, "manifest") : "explicit manifest", start.Environment["TRURETURING_REG_MANIFEST"]);
@@ -993,7 +1020,8 @@ public sealed class SelectedEmissionCommandTests
                 }
             }
             // Returning from this boundary represents a drained and exited child.
-            return position == FailAt ? 37 : 0;
+            if (position == FailAt) return 37;
+            return program == "consumer" ? ConsumerStatus : 0;
         }
 
         public void Dispose()
