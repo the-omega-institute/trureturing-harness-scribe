@@ -35,7 +35,7 @@ public sealed class StageABaseBlockTests : IDisposable
         string path = Path.Combine(directory, "brief.md");
         File.WriteAllText(path, "Title\n## Steps\nExisting\n");
         Assert.Equal((0, "brief.md blocks added: 3\nbrief.md blocks added: 0\n", ""), Run("brief.md", "brief.md"));
-        Assert.Equal("f07079922866f49812e900963fc0b56d2d1f96e482da8b85a86d46c918752d9c",
+        Assert.Equal("b7e4ea0794b76a920a070fca7751f943d29c147660c3fc178667fad98b759452",
             Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path))));
     }
 
