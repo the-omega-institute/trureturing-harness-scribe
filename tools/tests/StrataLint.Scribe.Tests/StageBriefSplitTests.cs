@@ -31,13 +31,13 @@ public sealed class StageBriefSplitTests : IDisposable
         string folder = Path.Combine(root, "scratch", "briefs");
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "impl-op-w1-a.md"), "# Probe (probe-verified; deposit; open the PR, no auto-merge)\n\n## Steps\n1. Run\n5. **Deposit** once\n7. `git push\n## Result envelope\nend\n");
-        Assert.Equal((0, "stageA 4719 stageB 10609 mirror-check 8711\n", ""),
+        Assert.Equal((0, "stageA 4719 stageB 10609 mirror-check 9198\n", ""),
             Run("scratch", "a", "/visible/worktree", "lane/alpha", "D5/Sample"));
         var expected = new Dictionary<string, string>
         {
             ["impl-op-w1-a.stageA.md"] = "ec9d8e059ed351ce60a6256de83d7bab34fb96a9ebfdee1510747622c9c6a7b7",
             ["impl-op-w1-a.stageB.md"] = "3d1081cd2769ec90b2b6cb16a9a6fddd042be7576367e0a8600c21cea83aa8bf",
-            ["mirror-check-a.md"] = "19c4bc2717819c056828ce711f78240b7b408cfc765a21fc4cc972b77bd931f9"
+            ["mirror-check-a.md"] = "bb7c6056040bd64a143a4608df70d7acaddd2fa1b0f9fe83fa2e8b2aa2297ddb"
         };
         foreach (var (file, digest) in expected)
             Assert.Equal(digest, Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(folder, file)))));

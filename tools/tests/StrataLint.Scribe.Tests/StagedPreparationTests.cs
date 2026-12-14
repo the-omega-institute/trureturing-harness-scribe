@@ -57,10 +57,10 @@ public sealed class StagedPreparationTests : IDisposable
         Assert.Contains("mirror-check-sample.md unchanged moving_ref_left 0\n", result.Output);
         var expected = new Dictionary<string, string>
         {
-            ["impl-op-w1-sample.md"] = "b03def3b44fa1588fe7052df79b4ef1a1fac3d3138698d964618699d94887404",
-            ["impl-op-w1-sample.stageA.md"] = "8c89d91670b27692580e1d3ad08b6c138e34c20ae8a7019140fa0ad6574a4a17",
-            ["impl-op-w1-sample.stageB.md"] = "455dd68a757b5032e18b503f111e1455d72048fe6d87d506d7fcb4f0fb40ef4d",
-            ["mirror-check-sample.md"] = "0abb498b75b2f6a65cbfbdff38093ed6c4fce9bbc3a46a71356947ccac79950a",
+            ["impl-op-w1-sample.md"] = "5d10a4396f25ba033e8d68ddc884a44583b2bda13550648da26abe4f2c775cd4",
+            ["impl-op-w1-sample.stageA.md"] = "3b21de0c76a9048818ef9d8998a5df0ce05402c264a1e3693404a022532a334e",
+            ["impl-op-w1-sample.stageB.md"] = "b0d7e3d66d3de45a748c80eff25e4f3c1cd2aeead54f29408888ea6bf42f8aa4",
+            ["mirror-check-sample.md"] = "d059a5695aa87becdc890047c92d3e76b7d233d3e834d30ce034ec6ad5d3d3d9",
         };
         foreach (var pair in expected)
         {

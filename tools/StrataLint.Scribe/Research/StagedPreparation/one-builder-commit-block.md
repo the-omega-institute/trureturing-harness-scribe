@@ -9,7 +9,7 @@
 
 The freeze tools read the working tree (CLAUDE.md §6.1), so do **not** commit between doors:
 1. Commit the Phase A source (Lean, Scribe, Library note) first, as its own content commit.
-2. Run the owner re-pins, the supporting `ledger-align --add`, and the settling `make deposit-uncovered` in sequence on the working tree.
+2. Run the owner re-pins, the supporting `make research-ledger-add`, and the settling `make deposit-uncovered` in sequence on the working tree.
 3. Then run `git status --short` and `git diff --check`, stage everything, and create **one** builder commit with the door output.
 
 Never split the door output across commits.

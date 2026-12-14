@@ -7,6 +7,6 @@ The pre-freeze mirror (`{{envelope}}`, verdict reject) found {{count}} blocking 
 {{items}}
 3. **Touched frozen owners.** A touched frozen owner may differ from `origin/dev` only by removed `private` keywords, moved definitions and required diagnostic deletions: no comment, label or audit-sentence edits in it (audit disclosures live in the new modules, the dossier and the PR body). Check with `git diff origin/dev -- <owner>`.
 4. **Self-sweep.** Run the self-sweep below over every declaration this delivery adds or edits, and apply every hit.
-5. **Verify every touched module**, each with EXIT: `make lean LEAN_TARGETS="<every module the delivery changes or adds>"`{{owners}}; `header-check.sh` for every new module; `#print axioms result` in scratch; the Scribe build and `FormulaCorpusInventoryTests`.
+5. **Verify every touched module**, each with EXIT: `make lean LEAN_TARGETS="<every module the delivery changes or adds>"`{{owners}}; `test -s Meta/research-header-check/mise.toml && MISE_ACTIVATE_AGGRESSIVE=1 mise --quiet -C Meta/research-header-check exec http:trureturing-admission -- /usr/bin/env -C "$PWD" trureturing-admission header-check "$MOD.lean"` for every new module; `#print axioms result` in scratch; the Scribe build and `FormulaCorpusInventoryTests`.
 6. **Stop.** Leave the delivery uncommitted. Stop with `verdict: mirror-ready` and the usual Stage A envelope, including the self-sweep table. Run no freeze door, commit or push.
 
