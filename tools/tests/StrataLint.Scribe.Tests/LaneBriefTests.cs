@@ -38,9 +38,9 @@ public sealed class LaneBriefTests : IDisposable
             {"lane":"demo","title":"A π proof 🤖","branch":"lane/math/sample","worktree":"/tmp/lane x",
              "module":"D5/Test/Term","gid":"D5/Test/Term.result","target_md":"Target π\n","commit_subject":"Deposit 🙂"}
             """);
-        Assert.Equal((0, "scratch/briefs/impl-op-w1-demo.md 40254\n", ""), Run("./scratch///", "spec.json"));
+        Assert.Equal((0, "scratch/briefs/impl-op-w1-demo.md 40337\n", ""), Run("./scratch///", "spec.json"));
         byte[] raw = File.ReadAllBytes(Path.Combine(folder, "impl-op-w1-demo.md"));
-        Assert.Equal("0d880028c3ddd493e3de970682d7c7a132b08c817339848d1d5dcf513cf4c546",
+        Assert.Equal("f7d557c86a4611777e017e824ee676aa3874ccc5f9349993457eae323c2ff100",
             Convert.ToHexStringLower(SHA256.HashData(raw)));
     }
 

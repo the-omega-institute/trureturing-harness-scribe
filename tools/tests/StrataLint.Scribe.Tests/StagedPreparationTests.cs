@@ -57,8 +57,8 @@ public sealed class StagedPreparationTests : IDisposable
         Assert.Contains("mirror-check-sample.md unchanged moving_ref_left 0\n", result.Output);
         var expected = new Dictionary<string, string>
         {
-            ["impl-op-w1-sample.md"] = "5d10a4396f25ba033e8d68ddc884a44583b2bda13550648da26abe4f2c775cd4",
-            ["impl-op-w1-sample.stageA.md"] = "3b21de0c76a9048818ef9d8998a5df0ce05402c264a1e3693404a022532a334e",
+            ["impl-op-w1-sample.md"] = "e12c87c2cde6b212ac7afc7e7f2a2cd74604354cf7407b807b33a1b840e88389",
+            ["impl-op-w1-sample.stageA.md"] = "c4d73223bbb37d82f98cc7d68066bf1fa42cb46f6ad6a52a4def7816026378e1",
             ["impl-op-w1-sample.stageB.md"] = "b0d7e3d66d3de45a748c80eff25e4f3c1cd2aeead54f29408888ea6bf42f8aa4",
             ["mirror-check-sample.md"] = "d059a5695aa87becdc890047c92d3e76b7d233d3e834d30ce034ec6ad5d3d3d9",
         };
