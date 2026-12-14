@@ -144,6 +144,10 @@ mod tests {
                 1430,
             ),
             (
+                "dda12fabcfe9bc904e47489f87f98cc5d9f4c30ac4a7fe6473b1991ed7fdb2df",
+                1166,
+            ),
+            (
                 "6b6e33a039e1e3bfd35a9003b2932cb3295c27254fd8851309d33158c3b146b0",
                 1430,
             ),
