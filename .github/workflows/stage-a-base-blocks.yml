@@ -46,7 +46,7 @@ jobs:
           dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj \
             --no-build -c Release --filter 'FullyQualifiedName~StageABaseBlockTests'
           tar -czf "$RUNNER_TEMP/trureturing-scribe-stage-a-$PACKAGE_PLATFORM.tar.gz" -C "$package" .
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: trureturing-scribe-stage-a-${{ matrix.platform }}
           path: ${{ runner.temp }}/trureturing-scribe-stage-a-${{ matrix.platform }}.tar.gz
