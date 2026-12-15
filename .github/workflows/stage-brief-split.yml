@@ -66,7 +66,7 @@ jobs:
           dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj \
             --no-build -c Release --filter 'FullyQualifiedName~StageBriefSplitTests|FullyQualifiedName~BriefDoorBaseTests|FullyQualifiedName~StagedPreparationTests|FullyQualifiedName~MirrorFindingsTests|FullyQualifiedName~StageBPreparationTests|FullyQualifiedName~ReviewBriefsTests|FullyQualifiedName~ReviewRevisionsTests|FullyQualifiedName~ReviewPreparationTests|FullyQualifiedName~ReworkBriefTests|FullyQualifiedName~ContinuationHeadTests|FullyQualifiedName~ReheadTests|FullyQualifiedName~StageBHeadTests|FullyQualifiedName~LockRetryHeadTests|FullyQualifiedName~MirrorContinuationTests|FullyQualifiedName~SearchExclusionsTests|FullyQualifiedName~ProbeLaneTests|FullyQualifiedName~StandingBodyTests|FullyQualifiedName~FinalCiBodyTests|FullyQualifiedName~SeatDispatchBriefTests|FullyQualifiedName~SearchSectionsTests|FullyQualifiedName~SeatRecoveryBriefTests'
           tar -czf "$RUNNER_TEMP/trureturing-scribe-stage-split-$PACKAGE_PLATFORM.tar.gz" -C "$package" .
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: trureturing-scribe-stage-split-${{ matrix.platform }}
           path: ${{ runner.temp }}/trureturing-scribe-stage-split-${{ matrix.platform }}.tar.gz
