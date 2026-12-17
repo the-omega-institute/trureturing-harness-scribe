@@ -3,8 +3,16 @@ name = "trureturing-truth-export"
 version = "0.1.0"
 edition = "2021"
 publish = false
+default-run = "trureturing-truth-export"
+
+[[bin]]
+name = "truth-verify"
+path = "src/verify/main.rs"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)"] }

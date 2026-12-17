@@ -31,7 +31,7 @@ def verify(assets, verifier, expected):
                 shutil.copyfileobj(source, output)
         if (root / record_name).read_bytes() != record:
             raise ValueError("the separate publication record differs from the bundled record")
-        subprocess.run(["dotnet", verifier, root, digest], check=True)
+        subprocess.run([verifier, root, digest], check=True)
     return hashlib.sha256(record).hexdigest()
 
 
