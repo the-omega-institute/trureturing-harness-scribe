@@ -26,7 +26,14 @@ jobs:
           mkdir "$bundle"
           tar -xzf "$RUNNER_TEMP/truth.tar.gz" -C "$bundle"
           verifier="$PWD/tools/Truth.Verify/bin/Release/net10.0/Truth.Verify.dll"
+          target="$RUNNER_TEMP/native-verification"
+          manifest=tools/truth-export/Cargo.toml
+          cargo +1.95.0 test --locked --release --manifest-path "$manifest" --target-dir "$target" --bin truth-verify
+          cargo +1.95.0 build --locked --release --manifest-path "$manifest" --target-dir "$target" --bin truth-verify
+          native="$target/release/truth-verify"
+          python3 -I -B tests/truth_verify.py "$native" "$verifier"
           dotnet "$verifier" "$bundle" "sha256:$digest"
+          "$native" "$bundle" "sha256:$digest"
           for case in missing duplicate changed; do
             candidate="$RUNNER_TEMP/$case"
             cp -al "$bundle" "$candidate"
@@ -39,6 +46,9 @@ jobs:
                 rm "$candidate/blueprint-index.v1.json"
                 echo 'changed bytes' > "$candidate/blueprint-index.v1.json" ;;
             esac
+            status=0
+            "$native" "$candidate" "sha256:$digest" || status=$?
+            test "$status" = 2
             status=0
             dotnet "$verifier" "$candidate" "sha256:$digest" || status=$?
             test "$status" -eq 2
