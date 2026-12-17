@@ -8,6 +8,53 @@ namespace StrataLint.Scribe.Tests;
 public sealed class RetiredToolsInventoryTests
 {
     [Theory]
+    [InlineData("matching")]
+    [InlineData("changed-mode")]
+    [InlineData("missing-source")]
+    [InlineData("explicit-source")]
+    [InlineData("unregistered")]
+    [InlineData("registration-change")]
+    [InlineData("indexed-absent")]
+    [InlineData("not-retired")]
+    [InlineData("rejected")]
+    public void PlannerOffersOnlyAuthenticatedSyntheticRemovals(string scenario)
+    {
+        const string path = "tools/lean-inspector/Inspector.lean";
+        string[] bindings = [PublishedLeanProject.ProfilePath, PublishedLeanProject.ManifestPath,
+            PublishedLeanProject.InspectorModulesManifest, ReportProducerScope.InputManifest];
+        var entries = bindings.Select(name => RawRepositoryEntry.FromText(name, name)).ToList();
+        var inventory = bindings.Select(name => new RepositoryPathInventoryEntry(name, "100644", "regular",
+            scenario == "changed-mode" ? "100755" : "100644", null)).ToList();
+        if (scenario == "indexed-absent") inventory.Add(new(path, "100644", "absent", null, null));
+        RepositorySnapshot Decode() => Assert.IsType<SnapshotDecodeOutcome.Decoded>(
+            SnapshotDecoder.Decode(RawRepositorySnapshot.Create(entries, [.. inventory]))).Snapshot;
+        var snapshot = Decode();
+        if (scenario != "missing-source") entries.Add(RawRepositoryEntry.FromText(path, "import Lean"));
+        var files = new HashSet<string> { path };
+        var project = new PublishedLeanProject.Inputs(new HashSet<string>(), new Dictionary<string, IReadOnlySet<string>>(),
+            Decode(), scenario == "unregistered" ? null : files, null);
+        var changes = RawChangeSet.Create(scenario == "registration-change" ? [path, bindings[0]] : [path]);
+        var calls = 0;
+        bool Decide(string root, IReadOnlyList<string> args)
+        {
+            calls++;
+            Assert.Equal("host", root);
+            Assert.Equal("unchanged", args[0]);
+            Assert.Equal("digest", args[1]);
+            Assert.Equal(64, args[2].Length);
+            Assert.Equal(scenario == "missing-source" ? "partial" : "complete", args[3]);
+            Assert.Equal("1", args[4]);
+            return scenario == "matching";
+        }
+        var retained = RetiredToolsInventory.UnchangedModules("host",
+            scenario == "not-retired" ? null : "digest", snapshot, project, changes,
+            scenario == "explicit-source" ? [path] : [ToolsRelease.PinPath], Decide);
+        Assert.Equal(scenario is "matching" or "rejected" or "missing-source" ? 1 : 0, calls);
+        Assert.Same(scenario == "matching" ? files : null, retained);
+        Assert.True(changes.ContainsPath(path));
+    }
+
+    [Theory]
     [InlineData("Meta/tools-release.json")]
     [InlineData("build/tools-releases/archive.tar.gz")]
     public void PlannerAcceptsMissingPathsThroughPlainOrLinkedDirectories(string relativePath)

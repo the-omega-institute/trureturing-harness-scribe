@@ -90,7 +90,7 @@ internal sealed class ToolsRelease
     }
 
     internal static IEnumerable<(string Path, RawChangeKind Kind)> PlannerChanges(string root, string revision,
-        Func<string, bool, ImmutableArray<string>?> removedMembers)
+        Func<string, bool, ImmutableArray<string>?> removedMembers, Action<string>? observeBase = null)
     {
         RequireFullRevision(revision);
         var previous = GitRepositorySnapshotReader.ReadRevision(root, revision, ["tools"],
@@ -99,6 +99,7 @@ internal sealed class ToolsRelease
         {
             RequireNoTrackedTools(previous);
             var digest = ReadDigest(pin.Bytes.AsMemory());
+            observeBase?.Invoke(digest);
             var archive = ArchivePath(root, digest);
             if (IsPlannerPathAbsent(Path.Combine(root, PinPath)) && IsPlannerPathAbsent(archive))
             {

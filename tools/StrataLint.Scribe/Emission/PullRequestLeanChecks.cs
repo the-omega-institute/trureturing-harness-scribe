@@ -36,13 +36,14 @@ internal static class PullRequestLeanChecks
         };
     }
 
-    internal static ImmutableArray<string> ExpandReleasePaths(string root, ImmutableArray<string> paths, string? baseRevision)
+    internal static ImmutableArray<string> ExpandReleasePaths(string root, ImmutableArray<string> paths, string? baseRevision,
+        Action<string>? observeBase = null)
     {
         if (!paths.Contains(ToolsRelease.PinPath)) return paths;
         if (baseRevision is null) throw new InvalidDataException("a tools release change requires a base commit");
         return [.. paths.Where(path => !ToolsRelease.IsTool(path)),
             .. ToolsRelease.PlannerChanges(root, baseRevision,
-                (digest, hasCurrentTools) => RetiredToolsInventory.Read(root, digest, hasCurrentTools))
+                (digest, hasCurrentTools) => RetiredToolsInventory.Read(root, digest, hasCurrentTools), observeBase)
                 .Select(change => change.Path)];
     }
 
@@ -55,10 +56,12 @@ internal static class PullRequestLeanChecks
 
     internal static int Plan(string root, ImmutableArray<string> paths, TextWriter output, string? baseRevision = null)
     {
-        var changes = SemanticChanges(RawChangeSet.Create(ExpandReleasePaths(root, paths, baseRevision)));
+        string? archive = null;
+        var expanded = ExpandReleasePaths(root, paths, baseRevision, digest => archive = digest);
+        var changes = SemanticChanges(RawChangeSet.Create(expanded));
         var needImports = changes.Paths.Any(path => Module(path.Value) is not null || FrozenStatePath.IsUnderRoot(path.Value));
         var raw = GitRepositorySnapshotReader.ReadCurrent(root, readContents: path =>
-            needImports && Module(path) is not null
+            needImports && Module(path) is not null || archive is not null && path == PublishedLeanProject.ProfilePath
             || path == ReportProducerScope.InputManifest || path.StartsWith("Meta/", StringComparison.Ordinal)
             || path.StartsWith("Golden/Projection/", StringComparison.Ordinal));
         var snapshot = SnapshotDecoder.Decode(raw) switch
@@ -66,12 +69,13 @@ internal static class PullRequestLeanChecks
             SnapshotDecodeOutcome.Decoded accepted => accepted.Snapshot,
             SnapshotDecodeOutcome.InfrastructureFailure failure => throw new InvalidDataException(failure.Message),
         };
-        var plan = CreatePlan(root, snapshot, changes);
+        var plan = CreatePlan(root, snapshot, changes, archive, paths);
         output.WriteLine(JsonSerializer.Serialize(plan, JsonSerializerOptions.Web));
         return 0;
     }
 
-    internal static PullRequestLeanPlan CreatePlan(string root, RepositorySnapshot snapshot, RawChangeSet changes)
+    internal static PullRequestLeanPlan CreatePlan(string root, RepositorySnapshot snapshot, RawChangeSet changes,
+        string? archive = null, ImmutableArray<string> explicitPaths = default)
     {
         ImmutableArray<string> paths = [.. changes.Paths.Select(path => path.Value)];
         var scribePaths = paths.ToHashSet(StringComparer.Ordinal);
@@ -84,7 +88,11 @@ internal static class PullRequestLeanChecks
                 throw new InvalidDataException("Blueprint markdown has no matching .scribe.cs source: " + stem + ".md");
             scribePaths.Add(stem + ".scribe.cs");
         }
-        var changed = paths.Select(Module).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var lean = PublishedLeanProject.Read(snapshot, Environment.GetEnvironmentVariable(PublishedLeanProject.EnvironmentKey));
+        // Only synthetic import seeds may be equivalent. Projection keeps the entire change set.
+        var retained = RetiredToolsInventory.UnchangedModules(root, archive, snapshot, lean, changes, explicitPaths);
+        var changed = paths.Where(path => retained?.Contains(path) != true)
+            .Select(Module).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var targets = new HashSet<string>(StringComparer.Ordinal);
         var programs = new HashSet<string>(StringComparer.Ordinal);
         foreach (var path in paths)
@@ -101,7 +109,6 @@ internal static class PullRequestLeanChecks
                 && snapshot.TryGetFile("Reg/" + path, out var mirror))
                 targets.Add(LeanImportClosure.ModuleName(mirror.Path));
         }
-        var lean = PublishedLeanProject.Read(snapshot, Environment.GetEnvironmentVariable(PublishedLeanProject.EnvironmentKey));
         if (changed.Count > 0)
             AddAffectedModules(lean?.ModuleSources ?? snapshot, changed, targets, programs,
                 includeInternal: paths.Any(path => path.StartsWith("src/", StringComparison.Ordinal) && Module(path) is not null));
