@@ -13,5 +13,5 @@ runs:
         set -euo pipefail
         target=$(mktemp -d "$RUNNER_TEMP/truth-export.XXXXXXXX")
         rustup toolchain install 1.95.0 --profile minimal
-        cargo +1.95.0 build --locked --release --manifest-path "$GITHUB_ACTION_PATH/../../tools/truth-export/Cargo.toml" --target-dir "$target"
+        cargo +1.95.0 build --locked --release --manifest-path "$GITHUB_ACTION_PATH/../../tools/truth-export/Cargo.toml" --bin trureturing-truth-export --target-dir "$target"
         echo "executable=$target/release/trureturing-truth-export" >> "$GITHUB_OUTPUT"
