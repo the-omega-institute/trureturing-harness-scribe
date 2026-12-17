@@ -5,6 +5,36 @@ use vstd::prelude::*;
 #[path = "../../../verification/bytes.rs"]
 mod bytes;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(selected => ensures
+    selected == (if generated { marker } else { original }),
+))]
+pub fn content_hash<'a>(generated: bool, marker: &'a [u8], original: &'a [u8]) -> &'a [u8] {
+    if generated {
+        marker
+    } else {
+        original
+    }
+}
+
+// Historical rows are authoritative even when both optional arrays are absent.
+#[cfg_attr(verus_keep_ghost, verus_spec(selected => ensures
+    selected.0 == (if reused { previous_omega } else { measured_omega }),
+    selected.1 == (if reused { previous_strict } else { measured_strict }),
+))]
+pub fn graph_markers(
+    reused: bool,
+    previous_omega: bool,
+    previous_strict: bool,
+    measured_omega: bool,
+    measured_strict: bool,
+) -> (bool, bool) {
+    if reused {
+        (previous_omega, previous_strict)
+    } else {
+        (measured_omega, measured_strict)
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(mode => ensures
     (mode == 0) == filemap,
     (mode == 1) == (!filemap && affected == 0),
