@@ -5,6 +5,43 @@ use vstd::prelude::*;
 
 type Digest = (u128, u128);
 
+// The 143 planning members of the final archive match the installed #459
+// paths, modes and hashes authenticated by this set of host registrations.
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn handoff() -> (Digest, Digest) {
+    (
+        (
+            0x32cee32bc4dee184f0689b655e49ff79,
+            0x7a061f2fa03afe19be24089e07134007,
+        ),
+        (
+            0xb540ecf5bbf399eaea027126156a73d2,
+            0xc56ac4fccfd7654c16e855a8e379c2ae,
+        ),
+    )
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    result == (archive == expected.0 && registration == expected.1
+        && no_overlay && complete && count == 143),
+))]
+fn unchanged(
+    expected: (Digest, Digest),
+    archive: Digest,
+    registration: Digest,
+    no_overlay: bool,
+    complete: bool,
+    count: usize,
+) -> bool {
+    archive.0 == expected.0 .0
+        && archive.1 == expected.0 .1
+        && registration.0 == expected.1 .0
+        && registration.1 == expected.1 .1
+        && no_overlay
+        && complete
+        && count == 143
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
     result == (!current_has_tools && base == indexed && declared > 0 && declared == observed),
 ))]
@@ -88,6 +125,24 @@ fn run() -> Result<bool, String> {
     use std::io::{self, Write};
 
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if let [mode, base, registration, coverage, count] = args.as_slice() {
+        if mode != "unchanged" {
+            return Err("invalid inventory operation".into());
+        }
+        // Ignored files and dangling links do not show up in git ls-files.
+        let absent = |path: &str| {
+            std::fs::symlink_metadata(path)
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        };
+        return Ok(unchanged(
+            handoff(),
+            digest(base)?,
+            digest(registration)?,
+            absent("tools") && absent("Meta/tools-release.json"),
+            coverage == "complete",
+            count.parse().map_err(|_| "invalid module count")?,
+        ));
+    }
     let [base, current] = args.as_slice() else {
         return Err("usage: tools-release-members BASE_SHA256 empty|present".into());
     };
@@ -125,6 +180,25 @@ mod tests {
     use super::*;
 
     const KNOWN: &str = "e7ad267e4634cffa184eb9f0d2e28f1469668a6bc56a438d7fa47f9355b3b5d4";
+
+    #[test]
+    fn inventory_equivalence_requires_the_full_handoff() {
+        let (base, current) = handoff();
+        assert!(unchanged(handoff(), base, current, true, true, 143));
+        assert!(!unchanged(
+            handoff(),
+            digest(KNOWN).unwrap(),
+            current,
+            true,
+            true,
+            143
+        ));
+        assert!(!unchanged(handoff(), base, (current.0, 0), true, true, 143));
+        assert!(!unchanged(handoff(), base, current, false, true, 143));
+        assert!(!unchanged(handoff(), base, current, true, false, 143));
+        assert!(!unchanged(handoff(), base, current, true, true, 142));
+        assert!(!unchanged(handoff(), base, current, true, true, 144));
+    }
 
     #[test]
     fn release_inventory_requires_exact_digest_and_empty_current_tools() {
