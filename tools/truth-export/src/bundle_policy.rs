@@ -5,6 +5,20 @@ use vstd::prelude::*;
 #[path = "../../../verification/bytes.rs"]
 mod bytes;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(include => ensures
+    include == (document && (!fragment || described)),
+))]
+pub fn document_reference(document: bool, fragment: bool, described: bool) -> bool {
+    document && (!fragment || described)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(include => ensures
+    include == (formal && resolved && (!described || matches)),
+))]
+pub fn truth_anchor(formal: bool, resolved: bool, described: bool, matches: bool) -> bool {
+    formal && resolved && (!described || matches)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(choice => ensures
     (choice == 0) == known,
     (choice == 1) == (!known && managed),

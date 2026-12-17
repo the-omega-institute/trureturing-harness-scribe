@@ -1,6 +1,7 @@
 mod bundle;
 mod bundle_policy;
 mod canonical;
+mod documents;
 mod graph;
 mod index_reuse;
 mod markers;
@@ -198,6 +199,9 @@ fn oid(s: &str) -> bool {
 
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args == ["documents"] {
+        return documents::write(std::io::stdin().lock(), std::io::stdout().lock());
+    }
     if args == ["topology"] {
         return topology::write(std::io::stdin().lock(), std::io::stdout().lock());
     }

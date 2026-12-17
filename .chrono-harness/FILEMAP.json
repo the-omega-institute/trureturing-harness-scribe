@@ -5813,6 +5813,13 @@
       "edges": []
     },
     {
+      "path": "tools/truth-export/src/documents.rs",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
       "path": "tools/truth-export/src/graph.rs",
       "owner": "host",
       "surface": "product",
