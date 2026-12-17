@@ -28,15 +28,18 @@ internal static class GitRepositorySnapshotReader
     // each retained link is validated as the full reader validates it. Include the
     // policy documents in the scope when links inside it must be validated.
     internal static RawRepositorySnapshot ReadCurrent(string repositoryRoot, Func<string, bool>? include = null,
-        Func<string, bool>? readContents = null, IReadOnlyList<string>? pathspecs = null, bool includeToolsRelease = true)
-        => ReadCurrentCore(repositoryRoot, include, null, readContents, pathspecs, includeToolsRelease: includeToolsRelease);
+        Func<string, bool>? readContents = null, IReadOnlyList<string>? pathspecs = null, bool includeToolsRelease = true,
+        ReportGitInventory? inventory = null)
+        => ReadCurrentCore(repositoryRoot, include, null, readContents, pathspecs,
+            includeToolsRelease: includeToolsRelease, inventory: inventory);
 
     internal static RawRepositorySnapshot ReadCurrentProjection(string repositoryRoot,
-        Func<string, bool> readContents, Action<string, ReadOnlyMemory<byte>>? observeContentDigest = null)
+        Func<string, bool> readContents, Action<string, ReadOnlyMemory<byte>>? observeContentDigest = null,
+        ReportGitInventory? inventory = null)
     {
         ArgumentNullException.ThrowIfNull(readContents);
         return ReadCurrentCore(repositoryRoot, null, null, readContents,
-            observeContentDigest: observeContentDigest);
+            observeContentDigest: observeContentDigest, inventory: inventory);
     }
 
     // Visit every file while retaining only the bytes needed for the same link
@@ -51,11 +54,12 @@ internal static class GitRepositorySnapshotReader
     private static RawRepositorySnapshot ReadCurrentCore(string repositoryRoot, Func<string, bool>? include,
         Action<RawRepositoryEntry>? visit, Func<string, bool>? readContents = null,
         IReadOnlyList<string>? pathspecs = null,
-        Action<string, ReadOnlyMemory<byte>>? observeContentDigest = null, bool includeToolsRelease = true)
+        Action<string, ReadOnlyMemory<byte>>? observeContentDigest = null, bool includeToolsRelease = true,
+        ReportGitInventory? inventory = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
         var root = Path.GetFullPath(repositoryRoot);
-        var read = Collect(root, include, visit, readContents, pathspecs, observeContentDigest, includeToolsRelease);
+        var read = Collect(root, include, visit, readContents, pathspecs, observeContentDigest, includeToolsRelease, inventory);
         if (pathspecs is not null)
         {
             // A referent that is not itself an enumerated path may lie wholly or partly
@@ -71,7 +75,8 @@ internal static class GitRepositorySnapshotReader
                 .ToArray();
             if (missing.Length > 0)
                 read = Collect(root, include, visit, readContents,
-                    [.. pathspecs, .. missing.Select(static referent => ":(literal)" + referent)], observeContentDigest, includeToolsRelease);
+                    [.. pathspecs, .. missing.Select(static referent => ":(literal)" + referent)], observeContentDigest,
+                    includeToolsRelease, inventory);
         }
 
         FileMapSymlinkPolicy.ValidateSnapshot(read.Entries, read.Links, read.Paths, path =>
@@ -87,9 +92,9 @@ internal static class GitRepositorySnapshotReader
         ImmutableArray<RepositoryPathInventoryEntry>.Builder Inventory, HashSet<string> Links, string[] Paths,
         HashSet<string> InspectedDirectories) Collect(string root, Func<string, bool>? include,
         Action<RawRepositoryEntry>? visit, Func<string, bool>? readContents, IReadOnlyList<string>? pathspecs,
-        Action<string, ReadOnlyMemory<byte>>? observeContentDigest, bool includeToolsRelease)
+        Action<string, ReadOnlyMemory<byte>>? observeContentDigest, bool includeToolsRelease, ReportGitInventory? issued)
     {
-        var scopes = EnumerationScopes(pathspecs).ToArray();
+        var scopes = issued?.Scopes(null, pathspecs) ?? EnumerationScopes(pathspecs).ToArray();
         Dictionary<string, GitIndexEntry> ReadIndex(IReadOnlyList<string> scope) => ReadCommand.Value is null
             ? GitIndexRepositoryFiles.Read(root, scope)
             : GitIndexRepositoryFiles.Read(scope, (arguments, _, _, read) =>
@@ -104,25 +109,29 @@ internal static class GitRepositorySnapshotReader
             for (var index = 1; index < scopes.Length; index++)
             {
                 var scope = scopes[index];
-                foreach (var (path, entry) in ReadIndex(scope))
+                var additional = ReadIndex(scope);
+                issued?.RequireStableModes(tracked, additional);
+                foreach (var (path, entry) in additional)
                 {
-                    if (tracked.TryGetValue(path, out var previous) && previous.Mode != entry.Mode)
+                    if (issued is null && tracked.TryGetValue(path, out var previous) && previous.Mode != entry.Mode)
                         throw new InvalidOperationException($"git index mode changed during enumeration: {path}");
                     tracked[path] = entry;
                 }
             }
         }
-        var untracked = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var scope in UntrackedEnumerationScopes(root, pathspecs))
-            untracked.UnionWith(ParseNulStrings(Git(root,
-                ["ls-files", "--others", "--exclude-standard", "-z", .. scope])));
+        var untracked = new List<string>();
+        foreach (var scope in issued?.Scopes(root, pathspecs) ?? UntrackedEnumerationScopes(root, pathspecs))
+        {
+            var bytes = Git(root, ["ls-files", "--others", "--exclude-standard", "-z", .. scope]);
+            untracked.AddRange(issued?.Untracked(bytes) ?? ParseNulStrings(bytes));
+        }
         var release = includeToolsRelease && !(pathspecs is { Count: > 0 } && pathspecs.All(ExcludesTools))
             ? ToolsRelease.Current(root) : null;
         var releasePaths = release?.Files.Keys.Where(path => pathspecs is null || pathspecs.Count == 0
             || pathspecs.Any(selection => MatchesRevisionSelection(path, selection))).ToArray() ?? [];
-        if (releasePaths.Any(tracked.ContainsKey))
+        if (issued is null && releasePaths.Any(tracked.ContainsKey))
             throw new InvalidDataException("candidate contains both tracked tools and a tools release pin");
-        var paths = tracked.Keys.Concat(releasePaths)
+        var paths = issued?.Merge(tracked.Keys, releasePaths, untracked) ?? tracked.Keys.Concat(releasePaths)
             .Concat(untracked)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)

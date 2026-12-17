@@ -1796,6 +1796,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Engine/Runtime/ReportGitInventory.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Engine/Runtime/MaintenanceLogAdapter.cs",
       "owner": "scribe",
       "surface": "product",

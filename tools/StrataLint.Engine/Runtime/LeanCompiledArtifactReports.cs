@@ -31,8 +31,9 @@ public static class LeanCompiledArtifactReports
     {
         if (!File.Exists(Path.Combine(root, ReportProducerScope.InputManifest)))
             return LeanReportScope.Create(ReadSources(root), targets);
+        using var inventory = ReportGitInventory.Open(Environment.GetEnvironmentVariable("SCRIBE_GIT_INVENTORY"));
         var raw = GitRepositorySnapshotReader.ReadCurrentProjection(root,
-            static path => path == ReportProducerScope.InputManifest);
+            static path => path == ReportProducerScope.InputManifest, inventory: inventory);
         var snapshot = Decode(WithDeclaredInterface(root, raw, Environment.GetEnvironmentVariable("SCRIBE_LEAN_INTERFACE_INVENTORY")));
         var policyPaths = snapshot.Files.Keys.Where(static path => FileMapDocuments.IsPolicyPath(path.Value))
             .Select(static path => ":(literal)" + path.Value).ToArray();
@@ -42,7 +43,7 @@ public static class LeanCompiledArtifactReports
             var selected = Decode(GitRepositorySnapshotReader.ReadCurrent(root,
                 include: candidate => candidate == path.Value || FileMapDocuments.IsPolicyPath(candidate),
                 readContents: candidate => candidate == path.Value,
-                pathspecs: [":(literal)" + path.Value, .. policyPaths]));
+                pathspecs: [":(literal)" + path.Value, .. policyPaths], inventory: inventory));
             if (!selected.Files.TryGetValue(path, out var source))
                 throw new InvalidOperationException("scoped Lean report source is missing: " + path.Value);
             return source;

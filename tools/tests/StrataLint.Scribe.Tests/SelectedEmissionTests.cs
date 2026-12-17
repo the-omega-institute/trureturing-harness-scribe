@@ -1,11 +1,116 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using StrataLint.Engine;
 
 namespace StrataLint.Scribe.Tests;
 
 public sealed class SelectedEmissionTests
 {
+    [Fact]
+    public void SnapshotUsesTheIssuedScopesAndInventoryOrder()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var commands = new SnapshotCommandMock(root.FullName);
+            commands.Tracked.AddRange(["z", "unselected"]);
+            commands.Untracked.Add("a");
+            foreach (var name in new[] { "a", "z", "unselected" })
+                File.WriteAllText(Path.Combine(root.FullName, name), name);
+            var steps = new List<int>();
+            using var library = new ReportGitInventory((op, bytes) =>
+            {
+                steps.Add(op);
+                if (op == 1)
+                {
+                    Assert.Equal("a\0"u8.ToArray(), bytes);
+                    return "[\"a\"]"u8.ToArray();
+                }
+                using var json = JsonDocument.Parse(bytes);
+                var request = json.RootElement;
+                if (op == 0)
+                {
+                    Assert.Equal([":(literal)z", ":(literal)a"], Assert.IsType<string[]>(request.GetProperty("paths").Deserialize<string[]>()));
+                    Assert.Equal(steps.Count == 1 ? null : root.FullName, request.GetProperty("root").GetString());
+                    return "[[\"--\",\":(literal)z\",\":(literal)a\"]]"u8.ToArray();
+                }
+                Assert.Equal(3, op);
+                Assert.Equal(1, request.GetProperty("tracked").GetInt32());
+                Assert.Equal(0, request.GetProperty("pinned").GetInt32());
+                Assert.Equal(["z", "a"], Assert.IsType<string[]>(request.GetProperty("paths").Deserialize<string[]>()));
+                return "[1,0]"u8.ToArray();
+            });
+            var result = GitRepositorySnapshotReader.ReadCurrent(root.FullName,
+                pathspecs: [":(literal)z", ":(literal)a"], inventory: library);
+            Assert.Equal([0, 0, 1, 3], steps);
+            Assert.Equal(["a", "z"], result.PathInventory.Select(item => item.Path));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void InventoryReportsTheConflictingPathAndRejectsRelativeLibraries()
+    {
+        Assert.Null(ReportGitInventory.Open(null));
+        Assert.Throws<InvalidDataException>(() => ReportGitInventory.Open("relative/library"));
+        using var library = new ReportGitInventory((op, bytes) =>
+        {
+            Assert.Equal(2, op);
+            Assert.Equal("[[null,\"100644\"],[\"100644\",\"100755\"]]", Encoding.UTF8.GetString(bytes));
+            return "1"u8.ToArray();
+        });
+        var error = Assert.Throws<InvalidOperationException>(() => library.RequireStableModes(
+            new() { ["changed"] = new("100644", "old") },
+            new() { ["added"] = new("100644", "new"), ["changed"] = new("100755", "new") }));
+        Assert.EndsWith(": changed", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(17, false)]
+    [InlineData(0, true)]
+    [InlineData(17, true)]
+    public void ReportConsumerResolvesCurrentGitInventoryBeforeStarting(int status, bool aggregate)
+    {
+        var root = Directory.CreateTempSubdirectory("scribe inventory ");
+        try
+        {
+            foreach (var profile in new[] { "scoped-report-workspace", "current-admission" })
+            {
+                var dir = Directory.CreateDirectory(Path.Combine(root.FullName, "Meta", profile));
+                File.WriteAllText(Path.Combine(dir.FullName, "mise.toml"), "");
+            }
+            if (aggregate) File.WriteAllText(Path.Combine(root.FullName, "Meta", "tools-release.json"), "{}");
+            var consumer = new ProcessStartInfo("consumer");
+            consumer.Environment.Clear();
+            consumer.Environment["STRATALINT_LEAN_PRODUCER_DLL"] = "producer";
+            consumer.Environment["TRURETURING_REG_MANIFEST"] = "manifest";
+            consumer.Environment["TRURETURING_INTERFACE_INVENTORY"] = "interface";
+            var count = 0;
+            int Lookup(ProcessStartInfo command, Stream? output)
+            {
+                count++;
+                Assert.Equal("mise", command.FileName);
+                Assert.Equal(["-C", Path.Combine(root.FullName, "Meta", "current-admission"),
+                    "where", "http:trureturing-admission"], command.ArgumentList);
+                output!.Write(Encoding.UTF8.GetBytes(root.FullName + "\n"));
+                return status;
+            }
+            Assert.Equal(status, SelectedEmission.BindReportConsumer(root.FullName, consumer, Lookup));
+            Assert.Equal(1, count);
+            const string key = "SCRIBE_GIT_INVENTORY";
+            if (status == 0)
+                Assert.Equal(Path.Combine(root.FullName, "managed", "trureturing-engineering"), consumer.Environment[key]);
+            else
+                Assert.False(consumer.Environment.ContainsKey(key));
+            consumer.Environment[key] = Path.Combine(root.FullName, "explicit");
+            Assert.Equal(0, SelectedEmission.BindReportConsumer(root.FullName, consumer, Lookup));
+            Assert.Equal(1, count);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     [Fact]
     public void ReadsScopedLeanInputsWithoutOpeningAnUnselectedToolsRelease()
     {
