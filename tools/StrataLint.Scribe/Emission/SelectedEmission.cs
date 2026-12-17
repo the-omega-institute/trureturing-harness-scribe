@@ -211,6 +211,14 @@ internal static class SelectedEmission
 
         if (!HasBinding(consumer, "SCRIBE_LEAN_INTERFACE_INVENTORY"))
             consumer.Environment["SCRIBE_LEAN_INTERFACE_INVENTORY"] = consumer.Environment["TRURETURING_INTERFACE_INVENTORY"];
+        var admission = Path.Combine(root, "Meta", "current-admission");
+        if (File.Exists(Path.Combine(admission, "mise.toml")) && !HasBinding(consumer, "SCRIBE_GIT_INVENTORY"))
+        {
+            var lookup = StartInfo(root, "mise", ["-C", admission, "where", "http:trureturing-admission"]);
+            var status = ReadPath(lookup, out var package, execute);
+            if (status != 0) return status;
+            consumer.Environment["SCRIBE_GIT_INVENTORY"] = Path.Combine(package, "managed", "trureturing-engineering");
+        }
         return 0;
     }
 
