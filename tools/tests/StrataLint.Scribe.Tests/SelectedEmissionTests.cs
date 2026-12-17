@@ -67,9 +67,11 @@ public sealed class SelectedEmissionTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(17)]
-    public void ReportConsumerResolvesCurrentGitInventoryBeforeStarting(int status)
+    [InlineData(0, false)]
+    [InlineData(17, false)]
+    [InlineData(0, true)]
+    [InlineData(17, true)]
+    public void ReportConsumerResolvesCurrentGitInventoryBeforeStarting(int status, bool aggregate)
     {
         var root = Directory.CreateTempSubdirectory("scribe inventory ");
         try
@@ -79,6 +81,7 @@ public sealed class SelectedEmissionTests
                 var dir = Directory.CreateDirectory(Path.Combine(root.FullName, "Meta", profile));
                 File.WriteAllText(Path.Combine(dir.FullName, "mise.toml"), "");
             }
+            if (aggregate) File.WriteAllText(Path.Combine(root.FullName, "Meta", "tools-release.json"), "{}");
             var consumer = new ProcessStartInfo("consumer");
             consumer.Environment.Clear();
             consumer.Environment["STRATALINT_LEAN_PRODUCER_DLL"] = "producer";
