@@ -1,6 +1,7 @@
 mod bundle;
 mod bundle_policy;
 mod canonical;
+mod graph;
 mod index_reuse;
 mod markers;
 mod snapshot;
@@ -196,6 +197,12 @@ fn oid(s: &str) -> bool {
 
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args == ["graph-digest"] {
+        return graph::digest(std::io::stdin().lock(), std::io::stdout().lock());
+    }
+    if args == ["graph"] {
+        return graph::write(std::io::stdin().lock(), std::io::stdout().lock());
+    }
     if args == ["index-reuse"] {
         return index_reuse::write(std::io::stdin().lock(), std::io::stdout().lock());
     }
