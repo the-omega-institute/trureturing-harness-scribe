@@ -294,6 +294,60 @@ public sealed class SelectedEmissionCommandTests
     }
 
     [Theory]
+    [InlineData("complete", 0)]
+    [InlineData("incomplete", 2)]
+    [InlineData("invalid", 19)]
+    [InlineData("render-failed", 29)]
+    public void StandaloneEmissionVerifiesTheSamePrivateSnapshotItRenders(string scenario, int expected)
+    {
+        using var fixture = new Commands(bindings: true);
+        var profile = Directory.CreateDirectory(Path.Combine(fixture.Root, "Meta", "scoped-report-verifier"));
+        File.WriteAllText(Path.Combine(profile.FullName, "mise.toml"), "");
+        var package = Path.Combine(fixture.Root, "package");
+        var report = fixture.ExpectedReport;
+        Directory.CreateDirectory(Path.GetDirectoryName(report)!);
+        string[] suffixes = ["", ".sha256", ".input.attestation", ".provenance.json", ".materials.zip"];
+        foreach (var suffix in suffixes)
+            if (scenario != "incomplete" || suffix != ".input.attestation")
+                File.WriteAllText(report + suffix, "original" + suffix);
+        string? snapshot = null;
+        var rendered = false;
+        int Execute(ProcessStartInfo command, Stream? output)
+        {
+            Assert.Equal(fixture.Root, command.WorkingDirectory);
+            if (command.FileName == "dotnet") output!.Write(fixture.Selection);
+            if (command.FileName == "mise") output!.Write(Encoding.UTF8.GetBytes(package + "\n"));
+            if (command.FileName is "dotnet" or "mise" or "git" or "make") return 0;
+            if (command.FileName == Path.Combine(package, "trureturing-compiled-judge-runtime"))
+            {
+                snapshot = command.ArgumentList[3];
+                Assert.NotEqual(report, snapshot);
+                Assert.Equal(["--host-root", fixture.Root, "verify-scoped", snapshot, fixture.ExpectedTargets],
+                    command.ArgumentList);
+                foreach (var suffix in suffixes)
+                {
+                    Assert.Equal("original" + suffix, File.ReadAllText(snapshot + suffix));
+                    File.WriteAllText(report + suffix, "changed");
+                }
+                return scenario == "invalid" ? 19 : 0;
+            }
+            Assert.Equal(Path.Combine(package, "tools/scripts/report/report-supervisor.sh"), command.FileName);
+            Assert.Equal(["--role", "scribe-consumer", "--", "dotnet"], command.ArgumentList.Take(4));
+            Assert.Equal("--scoped", command.ArgumentList[^1]);
+            Assert.NotNull(snapshot);
+            Assert.Equal(snapshot, command.Environment["STRATALINT_LEAN_REPORT"]);
+            foreach (var suffix in suffixes)
+                Assert.Equal("original" + suffix, File.ReadAllText(snapshot + suffix));
+            rendered = true;
+            return scenario == "render-failed" ? 29 : 0;
+        }
+        Assert.Equal(expected, SelectedEmission.Run(fixture.Root, fixture.Error, Execute));
+        Assert.Equal(scenario != "incomplete", snapshot is not null);
+        Assert.Equal(scenario is "complete" or "render-failed", rendered);
+        Assert.False(File.Exists(snapshot));
+    }
+
+    [Theory]
     [InlineData(false, 0, "git")]
     [InlineData(false, 1, "git")]
     [InlineData(false, 2, "dotnet")]

@@ -89,6 +89,15 @@ internal static class SelectedEmission
                 report = Path.Combine(root, ".lake/build/stratalint/scoped-lean-report.json");
             }
 
+            var workspace = Path.Combine(root, "Meta", "scoped-report-workspace");
+            if (!File.Exists(Path.Combine(root, "Meta", "tools-release.json"))
+                && File.Exists(Path.Combine(workspace, "mise.toml"))
+                && File.Exists(Path.Combine(root, "Meta", "scoped-report-verifier", "mise.toml")))
+            {
+                scratch ??= Directory.CreateTempSubdirectory("scribe-consumer.");
+                return RunInstalledConsumer(root, workspace, scratch, report, targets, manifest, error, execute);
+            }
+
             var consumer = Path.Combine(root, "tools/scripts/report/report-consumer.sh");
             var invocation = StartInfo(root, consumer, ["--role", "scribe-consumer", "--report", report,
                 "--targets", targets, "--", "dotnet", typeof(ScribeCli).Assembly.Location,
@@ -136,6 +145,40 @@ internal static class SelectedEmission
                 }
             }
         }
+    }
+
+    // Use one private snapshot for the issued verifier and the supervised renderer.
+    // Run retains scratch if either child outlives the caller's wait.
+    private static int RunInstalledConsumer(string root, string workspace, DirectoryInfo scratch,
+        string report, string targets, string manifest, TextWriter error, Func<ProcessStartInfo, Stream?, int> execute)
+    {
+        var snapshot = Path.Combine(scratch.CreateSubdirectory("bundle").FullName, Path.GetFileName(report));
+        foreach (var suffix in new[] { "", ".sha256", ".input.attestation", ".provenance.json", ".materials.zip" })
+        {
+            var file = new FileInfo(report + suffix);
+            if (!file.Exists || (suffix.Length == 0 && file.Length == 0))
+            {
+                error.WriteLine("scribe: incomplete scoped report at " + file.FullName);
+                return 2;
+            }
+            file.CopyTo(snapshot + suffix);
+        }
+
+        var lookup = StartInfo(root, "mise", ["-C", workspace, "where", "http:trureturing-compiled-judge-runtime"]);
+        var status = ReadPath(lookup, out var package, execute);
+        if (status != 0) return status;
+        var verifier = Path.Combine(package, "trureturing-compiled-judge-runtime");
+        status = RunChild(root, verifier, ["--host-root", root, "verify-scoped", snapshot, targets], execute: execute);
+        if (status != 0) return status;
+
+        var supervisor = Path.Combine(package, "tools/scripts/report/report-supervisor.sh");
+        var invocation = StartInfo(root, supervisor, ["--role", "scribe-consumer", "--", "dotnet",
+            typeof(ScribeCli).Assembly.Location, "emit", "--paths-from", manifest, "--scoped"]);
+        invocation.Environment["STRATALINT_LEAN_REPORT"] = snapshot;
+        if (!HasBinding(invocation, "STRATALINT_LEAN_PRODUCER_DLL"))
+            invocation.Environment["STRATALINT_LEAN_PRODUCER_DLL"] = Path.Combine(package, "managed", "StrataLint.Lean.dll");
+        status = BindReportConsumer(root, invocation, execute);
+        return status == 0 ? Run(invocation, execute: execute) : status;
     }
 
     private static string? FindReusableReport(string root, IReadOnlyList<string> modules)
