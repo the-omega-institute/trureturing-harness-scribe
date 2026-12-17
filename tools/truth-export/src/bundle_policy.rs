@@ -6,6 +6,20 @@ use vstd::prelude::*;
 mod bytes;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
+    ok == (!blank && !embedded_lf && !cr),
+))]
+pub fn valid_toolchain(blank: bool, embedded_lf: bool, cr: bool) -> bool {
+    !blank && !embedded_lf && !cr
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
+    ok == (matches == 1 && nonblank_revision),
+))]
+pub fn unique_mathlib(matches: usize, nonblank_revision: bool) -> bool {
+    matches == 1 && nonblank_revision
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
     ok == (commit@ == expected_commit@ && tree@ == expected_tree@ &&
            producer@ == expected_producer@),
 ))]

@@ -2,6 +2,7 @@ mod bundle;
 mod bundle_policy;
 mod canonical;
 mod markers;
+mod snapshot;
 
 use canonical::ordinal;
 use serde::Deserialize;
@@ -194,6 +195,9 @@ fn oid(s: &str) -> bool {
 
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args == ["snapshot"] {
+        return snapshot::write(std::io::stdin().lock(), std::io::stdout().lock());
+    }
     if let [op, directory] = args.as_slice() {
         if op == "bundle" {
             return bundle::write(Path::new(directory), std::io::stdin().lock());
