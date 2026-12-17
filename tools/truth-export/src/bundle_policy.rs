@@ -5,6 +5,21 @@ use vstd::prelude::*;
 #[path = "../../../verification/bytes.rs"]
 mod bytes;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(mode => ensures
+    (mode == 0) == filemap,
+    (mode == 1) == (!filemap && affected == 0),
+    (mode == 2) == (!filemap && affected > 0),
+))]
+pub fn index_reuse(filemap: bool, affected: usize) -> u8 {
+    if filemap {
+        0
+    } else if affected == 0 {
+        1
+    } else {
+        2
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
     ok == (!blank && !embedded_lf && !cr),
 ))]
