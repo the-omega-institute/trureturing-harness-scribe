@@ -5,6 +5,7 @@ mod graph;
 mod index_reuse;
 mod markers;
 mod snapshot;
+mod topology;
 
 use canonical::ordinal;
 use serde::Deserialize;
@@ -197,6 +198,9 @@ fn oid(s: &str) -> bool {
 
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args == ["topology"] {
+        return topology::write(std::io::stdin().lock(), std::io::stdout().lock());
+    }
     if args == ["graph-digest"] {
         return graph::digest(std::io::stdin().lock(), std::io::stdout().lock());
     }

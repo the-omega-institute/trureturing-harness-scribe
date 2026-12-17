@@ -5,6 +5,36 @@ use vstd::prelude::*;
 #[path = "../../../verification/bytes.rs"]
 mod bytes;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(choice => ensures
+    (choice == 0) == known,
+    (choice == 1) == (!known && managed),
+    (choice == 2) == (!known && !managed),
+))]
+pub fn report_import(known: bool, managed: bool) -> u8 {
+    if known {
+        0
+    } else if managed {
+        1
+    } else {
+        2
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(depth => ensures
+    (depth.is_none() == (upstream == u32::MAX)),
+    depth.is_some() ==> (depth.unwrap() as int ==
+        if upstream < current { current as int } else { upstream as int + 1 }),
+))]
+pub fn extend_depth(current: u32, upstream: u32) -> Option<u32> {
+    if upstream == u32::MAX {
+        None
+    } else if upstream < current {
+        Some(current)
+    } else {
+        Some(upstream + 1)
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(selected => ensures
     selected == (if generated { marker } else { original }),
 ))]
