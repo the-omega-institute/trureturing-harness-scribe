@@ -19,27 +19,30 @@ internal static class StagedPreparation
 
     internal static int RunSelected(string directory, TextWriter output, TextWriter error, string profile, string tool, string command, string[] arguments,
         Func<string[], string, TextWriter, TextWriter, int> standalone, string? workDirectory = null,
-        IReadOnlyDictionary<string, string>? environment = null)
+        IReadOnlyDictionary<string, string>? environment = null,
+        Func<ProcessStartInfo, (int ExitCode, string Output, string Error)>? execute = null)
     {
         workDirectory ??= directory;
-        string scope = Path.Combine(directory, "Meta", profile);
+        string scope = Path.GetFullPath(Path.Combine(directory, "Meta", profile));
         if (!File.Exists(Path.Combine(scope, "mise.toml"))) return standalone(arguments, workDirectory, output, error);
+        workDirectory = Path.GetFullPath(workDirectory);
         var info = new ProcessStartInfo("mise")
         {
             WorkingDirectory = workDirectory, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
         };
         if (environment != null)
             foreach (var option in environment) info.Environment[option.Key] = option.Value;
-        foreach (string arg in new[] { "-C", scope, "exec", "http:trureturing-scribe-" + tool, "--", "/usr/bin/env", "-C", workDirectory,
-            "trureturing-scribe", command }.Concat(arguments)) info.ArgumentList.Add(arg);
+        // mise changes to the profile directory. Restore the caller's cwd after activation.
+        string[] invocation = ["-C", scope, "exec", "http:trureturing-scribe-" + tool, "--",
+            "/bin/sh", "-c", "cd \"$1\" && shift && exec \"$@\"", "sh", workDirectory,
+            "trureturing-scribe", command, .. arguments];
+        foreach (string arg in invocation) info.ArgumentList.Add(arg);
         try
         {
-            using var child = Process.Start(info)!;
-            Task<string> stdout = child.StandardOutput.ReadToEndAsync(), stderr = child.StandardError.ReadToEndAsync();
-            child.WaitForExit();
-            output.Write(stdout.GetAwaiter().GetResult());
-            error.Write(stderr.GetAwaiter().GetResult());
-            return child.ExitCode;
+            var result = (execute ?? Execute)(info);
+            output.Write(result.Output);
+            error.Write(result.Error);
+            return result.ExitCode;
         }
         catch (Win32Exception e) { return Reject(error, 127, "mise: " + e.Message); }
     }
@@ -149,23 +152,67 @@ internal static class StagedPreparation
         return resolved;
     }
 
-    private static int CheckCheckout(string directory, TextWriter error, out string main)
+    internal static int CheckCheckout(string directory, TextWriter error, out string main,
+        Func<ProcessStartInfo, (int ExitCode, string Output, string Error)>? execute = null)
     {
-        static string Git(string cwd, params string[] args)
+        string Git(string cwd, params string[] args)
         {
-            var info = new ProcessStartInfo("git") { WorkingDirectory = cwd, UseShellExecute = false, RedirectStandardOutput = true };
+            var info = new ProcessStartInfo("git")
+            {
+                WorkingDirectory = cwd, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
+            };
             foreach (string a in args) info.ArgumentList.Add(a);
-            using var git = Process.Start(info)!;
-            string result = git.StandardOutput.ReadToEnd();
-            git.WaitForExit();
-            return git.ExitCode == 0 ? result.TrimEnd('\r', '\n') : "";
+            var result = (execute ?? Execute)(info);
+            error.Write(result.Error);
+            return result.ExitCode == 0 ? result.Output : "";
         }
         main = "";
-        string first = Git(directory, "worktree", "list", "--porcelain").Split('\n', 2)[0];
-        if (!first.StartsWith("worktree ", StringComparison.Ordinal)) return Reject(error, 16, "PIPELINE_MAIN_CHECKOUT cannot read first worktree");
-        main = first["worktree ".Length..];
-        return Directory.Exists(main) && Git(main, "rev-parse", "--is-bare-repository") == "false" ? 0 :
-            Reject(error, 11, "PIPELINE_MAIN_CHECKOUT first worktree is not a non-bare checkout");
+        const string worktree = "worktree ";
+        string[] records = Git(directory, "worktree", "list", "--porcelain", "-z").Split("\0\0");
+        string[] first = records[0].Split('\0');
+        if (!first[0].StartsWith(worktree, StringComparison.Ordinal))
+            return Reject(error, 16, "PIPELINE_MAIN_CHECKOUT cannot read first worktree");
+        if (!first.Contains("bare"))
+        {
+            string primary = first[0][worktree.Length..];
+            if (!Directory.Exists(primary) || Git(primary, "rev-parse", "--is-bare-repository").TrimEnd('\r', '\n') != "false")
+                return Reject(error, 11, "PIPELINE_MAIN_CHECKOUT first worktree is not a non-bare checkout");
+            main = primary;
+            return 0;
+        }
+
+        const string insideWorktree = "true\n";
+        const string unregistered = "PIPELINE_MAIN_CHECKOUT caller is not a registered non-bare checkout";
+        string caller = Git(directory, "rev-parse", "--is-inside-work-tree", "--show-toplevel");
+        if (!caller.StartsWith(insideWorktree, StringComparison.Ordinal) || !caller.EndsWith('\n'))
+            return Reject(error, 11, unregistered);
+        caller = caller[insideWorktree.Length..^1];
+        if (!Path.IsPathFullyQualified(caller) || !Directory.Exists(caller))
+            return Reject(error, 11, unregistered);
+        caller = PhysicalPath(caller);
+
+        foreach (string record in records.Skip(1))
+        {
+            string[] fields = record.Split('\0');
+            if (!fields[0].StartsWith(worktree, StringComparison.Ordinal) || fields.Contains("bare") ||
+                fields.Any(field => field == "prunable" || field.StartsWith("prunable ", StringComparison.Ordinal)))
+                continue;
+            string path = fields[0][worktree.Length..];
+            if (Path.IsPathFullyQualified(path) && PhysicalPath(path) == caller)
+            {
+                main = caller;
+                return 0;
+            }
+        }
+        return Reject(error, 11, unregistered);
+    }
+
+    private static (int ExitCode, string Output, string Error) Execute(ProcessStartInfo info)
+    {
+        using var child = Process.Start(info)!;
+        Task<string> stdout = child.StandardOutput.ReadToEndAsync(), stderr = child.StandardError.ReadToEndAsync();
+        child.WaitForExit();
+        return (child.ExitCode, stdout.GetAwaiter().GetResult(), stderr.GetAwaiter().GetResult());
     }
 
     private static string Resource(string name) => LaneBrief.Template(name, "StagedPreparation");
