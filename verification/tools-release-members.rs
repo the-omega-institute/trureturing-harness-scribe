@@ -5,14 +5,18 @@ use vstd::prelude::*;
 
 type Digest = (u128, u128);
 
-// The 143 planning members of the final archive match the installed #459
-// paths, modes and hashes authenticated by this set of host registrations.
+// Both archives contain the same 143 planning paths, modes and hashes
+// authenticated by the host registrations for the installed #459 runtime.
 #[cfg_attr(verus_keep_ghost, verifier::external)]
-fn handoff() -> (Digest, Digest) {
+fn handoff() -> (Digest, Digest, Digest) {
     (
         (
             0x32cee32bc4dee184f0689b655e49ff79,
             0x7a061f2fa03afe19be24089e07134007,
+        ),
+        (
+            0x1497b32181b44a7ac9adbee9cd7c48a0,
+            0xa6f8161c8ab09e449d594fe5b95a82db,
         ),
         (
             0xb540ecf5bbf399eaea027126156a73d2,
@@ -22,21 +26,22 @@ fn handoff() -> (Digest, Digest) {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
-    result == (archive == expected.0 && registration == expected.1
+    result == ((archive == expected.0 || archive == expected.1) && registration == expected.2
         && no_overlay && complete && count == 143),
 ))]
 fn unchanged(
-    expected: (Digest, Digest),
+    expected: (Digest, Digest, Digest),
     archive: Digest,
     registration: Digest,
     no_overlay: bool,
     complete: bool,
     count: usize,
 ) -> bool {
-    archive.0 == expected.0 .0
-        && archive.1 == expected.0 .1
-        && registration.0 == expected.1 .0
-        && registration.1 == expected.1 .1
+    let (previous, scoped, profile) = expected;
+    ((archive.0 == previous.0 && archive.1 == previous.1)
+        || (archive.0 == scoped.0 && archive.1 == scoped.1))
+        && registration.0 == profile.0
+        && registration.1 == profile.1
         && no_overlay
         && complete
         && count == 143
@@ -182,8 +187,57 @@ mod tests {
     const KNOWN: &str = "e7ad267e4634cffa184eb9f0d2e28f1469668a6bc56a438d7fa47f9355b3b5d4";
 
     #[test]
+    fn scoped_admission_archive_requires_the_same_verified_planning_sources() {
+        let archive =
+            digest("1497b32181b44a7ac9adbee9cd7c48a0a6f8161c8ab09e449d594fe5b95a82db").unwrap();
+        let registration =
+            digest("b540ecf5bbf399eaea027126156a73d2c56ac4fccfd7654c16e855a8e379c2ae").unwrap();
+        assert!(unchanged(handoff(), archive, registration, true, true, 143));
+        assert!(!unchanged(
+            handoff(),
+            archive,
+            (0, registration.1),
+            true,
+            true,
+            143
+        ));
+        assert!(!unchanged(
+            handoff(),
+            (archive.0, 0),
+            registration,
+            true,
+            true,
+            143
+        ));
+        assert!(!unchanged(
+            handoff(),
+            archive,
+            registration,
+            false,
+            true,
+            143
+        ));
+        assert!(!unchanged(
+            handoff(),
+            archive,
+            registration,
+            true,
+            false,
+            143
+        ));
+        assert!(!unchanged(
+            handoff(),
+            archive,
+            registration,
+            true,
+            true,
+            142
+        ));
+    }
+
+    #[test]
     fn inventory_equivalence_requires_the_full_handoff() {
-        let (base, current) = handoff();
+        let (base, _, current) = handoff();
         assert!(unchanged(handoff(), base, current, true, true, 143));
         assert!(!unchanged(
             handoff(),
