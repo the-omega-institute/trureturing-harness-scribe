@@ -7,6 +7,7 @@ internal static class StageBriefSplit
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private const string OriginalTitle = "(probe-verified; deposit; open the PR, no auto-merge)";
+    private const string CanonicalTitle = "(probe-verified; same-PR deposit; open the PR, no auto-merge)";
     private const string StageATitle = "(STAGE A: module + mirror only — no doors; a mirror-check seat and a Stage-B doors seat follow)";
     private const string StageBTitle = "(STAGE B: doors only — the module, mirror and emitted md are ALREADY in the worktree, uncommitted, and passed a read-only mirror check; run the doors, one builder commit, late dedupe, push, PR)";
 
@@ -42,9 +43,9 @@ internal static class StageBriefSplit
                 ["other"] = seat == "architecture" ? "quality" : "architecture"
             };
             string scope = Resource("BuildScope");
-            string a = preface.Replace(OriginalTitle, StageATitle, StringComparison.Ordinal) + "\n" + scope + "\n\n" +
+            string a = ReplaceTitle(preface, StageATitle) + "\n" + scope + "\n\n" +
                 steps[..deposit] + Resource("StageAStop");
-            string bHead = preface.Split('\n', 2)[0].Replace(OriginalTitle, StageBTitle, StringComparison.Ordinal);
+            string bHead = ReplaceTitle(preface.Split('\n', 2)[0], StageBTitle);
             string goal = Regex.Match(preface, @"## GoalArtifact.*?(?=\n## |\z)", RegexOptions.Singleline).Value;
             if (goal.Length > 0) goal += "\n\n";
             string later = "## Steps (Stage B — doors)\n" + steps[(deposit + 1)..];
@@ -74,6 +75,15 @@ internal static class StageBriefSplit
         catch (FileNotFoundException e) { return Reject(error, 11, "BRIEF_INPUT_MISSING " + e.Message); }
         catch (IOException e) { return Reject(error, 16, "BRIEF_IO_ERROR " + e.Message); }
         catch (UnauthorizedAccessException e) { return Reject(error, 16, "BRIEF_IO_ERROR " + e.Message); }
+    }
+
+    private static string ReplaceTitle(string text, string stageTitle)
+    {
+        int newline = text.IndexOf('\n');
+        int titleEnd = newline < 0 ? text.Length : newline;
+        if (text.AsSpan(0, titleEnd).EndsWith(CanonicalTitle, StringComparison.Ordinal))
+            return text[..(titleEnd - CanonicalTitle.Length)] + stageTitle + text[titleEnd..];
+        return text.Replace(OriginalTitle, stageTitle, StringComparison.Ordinal);
     }
 
     private static string Resource(string name) => LaneBrief.Template(name, "StageSplit");
