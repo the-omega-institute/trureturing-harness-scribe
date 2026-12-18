@@ -44,6 +44,28 @@ public sealed class StageBriefSplitTests : IDisposable
     }
 
     [Fact]
+    public void RewritesCanonicalLaneBriefTitleForBothStages()
+    {
+        string folder = Path.Combine(root, "scratch", "briefs");
+        Directory.CreateDirectory(folder);
+        const string canonicalTitle = "(probe-verified; same-PR deposit; open the PR, no auto-merge)";
+        File.WriteAllText(Path.Combine(folder, "impl-op-w1-a.md"),
+            $"# Probe {canonicalTitle}\n\nKeep body text {canonicalTitle}\n\n## Steps\n1. Run\n5. **Deposit** once\n## Result envelope\nend\n");
+
+        var result = Run("scratch", "a", "tree", "branch", "D5/Sample");
+
+        Assert.Equal(0, result.Exit);
+        Assert.Equal("", result.Error);
+        string[] stageA = File.ReadAllLines(Path.Combine(folder, "impl-op-w1-a.stageA.md"));
+        string[] stageB = File.ReadAllLines(Path.Combine(folder, "impl-op-w1-a.stageB.md"));
+        Assert.StartsWith("# Probe (STAGE A:", stageA[0]);
+        Assert.StartsWith("# Probe (STAGE B:", stageB[0]);
+        Assert.DoesNotContain(canonicalTitle, stageA[0]);
+        Assert.DoesNotContain(canonicalTitle, stageB[0]);
+        Assert.Contains($"Keep body text {canonicalTitle}", stageA);
+    }
+
+    [Fact]
     public void InvalidSeatOrStageAnchorDoesNotOverwriteExistingBriefs()
     {
         string folder = Path.Combine(root, "scratch", "briefs");
