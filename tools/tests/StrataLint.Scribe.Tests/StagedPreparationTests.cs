@@ -55,20 +55,32 @@ public sealed class StagedPreparationTests : IDisposable
         Assert.Equal(0, result.Exit);
         Assert.Contains("stageB patched\n", result.Output);
         Assert.Contains("mirror-check-sample.md unchanged moving_ref_left 0\n", result.Output);
-        var expected = new Dictionary<string, string>
+        const string headingPrefix = "# sshx implementation-seat brief — lane `op-sample` — Dossier Ω";
+        const string historicalHeading = headingPrefix + " (probe-verified; same-PR deposit; open the PR, no auto-merge)\n";
+        const string stageAHeading = headingPrefix +
+            " (STAGE A: module + mirror only — no doors; a mirror-check seat and a Stage-B doors seat follow)\n";
+        const string stageBHeading = headingPrefix +
+            " (STAGE B: doors only — the module, mirror and emitted md are ALREADY in the worktree, uncommitted, and passed a read-only mirror check; run the doors, one builder commit, late dedupe, push, PR)\n";
+        var expected = new (string File, string Digest, string? StageHeading)[]
         {
-            ["impl-op-w1-sample.md"] = "e12c87c2cde6b212ac7afc7e7f2a2cd74604354cf7407b807b33a1b840e88389",
-            ["impl-op-w1-sample.stageA.md"] = "c4d73223bbb37d82f98cc7d68066bf1fa42cb46f6ad6a52a4def7816026378e1",
-            ["impl-op-w1-sample.stageB.md"] = "b0d7e3d66d3de45a748c80eff25e4f3c1cd2aeead54f29408888ea6bf42f8aa4",
-            ["mirror-check-sample.md"] = "d059a5695aa87becdc890047c92d3e76b7d233d3e834d30ce034ec6ad5d3d3d9",
+            ("impl-op-w1-sample.md", "e12c87c2cde6b212ac7afc7e7f2a2cd74604354cf7407b807b33a1b840e88389", null),
+            ("impl-op-w1-sample.stageA.md", "c4d73223bbb37d82f98cc7d68066bf1fa42cb46f6ad6a52a4def7816026378e1", stageAHeading),
+            ("impl-op-w1-sample.stageB.md", "b0d7e3d66d3de45a748c80eff25e4f3c1cd2aeead54f29408888ea6bf42f8aa4", stageBHeading),
+            ("mirror-check-sample.md", "d059a5695aa87becdc890047c92d3e76b7d233d3e834d30ce034ec6ad5d3d3d9", null),
         };
-        foreach (var pair in expected)
+        // Darwin's temporary directories may be reached via a symbolic /var or /tmp.
+        string scratch = result.Output.Split("/briefs/impl-op-w1-sample.md ", 2, StringSplitOptions.None)[0];
+        var utf8 = new UTF8Encoding(false, true);
+        foreach (var (file, digest, stageHeading) in expected)
         {
-            string text = File.ReadAllText(Path.Combine(Briefs, pair.Key));
-            // Darwin's temporary directories may be reached via a symbolic /var or /tmp.
-            string scratch = result.Output.Split("/briefs/impl-op-w1-sample.md ", 2, StringSplitOptions.None)[0];
+            string text = utf8.GetString(File.ReadAllBytes(Path.Combine(Briefs, file)));
+            if (stageHeading is not null)
+            {
+                Assert.StartsWith(stageHeading, text, StringComparison.Ordinal);
+                text = historicalHeading + text[stageHeading.Length..];
+            }
             string portable = text.Replace(scratch, "<SCRATCH>", StringComparison.Ordinal);
-            Assert.Equal(pair.Value, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(portable))));
+            Assert.Equal(digest, Convert.ToHexStringLower(SHA256.HashData(utf8.GetBytes(portable))));
         }
         Assert.EndsWith("CUSTOM\r\n", File.ReadAllText(Path.Combine(Briefs, "mirror-check-sample.md")));
         Assert.Equal(result, Run("sample", "architecture"));
