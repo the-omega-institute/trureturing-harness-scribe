@@ -11,8 +11,9 @@ public sealed class ProjectionSnapshotCommandTests
     {
         [Project] = null,
         ["inputs/live.txt"] = null,
+        ["Blueprint/D5/Live.scribe.cs"] = null,
         [Pointer] = Encoding.UTF8.GetBytes("""{"schema":"report-producer-scope-v2","registration":"lean-report-inputs.json","scope":"scribe-content","projects":["tools/Example/Example.csproj"]}"""),
-        ["lean-report-inputs.json"] = Encoding.UTF8.GetBytes("""{"producer_scopes":{"lean-report":{"include":[],"exclude":[]},"scribe-content":{"include":[{"pattern":"inputs/*.txt","optional":false}],"exclude":[]}},"inspector_sources":{"include":[],"exclude":[]}}"""),
+        ["lean-report-inputs.json"] = Encoding.UTF8.GetBytes("""{"producer_scopes":{"lean-report":{"include":[],"exclude":[]},"scribe-content":{"include":[{"pattern":"inputs/*.txt","optional":false},{"pattern":"Blueprint/**/*.scribe.cs","optional":true}],"exclude":[]}},"inspector_sources":{"include":[],"exclude":[]}}"""),
         ["Meta/engineering-projects.json"] = Encoding.UTF8.GetBytes("""{"version":1,"projects":[{"path":"tools/Example/Example.csproj","assembly":"Example","role":"production","include":[],"exclude":[],"references":[],"owner":null,"owned_test_assembly":"Example.Tests","test_partition":null,"root_namespace":"Example","namespace_exclude":[],"global_namespace_exceptions":[]}],"historical_projects":[],"rule_build_inputs":[]}"""),
     };
 
@@ -28,12 +29,24 @@ public sealed class ProjectionSnapshotCommandTests
 
     [Theory]
     [InlineData("inputs/deleted.txt", "true")]
+    [InlineData("Blueprint/D5/Live.scribe.cs", "false")]
+    [InlineData("Blueprint/D5/Absent.scribe.cs", "false")]
+    [InlineData("Golden/Projection/statement-projection-pilot-v1.json", "true")]
     [InlineData("tools/Example/Example.csproj", "true")]
     [InlineData("notes.md", "false")]
     public void UsesTheSuppliedSnapshotAndChangedPaths(string change, string expected)
     {
         var result = Run(JsonSerializer.Serialize(new { files = Files(), changes = new[] { change } }));
         Assert.Equal((0, expected, ""), result);
+    }
+
+    [Theory]
+    [InlineData("Golden/Projection/statement-projection-pilot-v1.json")]
+    [InlineData("inputs/deleted.txt")]
+    public void ProjectionStillRunsForMixedChanges(string trigger)
+    {
+        var changes = new[] { "Blueprint/D5/Live.scribe.cs", trigger };
+        Assert.Equal((0, "true", ""), Run(JsonSerializer.Serialize(new { files = Files(), changes })));
     }
 
     [Theory]
