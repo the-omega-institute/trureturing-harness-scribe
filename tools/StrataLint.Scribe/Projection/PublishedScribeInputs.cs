@@ -66,10 +66,16 @@ internal static class PublishedScribeInputs
     private static IEnumerable<string> VerifyCompiledProjectSources(Assembly assembly, string expected)
     {
         const string project = "tools/StrataLint.Scribe/";
-        if (expected == "b31252059b6b014e961068f4f8c4aeade5f30b7421be9db27de396622d62187b")
+        var historicalCatalog = expected switch
+        {
+            "b31252059b6b014e961068f4f8c4aeade5f30b7421be9db27de396622d62187b" => "BeforeEngineeringInventoryRetirement",
+            "539805bc9be19ff551e8517d939cd57d470876e9eec43c1a31e1536937a2b45f" => "BeforeProjectionTriggerFix",
+            _ => null,
+        };
+        if (historicalCatalog is not null)
         {
             var resources = new ResourceManager("StrataLint.Scribe.Resources.HistoricalCompilerDocuments", assembly);
-            var catalog = resources.GetString("BeforeEngineeringInventoryRetirement", System.Globalization.CultureInfo.InvariantCulture)
+            var catalog = resources.GetString(historicalCatalog, System.Globalization.CultureInfo.InvariantCulture)
                 ?? throw new InvalidDataException($"{ManifestPath}: missing historical Scribe compiler documents");
             var records = catalog.ReplaceLineEndings("\n");
             var digest = SHA256.HashData(Encoding.UTF8.GetBytes(records.Replace('\t', '\0')));
