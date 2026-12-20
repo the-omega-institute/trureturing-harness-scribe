@@ -1,9 +1,28 @@
 using StrataLint.Engine;
+using System.Text.Json;
 
 namespace StrataLint.Scribe;
 
 internal static class FileMapEmitter
 {
+
+    internal static int WriteGeneratedArtifacts(string root, TextWriter output)
+    {
+        var manifest = FileMapLoader.LoadRepository(root);
+        var snapshot = GitRepositorySnapshotReader.ReadCurrent(root, readContents: static _ => false,
+            pathspecs: ["Blueprint", FileMapLoader.RelativePath, ":(glob)Meta/FILEMAP.*.toml"], includeToolsRelease: false);
+        var documents = snapshot.PathInventory
+            .Where(static entry => entry.EffectiveMode is not null)
+            .Select(static entry => entry.Path)
+            .Where(path => path.StartsWith("Blueprint/", StringComparison.Ordinal)
+                && path.EndsWith(".scribe.cs", StringComparison.Ordinal)
+                && manifest.Match(path).Any(static entry => entry.Kind == FileMapKind.Data))
+            .Select(static path => path[..^".scribe.cs".Length] + ".md");
+        var artifacts = GeneratedArtifactInventory.Create(documents)
+            .Select(static artifact => new { path = artifact.Path, producer = artifact.Producer, artifact_id = artifact.ArtifactId });
+        output.WriteLine(JsonSerializer.Serialize(artifacts));
+        return 0;
+    }
 
     internal static int Emit(
         string repositoryRoot,

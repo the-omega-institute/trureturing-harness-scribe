@@ -23,7 +23,7 @@ runs:
         set -euo pipefail
         cd "$GITHUB_ACTION_PATH/../.."
         rustup toolchain install 1.95.0 --profile minimal
-        project=tools/Truth.Verify/Truth.Verify.csproj
-        dotnet restore "$project" --locked-mode
-        dotnet build "$project" --no-restore -c Release
-        python3 -I -B "$GITHUB_ACTION_PATH/verify.py" "$ASSETS" tools/Truth.Verify/bin/Release/net10.0/Truth.Verify.dll "$EXPECTED"
+        target=$(mktemp -d "$RUNNER_TEMP/truth-verify.XXXXXXXX")
+        trap 'rm -rf "$target"' EXIT
+        cargo +1.95.0 build --release --locked --manifest-path tools/truth-export/Cargo.toml --bin truth-verify --target-dir "$target"
+        python3 -I -B "$GITHUB_ACTION_PATH/verify.py" "$ASSETS" "$target/release/truth-verify" "$EXPECTED"

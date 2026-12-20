@@ -338,6 +338,30 @@
       "owner": "scribe-tests",
       "kind": "build-output",
       "tracked": false
+    },
+    {
+      "path": "tools/TestSupport/StrataLint.RegistrationTestSupport/bin/",
+      "owner": "scribe-tests",
+      "kind": "build-output",
+      "tracked": false
+    },
+    {
+      "path": "tools/TestSupport/StrataLint.RegistrationTestSupport/obj/",
+      "owner": "scribe-tests",
+      "kind": "build-output",
+      "tracked": false
+    },
+    {
+      "path": "tools/TestSupport/StrataLint.TestSupport/bin/",
+      "owner": "scribe-tests",
+      "kind": "build-output",
+      "tracked": false
+    },
+    {
+      "path": "tools/TestSupport/StrataLint.TestSupport/obj/",
+      "owner": "scribe-tests",
+      "kind": "build-output",
+      "tracked": false
     }
   ]
 }

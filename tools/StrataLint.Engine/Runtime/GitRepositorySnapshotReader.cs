@@ -11,6 +11,14 @@ internal static class GitRepositorySnapshotReader
 {
     private const int MaximumGitOutputBytes = 64 * 1024 * 1024;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    internal static readonly AsyncLocal<Func<string, string, IReadOnlyList<string>, byte[]>?> ReadCommand = new();
+
+    internal static string WorktreeRoot(string workingDirectory)
+    {
+        var path = Git(workingDirectory, "rev-parse", "--show-toplevel");
+        // Git writes the absolute path followed by a single LF.
+        return StrictUtf8.GetString(path.AsSpan(0, path.Length - 1));
+    }
 
     // readContents only projects regular bodies, never entries or link bytes.
     // FILEMAP policy bytes are retained for the same structural validation and
@@ -20,15 +28,18 @@ internal static class GitRepositorySnapshotReader
     // each retained link is validated as the full reader validates it. Include the
     // policy documents in the scope when links inside it must be validated.
     internal static RawRepositorySnapshot ReadCurrent(string repositoryRoot, Func<string, bool>? include = null,
-        Func<string, bool>? readContents = null, IReadOnlyList<string>? pathspecs = null)
-        => ReadCurrentCore(repositoryRoot, include, null, readContents, pathspecs);
+        Func<string, bool>? readContents = null, IReadOnlyList<string>? pathspecs = null, bool includeToolsRelease = true,
+        ReportGitInventory? inventory = null)
+        => ReadCurrentCore(repositoryRoot, include, null, readContents, pathspecs,
+            includeToolsRelease: includeToolsRelease, inventory: inventory);
 
     internal static RawRepositorySnapshot ReadCurrentProjection(string repositoryRoot,
-        Func<string, bool> readContents, Action<string, ReadOnlyMemory<byte>>? observeContentDigest = null)
+        Func<string, bool> readContents, Action<string, ReadOnlyMemory<byte>>? observeContentDigest = null,
+        ReportGitInventory? inventory = null)
     {
         ArgumentNullException.ThrowIfNull(readContents);
         return ReadCurrentCore(repositoryRoot, null, null, readContents,
-            observeContentDigest: observeContentDigest);
+            observeContentDigest: observeContentDigest, inventory: inventory);
     }
 
     // Visit every file while retaining only the bytes needed for the same link
@@ -43,11 +54,12 @@ internal static class GitRepositorySnapshotReader
     private static RawRepositorySnapshot ReadCurrentCore(string repositoryRoot, Func<string, bool>? include,
         Action<RawRepositoryEntry>? visit, Func<string, bool>? readContents = null,
         IReadOnlyList<string>? pathspecs = null,
-        Action<string, ReadOnlyMemory<byte>>? observeContentDigest = null)
+        Action<string, ReadOnlyMemory<byte>>? observeContentDigest = null, bool includeToolsRelease = true,
+        ReportGitInventory? inventory = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
         var root = Path.GetFullPath(repositoryRoot);
-        var read = Collect(root, include, visit, readContents, pathspecs, observeContentDigest);
+        var read = Collect(root, include, visit, readContents, pathspecs, observeContentDigest, includeToolsRelease, inventory);
         if (pathspecs is not null)
         {
             // A referent that is not itself an enumerated path may lie wholly or partly
@@ -63,7 +75,8 @@ internal static class GitRepositorySnapshotReader
                 .ToArray();
             if (missing.Length > 0)
                 read = Collect(root, include, visit, readContents,
-                    [.. pathspecs, .. missing.Select(static referent => ":(literal)" + referent)], observeContentDigest);
+                    [.. pathspecs, .. missing.Select(static referent => ":(literal)" + referent)], observeContentDigest,
+                    includeToolsRelease, inventory);
         }
 
         FileMapSymlinkPolicy.ValidateSnapshot(read.Entries, read.Links, read.Paths, path =>
@@ -79,33 +92,46 @@ internal static class GitRepositorySnapshotReader
         ImmutableArray<RepositoryPathInventoryEntry>.Builder Inventory, HashSet<string> Links, string[] Paths,
         HashSet<string> InspectedDirectories) Collect(string root, Func<string, bool>? include,
         Action<RawRepositoryEntry>? visit, Func<string, bool>? readContents, IReadOnlyList<string>? pathspecs,
-        Action<string, ReadOnlyMemory<byte>>? observeContentDigest)
+        Action<string, ReadOnlyMemory<byte>>? observeContentDigest, bool includeToolsRelease, ReportGitInventory? issued)
     {
-        var scopes = EnumerationScopes(pathspecs).ToArray();
-        var tracked = GitIndexRepositoryFiles.Read(root, scopes[0]);
+        var scopes = issued?.Scopes(null, pathspecs) ?? EnumerationScopes(pathspecs).ToArray();
+        Dictionary<string, GitIndexEntry> ReadIndex(IReadOnlyList<string> scope) => ReadCommand.Value is null
+            ? GitIndexRepositoryFiles.Read(root, scope)
+            : GitIndexRepositoryFiles.Read(scope, (arguments, _, _, read) =>
+            {
+                using var output = new MemoryStream(ReadCommand.Value("git", root, arguments));
+                return new StreamedProcessOutput<Dictionary<string, GitIndexEntry>>(0,
+                    read(output, CancellationToken.None).GetAwaiter().GetResult(), []);
+            });
+        var tracked = ReadIndex(scopes[0]);
         if (scopes.Length > 1)
         {
             for (var index = 1; index < scopes.Length; index++)
             {
                 var scope = scopes[index];
-                foreach (var (path, entry) in GitIndexRepositoryFiles.Read(root, scope))
+                var additional = ReadIndex(scope);
+                issued?.RequireStableModes(tracked, additional);
+                foreach (var (path, entry) in additional)
                 {
-                    if (tracked.TryGetValue(path, out var previous) && previous.Mode != entry.Mode)
+                    if (issued is null && tracked.TryGetValue(path, out var previous) && previous.Mode != entry.Mode)
                         throw new InvalidOperationException($"git index mode changed during enumeration: {path}");
                     tracked[path] = entry;
                 }
             }
         }
-        var untracked = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var scope in UntrackedEnumerationScopes(root, pathspecs))
-            untracked.UnionWith(ParseNulStrings(Git(root,
-                ["ls-files", "--others", "--exclude-standard", "-z", .. scope])));
-        var release = ToolsRelease.Current(root);
+        var untracked = new List<string>();
+        foreach (var scope in issued?.Scopes(root, pathspecs) ?? UntrackedEnumerationScopes(root, pathspecs))
+        {
+            var bytes = Git(root, ["ls-files", "--others", "--exclude-standard", "-z", .. scope]);
+            untracked.AddRange(issued?.Untracked(bytes) ?? ParseNulStrings(bytes));
+        }
+        var release = includeToolsRelease && !(pathspecs is { Count: > 0 } && pathspecs.All(ExcludesTools))
+            ? ToolsRelease.Current(root) : null;
         var releasePaths = release?.Files.Keys.Where(path => pathspecs is null || pathspecs.Count == 0
             || pathspecs.Any(selection => MatchesRevisionSelection(path, selection))).ToArray() ?? [];
-        if (releasePaths.Any(tracked.ContainsKey))
+        if (issued is null && releasePaths.Any(tracked.ContainsKey))
             throw new InvalidDataException("candidate contains both tracked tools and a tools release pin");
-        var paths = tracked.Keys.Concat(releasePaths)
+        var paths = issued?.Merge(tracked.Keys, releasePaths, untracked) ?? tracked.Keys.Concat(releasePaths)
             .Concat(untracked)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
@@ -500,6 +526,21 @@ internal static class GitRepositorySnapshotReader
             (entry.ObjectId.Length == 40 ? "git-sha1:" : "git-sha256:") + entry.ObjectId)).ToArray();
     }
 
+    // A literal first component outside tools excludes every member of the release archive.
+    // Unknown Git pathspec syntax keeps the normal projection and archive validation.
+    private static bool ExcludesTools(string selection)
+    {
+        const string glob = ":(glob)";
+        const string literal = ":(literal)";
+        var path = selection.StartsWith(glob, StringComparison.Ordinal) ? selection[glob.Length..]
+            : selection.StartsWith(literal, StringComparison.Ordinal) ? selection[literal.Length..] : selection;
+        var slash = path.IndexOf('/');
+        var first = slash < 0 ? path : path[..slash];
+        return first is not ("" or "." or ".." or "tools")
+            && first.All(static c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_')
+            && !path.Split('/').Contains("..", StringComparer.Ordinal);
+    }
+
     private static bool MatchesRevisionSelection(string path, string selection)
     {
         if (selection.StartsWith(":(glob)", StringComparison.Ordinal))
@@ -598,8 +639,10 @@ internal static class GitRepositorySnapshotReader
         // UTF-8 before returning a string, so re-encoding it would fabricate identity.
         // Windows reparse points store UTF-16; strict encoding preserves that contract.
         if (OperatingSystem.IsWindows()) return StrictUtf8.GetBytes(target);
-        var result = BoundedProcessRunner.Run("readlink", [fullPath], root,
-            BoundedProcessRunner.HangDetectionBudget, 64 * 1024);
+        var result = ReadCommand.Value is { } read
+            ? new ProcessOutput(0, read("readlink", root, [fullPath]), [])
+            : BoundedProcessRunner.Run("readlink", [fullPath], root,
+                BoundedProcessRunner.HangDetectionBudget, 64 * 1024);
         EnsureSuccess(result);
         var output = result.StandardOutput;
         if (output.Length == 0 || output[^1] != (byte)'\n')
@@ -618,6 +661,7 @@ internal static class GitRepositorySnapshotReader
 
     private static byte[] Git(string root, params string[] arguments)
     {
+        if (ReadCommand.Value is { } read) return read("git", root, arguments);
         var result = GitRaw(root, arguments, MaximumGitOutputBytes, default);
         EnsureSuccess(result);
         return result.StandardOutput;

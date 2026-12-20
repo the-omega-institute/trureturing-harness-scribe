@@ -6,8 +6,14 @@ The SDK version is in `global.json`. The renderer, its four referenced projects,
 
 ```sh
 dotnet restore tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --locked-mode
-dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --no-restore -c Release
+sh tests/run-scribe-project.sh
 ```
+
+The source test command checks out the historical consumer inputs in a temporary directory. Set `TRURETURING_SCRIBE_TEST_CHECKOUT` to an existing host checkout to exercise its files.
+
+After an intentional renderer change, run `make -C tools update-renderer-contract` here and review the change to `Projection/RendererCorpus.sha256` in the test project.
+
+The published `trureturing-scribe-tests.tar.gz` contains the framework-dependent test assembly and its analyzers. Extract it and run `SCRIBE_DOTNET="$(command -v dotnet)" dotnet vstest /path/to/StrataLint.Scribe.Tests.dll` with the same checkout selection.
 
 The writer tests use the two projection fixture schemas in `Golden/Projection`. Production reads the selected host's fixtures. See the [Chrono Harness installation guide](.chrono-harness/USAGE.md) for repository maintenance tools.
 
@@ -15,7 +21,9 @@ The C# `resources verify-release --dir DIRECTORY` entry compiles its embedded `v
 
 `tools/Truth.Verify` verifies an unpacked Truth release offline against the caller's SHA-256 identity for the exact SHA256SUMS bytes. Restore and build `tools/Truth.Verify/Truth.Verify.csproj` with the locked dependencies, then run `dotnet tools/Truth.Verify/bin/Release/net10.0/Truth.Verify.dll DIRECTORY sha256:HEX`. The managed reader checks both historical and scheduled manifest schemas, file containment, the source revision and the composition of the graph, export and Lean report. The native Rust verifier checks the five manifest file identities and their digests against SHA256SUMS and against the measured artifacts. Raw Lean report validation hashes a stream. The command reports the verified digest and exits 0 on success. Linux CI tests a published bundle and missing, duplicated and changed artifacts.
 
-Run `bin/trureturing-scribe emit`, `bin/trureturing-scribe release`, or `bin/trureturing-scribe filemap [--check]` from the consuming checkout. The filemap command writes the manifest projection to `Generated/FILEMAP.md`. Pass `--check` to compare the existing Markdown bytes. The release command generates and validates the local ZIP and managed carrier under `Generated/scribe-release`.
+Run `bin/trureturing-scribe emit`, `bin/trureturing-scribe release`, or `bin/trureturing-scribe filemap [--check]` from the consuming checkout. The filemap command writes the manifest projection to `Generated/FILEMAP.md`. Pass `--check` to compare the existing Markdown bytes. Pass `--generated-artifacts` to print the ordinally sorted JSON array of generated paths, producers and artifact IDs from the current checkout. The release command generates and validates the local ZIP and managed carrier under `Generated/scribe-release`.
+
+Run `bin/trureturing-scribe filemap --actor-bindings` to read the compiled implementation types for the FILEMAP roles `ScribeEmitter` and `ScribeCompiler`. The command writes a JSON object and works without a project checkout.
 
 `bin/trureturing-scribe lean-inputs --paths-from FILE` runs the C# selector in a consumer checkout and writes one dotted Lean module per line. Use `-` to read the path manifest from standard input. Build and restore diagnostics go to stderr. SDK admission reads the fork’s architecture rules when that directory is present and otherwise uses the three rule files shipped with the renderer.
 

@@ -5,6 +5,18 @@
     <AssemblyName>StrataLint.Scribe</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Research/Continuation/*.md" LogicalName="Continuation.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Research/ReworkBrief/*.md" LogicalName="ReworkBrief.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Research/ReviewPreparation/*.md" LogicalName="ReviewPreparation.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Research/ReviewBriefs/*.md" LogicalName="ReviewBriefs.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Research/StagedPreparation/*.md" LogicalName="StagedPreparation.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Research/ProbeLane/Target.md" LogicalName="ProbeLane.Target.md" />
+    <EmbeddedResource Include="Research/MirrorContinuation/*.md" LogicalName="MirrorContinuation.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Research/StageARetry/Head.md" LogicalName="StageARetry.Head.md" />
+    <EmbeddedResource Include="Research/StageBHead/Head.md" LogicalName="StageBHead.Head.md" />
+    <EmbeddedResource Include="Research/StageSplit/*.md" LogicalName="StageSplit.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Research/LaneBrief/*.md" LogicalName="LaneBrief.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Research/StageABaseSections.md" LogicalName="StageABaseSections.md" />
     <Compile Include="../../verification/NativeArtifactManifest.cs" Link="Verification/NativeArtifactManifest.cs" />
     <ProjectReference Include="../StrataLint.Engine/StrataLint.Engine.csproj" />
     <ProjectReference Include="../Trureturing.Truth/Trureturing.Truth.csproj" />
@@ -16,6 +28,8 @@
     <None Include="../Architecture/BannedSymbols*.txt" Link="Scripting/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Architecture/ScribeScriptAllowlist.txt" Link="Scripting/ScribeScriptAllowlist.txt" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../verification/resource-manifest.rs" LogicalName="resource-manifest.rs" />
+    <EmbeddedResource Include="Search/search-brief*.md" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Search/mathdb-access-block.md" LogicalName="mathdb-access-block.md" />
     <EmbeddedResource Include="Vendor/Katex/katex.min.js" LogicalName="katex.min.js" />
     <PackageReference Include="Jint" />
     <PackageReference Include="QuestPDF" />
@@ -23,13 +37,21 @@
     <AdditionalFiles Include="../Architecture/BannedSymbols.Determinism.txt" />
     <AdditionalFiles Include="../Architecture/BannedSymbols.Guid.txt" />
   </ItemGroup>
+  <Target Name="CollectScribeSdkAnalyzers" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <ScribeSdkAnalyzer Include="@(ResolvedAnalyzers)">
+        <Link>Scripting/Analyzers/%(ResolvedAnalyzers.NuGetPackageId)/%(ResolvedAnalyzers.Filename)%(ResolvedAnalyzers.Extension)</Link>
+      </ScribeSdkAnalyzer>
+      <None Include="@(ScribeSdkAnalyzer)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
   <Target Name="ExportScribeScriptDefineConstants" BeforeTargets="GetAssemblyAttributes"
-          DependsOnTargets="AddImplicitDefineConstants;ResolvePackageAssets">
+          DependsOnTargets="AddImplicitDefineConstants;CollectScribeSdkAnalyzers">
     <Error Condition="'$(DefineConstants)' == ''"
            Text="Scribe DefineConstants are unavailable." />
     <ItemGroup>
       <AssemblyMetadata Include="ScribeScriptDefineConstants" Value="$(DefineConstants)" />
-      <AssemblyMetadata Include="ScribeSdkPackageAnalyzers" Value="@(ResolvedAnalyzers->'%(FullPath)')" />
+      <AssemblyMetadata Include="ScribeSdkPackageAnalyzers" Value="@(ScribeSdkAnalyzer->'%(Link)')" />
     </ItemGroup>
   </Target>
 </Project>

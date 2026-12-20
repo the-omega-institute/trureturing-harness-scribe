@@ -3,10 +3,10 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-struct Entry {
-    file: u64,
-    digest_high: u128,
-    digest_low: u128,
+pub(crate) struct Entry {
+    pub(crate) file: u64,
+    pub(crate) digest_high: u128,
+    pub(crate) digest_low: u128,
 }
 
 // Each path receives the same rank in both arrays. Sorting retains all duplicate rows.
@@ -17,7 +17,7 @@ struct Entry {
         && (forall|i: int, j: int| 0 <= i < j < requested.len() ==>
             (#[trigger] requested@[i]).file < (#[trigger] requested@[j]).file)),
 ))]
-fn complete(requested: &[Entry], present: &[Entry]) -> bool {
+pub(crate) fn complete(requested: &[Entry], present: &[Entry]) -> bool {
     if requested.len() != present.len() {
         return false;
     }
