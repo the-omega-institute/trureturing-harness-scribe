@@ -770,7 +770,7 @@ internal static class GitRepositorySnapshotReader
     private static InvalidOperationException InvalidBatchOutput(string objectId) =>
         new($"git cat-file --batch emitted invalid data for object {objectId}");
 
-    private static IEnumerable<string> ParseNulStrings(byte[] bytes) =>
+    internal static IEnumerable<string> ParseNulStrings(byte[] bytes) =>
         SplitNul(bytes).Select(static item => StrictUtf8.GetString(item));
 
     private static IEnumerable<byte[]> SplitNul(byte[] bytes)
