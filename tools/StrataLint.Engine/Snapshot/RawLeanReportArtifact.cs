@@ -141,8 +141,15 @@ internal static partial class RawLeanReportArtifact
             throw new FormatException($"Lean report schema must be {expectedSchema}.");
         }
 
-        return ReadModules(RequiredArray(root, "modules").EnumerateArray(), snapshot, materialPath,
+        return ReadModules(Modules(root), snapshot, materialPath,
             validateMaterials, scope, protectedRows, verifiedPaths);
+
+        // Validate snapshot modules before inspecting the report's modules array.
+        static IEnumerable<JsonElement> Modules(JsonElement root)
+        {
+            foreach (var module in RequiredArray(root, "modules").EnumerateArray())
+                yield return module;
+        }
     }
 
     private static LeanAxiomReport ReadModules(IEnumerable<JsonElement> modules, RepositorySnapshot snapshot,
