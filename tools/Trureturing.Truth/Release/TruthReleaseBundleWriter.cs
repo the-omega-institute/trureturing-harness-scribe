@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace Trureturing.Truth;
@@ -39,6 +40,9 @@ public static class TruthReleaseBundleWriter
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
     public static string WriteBundle(string outputDirectory, TruthReleaseBundleInput input)
+        => WriteBundle(outputDirectory, input, rawLeanReport: null);
+
+    public static string WriteBundle(string outputDirectory, TruthReleaseBundleInput input, Stream? rawLeanReport)
     {
         ArgumentNullException.ThrowIfNull(outputDirectory);
         ArgumentNullException.ThrowIfNull(input);
@@ -49,14 +53,15 @@ public static class TruthReleaseBundleWriter
         ArgumentNullException.ThrowIfNull(input.ProducedAt);
 
         Directory.CreateDirectory(outputDirectory);
-        var artifacts = new[]
+        var artifacts = new List<ArtifactBytes>
         {
             new ArtifactBytes(SourceSnapshotFileName, SourceSnapshotJsonWriter.Write(input.SourceSnapshot)),
             new ArtifactBytes(TruthGraphFileName, input.TruthGraphBytes),
-            new ArtifactBytes(RawLeanReportFileName, input.RawLeanReportBytes),
             new ArtifactBytes(TruthExportFileName, input.TruthExportBytes),
             new ArtifactBytes(BlueprintIndexFileName, input.BlueprintIndexBytes),
         };
+        if (rawLeanReport is null)
+            artifacts.Insert(2, new ArtifactBytes(RawLeanReportFileName, input.RawLeanReportBytes));
 
         foreach (var artifact in artifacts)
         {
@@ -67,6 +72,18 @@ public static class TruthReleaseBundleWriter
             static artifact => artifact.File,
             static artifact => Sha256Sums.HashHex(artifact.Bytes.AsSpan()),
             StringComparer.Ordinal);
+        if (rawLeanReport is not null)
+        {
+            var reportPath = Path.Combine(outputDirectory, RawLeanReportFileName);
+            using (var output = File.Create(reportPath))
+                rawLeanReport.CopyTo(output);
+            using var written = File.OpenRead(reportPath);
+            var digest = Convert.ToHexStringLower(SHA256.HashData(written));
+            if (!string.Equals("sha256:" + digest, input.SourceSnapshot.RawLeanReportSha256, StringComparison.Ordinal))
+                throw new FormatException("Raw Lean report changed after validation.");
+            hexByName.Add(RawLeanReportFileName, digest);
+        }
+
         var sumsBytes = Utf8.GetBytes(Sha256Sums.Format(hexByName));
         File.WriteAllBytes(Path.Combine(outputDirectory, Sha256SumsFileName), sumsBytes);
         var releaseDigest = Sha256Sums.ReleaseDigest(sumsBytes);

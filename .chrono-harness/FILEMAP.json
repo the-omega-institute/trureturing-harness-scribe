@@ -663,6 +663,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Engine/Admission/NativePublicationClosure.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Engine/Admission/LeanModels.cs",
       "owner": "scribe",
       "surface": "product",
@@ -1888,6 +1900,18 @@
     },
     {
       "path": "tools/StrataLint.Engine/Snapshot/LeanReportScope.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/StrataLint.Engine/Snapshot/RawLeanReportArtifact.Stream.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
