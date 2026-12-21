@@ -8,7 +8,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 
 const REPOSITORY: &str = "the-omega-institute/trureturing";
-const PRODUCER: &str = "the-omega-institute/trureturing-tools";
+const PRODUCER: &str = "the-omega-institute/trureturing-harness-truth";
 const INPUTS: [(&str, &str); 5] = [
     ("source_snapshot", "source-snapshot.v1.json"),
     ("truth_graph", "truth-graph.v1.json"),
@@ -212,6 +212,16 @@ mod tests {
         assert_eq!(publication.exists(), expected);
         if expected {
             assert_eq!(fs::read_dir(&dir).unwrap().count(), 8);
+            let manifest: Value =
+                crate::read(dir.join("release-manifest.v1.json").to_str().unwrap()).unwrap();
+            assert_eq!(
+                manifest["producer"]["package_repo"],
+                "the-omega-institute/trureturing-harness-truth"
+            );
+            assert_eq!(
+                manifest["producer"]["package_commit"],
+                header["producer_commit"]
+            );
             let mut rows = Vec::new();
             for (_, file) in INPUTS {
                 let bytes = fs::read(dir.join(file)).unwrap();
