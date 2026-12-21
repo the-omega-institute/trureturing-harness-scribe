@@ -11,6 +11,46 @@ public sealed class PublishedScribeInputsTests
     private const string KatexSha256 = "e8d885505949f3a5f4abdd5dd0d53696bd1371ad26ffbf4f310dcd77c8cdae89";
 
     [Fact]
+    public void FrozenAnnotationUpdateKeepsOwnerAndLeavesSourceChangesInScope()
+    {
+        const string root = "unmaterialized-test-host";
+        const string owner = "D5/Owner.lean";
+        const string state = "Golden/Frozen/state/D5/Owner.lean.json";
+        const string pin = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const string replacementPin = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        const string identity = "ns(n0,5:probe)";
+        string Record(string hash = pin, string kind = "theorem", string annotations = "") =>
+            $"{{\"statement_id\":\"{hash}\",\"declarations\":[{{\"declaration_name_key\":\"{identity}\",\"kind\":\"{kind}\"{annotations}}}]}}\n";
+        RepositorySnapshot Snapshot(params RawRepositoryEntry[] entries) =>
+            Assert.IsType<SnapshotDecodeOutcome.Decoded>(SnapshotDecoder.Decode(RawRepositorySnapshot.Create(entries))).Snapshot;
+        RepositorySnapshot Candidate(string record) => Snapshot(
+            RawRepositoryEntry.FromText(owner, "theorem probe : True := trivial\n"),
+            RawRepositoryEntry.FromText("D5/Consumer.lean", "import D5.Owner\n"),
+            RawRepositoryEntry.FromText(state, record),
+            RawRepositoryEntry.FromText("Meta/ReportProducers/scribe-content.json", """
+                {"schema":"report-producer-scope-v2","registration":"lean-report-inputs.json","scope":"scribe-content","projects":[]}
+                """),
+            RawRepositoryEntry.FromText("lean-report-inputs.json", """
+                {"inspector_sources":{"include":[],"exclude":[]},"producer_scopes":{
+                 "lean-report":{"include":[],"exclude":[]},"scribe-content":{"include":[],"exclude":[]}}}
+                """),
+            RawRepositoryEntry.FromText("Meta/engineering-projects.json", """{"version":1,"projects":[],"historical_projects":[],"rule_build_inputs":[]}"""));
+
+        var baseline = Snapshot(RawRepositoryEntry.FromText(state, Record()));
+        var annotation = Candidate(Record(annotations: ",\"axioms\":[]"));
+        var changedState = RawChangeSet.Create([state]);
+        var changedSourceAndState = RawChangeSet.Create([owner, state]);
+        Assert.Equal<string>(["D5.Owner"], PullRequestLeanChecks.CreatePlan(root, annotation, changedState, baseline: baseline).Targets);
+        string[] expanded = ["D5.Consumer", "D5.Owner"];
+        Assert.Equal<string>(expanded, PullRequestLeanChecks.CreatePlan(root, annotation, changedSourceAndState, baseline: baseline).Targets);
+        Assert.Equal<string>(expanded, PullRequestLeanChecks.CreatePlan(root, annotation, changedState).Targets);
+        Assert.Equal<string>(expanded, PullRequestLeanChecks.CreatePlan(root, annotation, changedState, baseline: Snapshot()).Targets);
+        Assert.Equal<string>(expanded, PullRequestLeanChecks.CreatePlan(root, Candidate(Record(replacementPin)), changedState, baseline: baseline).Targets);
+        Assert.Equal<string>(expanded, PullRequestLeanChecks.CreatePlan(root, Candidate(Record(kind: "def")), changedState, baseline: baseline).Targets);
+        Assert.Throws<FormatException>(() => PullRequestLeanChecks.CreatePlan(root, Candidate("{}\n"), changedState, baseline: baseline));
+    }
+
+    [Fact]
     public void UsesTheParserResourceInTheRunningAssembly()
     {
         Assert.Equal([Asset], PublishedScribeInputs.Read(Snapshot(Asset, KatexSha256)));
