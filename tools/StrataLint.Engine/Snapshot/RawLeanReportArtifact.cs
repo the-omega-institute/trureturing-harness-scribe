@@ -100,6 +100,26 @@ internal static partial class RawLeanReportArtifact
         return JsonDocument.Parse(text);
     }
 
+    private static void RequireCanonicalBytes(JsonElement root, ReadOnlyMemory<byte> bytes,
+        bool appendLineFeed = true)
+    {
+        var offset = 0;
+        StructuredCanonicalWriter.WriteJson(root, expected =>
+        {
+            var actual = bytes.Span[offset..];
+            var matched = expected.CommonPrefixLength(actual);
+            if (matched < expected.Length)
+                throw Mismatch(offset + matched, ByteAt(expected, matched), ByteAt(actual, matched));
+            offset += matched;
+        }, appendLineFeed);
+
+        if (offset < bytes.Length)
+            throw Mismatch(offset, "end-of-file", ByteAt(bytes.Span, offset));
+
+        static FormatException Mismatch(int offset, string expected, string actual) =>
+            new($"Raw Lean report bytes are not canonical JSON at byte {offset}: expected {expected}, actual {actual}.");
+    }
+
     private static LeanAxiomReport Read(
         ReadOnlySpan<byte> bytes,
         RepositorySnapshot snapshot,
@@ -121,6 +141,14 @@ internal static partial class RawLeanReportArtifact
             throw new FormatException($"Lean report schema must be {expectedSchema}.");
         }
 
+        return ReadModules(RequiredArray(root, "modules").EnumerateArray(), snapshot, materialPath,
+            validateMaterials, scope, protectedRows, verifiedPaths);
+    }
+
+    private static LeanAxiomReport ReadModules(IEnumerable<JsonElement> modules, RepositorySnapshot snapshot,
+        string? materialPath, bool validateMaterials, LeanReportScope? scope,
+        Dictionary<string, string>? protectedRows, HashSet<string> verifiedPaths)
+    {
         var expected = scope is null
             ? ExpectedModules(snapshot)
             : ExpectedModules(snapshot).Where(item => scope.Paths.Contains(item.Value.Path))
@@ -137,7 +165,7 @@ internal static partial class RawLeanReportArtifact
                     .Where(entry => !verifiedPaths.Contains(entry.Key) || scope!.Targets.Contains(RepoPath.CreateKnown(entry.Key)))
                     .SelectMany(entry => entry.Value.Declarations).Select(decl => decl.StatementTypeAddress));
         string? previousModule = null;
-        foreach (var moduleElement in RequiredArray(root, "modules").EnumerateArray())
+        foreach (var moduleElement in modules)
         {
             var moduleProperties = new List<string> { "declarations", "imports", "module", "source_path", "source_sha256" };
             if (moduleElement.TryGetProperty("information_templates", out _)) moduleProperties.Add("information_templates");
