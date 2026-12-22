@@ -14,6 +14,8 @@ internal static class PublishedScribeInputs
 {
     internal const string ManifestPath = "Meta/ReportProducers/scribe-published-inputs.json";
     private const string MetadataPrefix = "ScribeProducerSource:";
+    // Report backfill runs the workflow's installed planner against an older source tree.
+    private const string BeforeYamlUpgrade = "9eeabc582e4a03fdcb009b3a9795635b335d1e2c42bfe4c2105b39700a18fcf1";
 
     private sealed record Source(string Path, string Sha256);
     private sealed record Binding(string Schema, Source[] Sources, string? CompiledProjectSourcesSha256 = null);
@@ -54,13 +56,24 @@ internal static class PublishedScribeInputs
                 throw new InvalidDataException($"{ManifestPath}: unknown or duplicate published Scribe source: {source?.Path}");
             using var content = assembly.GetManifestResourceStream(resource)
                 ?? throw new InvalidDataException($"{ManifestPath}: missing embedded Scribe source: {source.Path}");
-            var digest = Convert.ToHexStringLower(SHA256.HashData(content));
+            var historicalLock = source.Path == "tools/StrataLint.Scribe/packages.lock.json"
+                && Convert.ToHexStringLower(SHA256.HashData(file.RawBytes.AsSpan())) == BeforeYamlUpgrade;
+            var digest = Convert.ToHexStringLower(historicalLock
+                ? SHA256.HashData(Encoding.UTF8.GetBytes(HistoricalDocument(assembly, "LockBeforeYamlUpgrade")))
+                : SHA256.HashData(content));
             if (!string.Equals(source.Sha256, digest, StringComparison.Ordinal))
                 throw new InvalidDataException($"{ManifestPath}: published Scribe source checksum does not match: {source.Path}");
         }
         if (binding.CompiledProjectSourcesSha256 is { } expected)
             sources.UnionWith(VerifyCompiledProjectSources(assembly, expected));
         return sources;
+    }
+
+    private static string HistoricalDocument(Assembly assembly, string name)
+    {
+        var resources = new ResourceManager("StrataLint.Scribe.Resources.HistoricalCompilerDocuments", assembly);
+        return resources.GetString(name, System.Globalization.CultureInfo.InvariantCulture)?.ReplaceLineEndings("\n")
+            ?? throw new InvalidDataException($"{ManifestPath}: missing historical Scribe compiler documents");
     }
 
     private static IEnumerable<string> VerifyCompiledProjectSources(Assembly assembly, string expected)
@@ -74,10 +87,7 @@ internal static class PublishedScribeInputs
         };
         if (historicalCatalog is not null)
         {
-            var resources = new ResourceManager("StrataLint.Scribe.Resources.HistoricalCompilerDocuments", assembly);
-            var catalog = resources.GetString(historicalCatalog, System.Globalization.CultureInfo.InvariantCulture)
-                ?? throw new InvalidDataException($"{ManifestPath}: missing historical Scribe compiler documents");
-            var records = catalog.ReplaceLineEndings("\n");
+            var records = HistoricalDocument(assembly, historicalCatalog);
             var digest = SHA256.HashData(Encoding.UTF8.GetBytes(records.Replace('\t', '\0')));
             if (Convert.ToHexStringLower(digest) != expected)
                 throw new InvalidDataException($"{ManifestPath}: historical Scribe compiler document checksum does not match");

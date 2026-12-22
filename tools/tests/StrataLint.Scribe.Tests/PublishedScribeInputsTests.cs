@@ -360,6 +360,50 @@ public sealed class PublishedScribeInputsTests
     }
 
     [Fact]
+    public void HistoricalReportUsesTheArchivedLockOnlyForItsExactRegistration()
+    {
+        const string path = "tools/StrataLint.Scribe/packages.lock.json";
+        const string previous = "64a670f3a9fdcf1387a668a168bea56fe18b9812cb68319dc077fd8c8bf0d2c0";
+        const string historical = """
+        {
+          "schema": "scribe-published-inputs-v1",
+          "sources": [
+            {
+              "path": "tools/StrataLint.Scribe/Vendor/Katex/katex.min.js",
+              "sha256": "e8d885505949f3a5f4abdd5dd0d53696bd1371ad26ffbf4f310dcd77c8cdae89"
+            },
+            {
+              "path": "tools/StrataLint.Scribe/StrataLint.Scribe.csproj",
+              "sha256": "aca159741d312312bd0d7ec58308b8e0a010666769c9091861bf645d79ef9600"
+            },
+            {
+              "path": "tools/StrataLint.Scribe/packages.lock.json",
+              "sha256": "64a670f3a9fdcf1387a668a168bea56fe18b9812cb68319dc077fd8c8bf0d2c0"
+            }
+          ],
+          "compiled_project_sources_sha256": "539805bc9be19ff551e8517d939cd57d470876e9eec43c1a31e1536937a2b45f"
+        }
+        """ + "\n";
+        static IReadOnlySet<string> Read(string json)
+        {
+            var entry = RawRepositoryEntry.FromText(PublishedScribeInputs.ManifestPath, json);
+            var snapshot = Assert.IsType<SnapshotDecodeOutcome.Decoded>(
+                SnapshotDecoder.Decode(RawRepositorySnapshot.Create([entry]))).Snapshot;
+            return PublishedScribeInputs.Read(snapshot);
+        }
+
+        var current = Convert.ToHexStringLower(SHA256.HashData(
+            File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "ProducerInputs", "packages.lock.json"))));
+        Assert.NotEqual(previous, current);
+        var registered = Read(historical);
+        Assert.Contains(path, registered);
+        Assert.True(registered.SetEquals(Read(historical.Replace(previous, current, StringComparison.Ordinal))));
+        Assert.Throws<InvalidDataException>(() => Read(historical.TrimEnd()));
+        Assert.Throws<InvalidDataException>(() => Read(historical.Replace(previous, new string('0', 64), StringComparison.Ordinal)));
+        Assert.Throws<InvalidDataException>(() => PublishedScribeInputs.Read(Snapshot(path, previous)));
+    }
+
+    [Fact]
     public void RejectsChangedBytes()
     {
         var snapshot = Snapshot(Asset, new string('0', 64));
