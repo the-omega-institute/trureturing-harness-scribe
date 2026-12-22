@@ -23,6 +23,8 @@ Run `bin/trureturing-scribe filemap --release-actor-binding` from any working di
 
 Run `bin/trureturing-scribe filemap --sdk-actor-binding` to read the compiled types of `ScribeSdkAdmission` and `ScribeSdkBatch`. The former starts the SDK and evaluates its diagnostics. The latter creates the temporary projects under `build/scribe-sdk/`, reads their SARIF logs, and removes the batch directory.
 
+Run `bin/trureturing-scribe filemap --report-producer-binding` to identify the running statement projection planner, its producer scope and its reader of published input checksums. These implementations read the two Scribe declarations under `Meta/ReportProducers/`.
+
 `bin/trureturing-scribe lean-inputs --paths-from FILE` runs the C# selector in a consumer checkout and writes one dotted Lean module per line. Use `-` to read the path manifest from standard input. Build and restore diagnostics go to stderr. SDK admission reads the fork’s architecture rules when that directory is present and otherwise uses the three rule files shipped with the renderer.
 
 The `actions/admit-truth-publication` action checks the downloaded record before the host uses its publishing credentials. The build's offline verifier supplies the SHA-256 of that exact record. The workflow supplies the report source commit and producer pin independently. The production Rust decision also consumes the protected-dev, repository and workflow-run observations. For a workflow completion event it requires success in the same repository. Scheduled and manual runs use the existing protected-branch conditions. An ineligible record exits 1. Invalid arguments exit 2.

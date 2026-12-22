@@ -14,4 +14,8 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../../StrataLint.Scribe/StrataLint.Scribe.csproj;../../StrataLint.Scribe/packages.lock.json"
+          Link="ProducerInputs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
