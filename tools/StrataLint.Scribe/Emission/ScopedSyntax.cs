@@ -63,7 +63,7 @@ internal static class ScopedSyntax
         return Marshal.PtrToStringUni(source, length)!;
     }
 
-    private static int Send(TextCallback callback, nint context, string message)
+    internal static int Send(TextCallback callback, nint context, string message)
     {
         var pin = GCHandle.Alloc(message, GCHandleType.Pinned);
         try
@@ -76,7 +76,7 @@ internal static class ScopedSyntax
         }
     }
 
-    private static int Report(nint context, nint error, Exception exception)
+    internal static int Report(nint context, nint error, Exception exception)
     {
         try
         {
