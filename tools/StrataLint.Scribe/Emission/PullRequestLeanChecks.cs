@@ -102,19 +102,14 @@ internal static class PullRequestLeanChecks
         if (changed.Count > 0)
             AddAffectedModules(snapshot, changed, targets, programs,
                 includeInternal: paths.Any(path => path.StartsWith("src/", StringComparison.Ordinal) && Module(path) is not null));
-        var selected = ScribeDefinitionSelector.Select(
-            path => snapshot.TryGetFile(path, out var file) ? file.RawBytes.ToArray() : null, scribePaths);
-        if (!selected.IsSuccess) throw new InvalidDataException(selected.Failure);
-        var definitions = selected.Paths.IsEmpty ? ImmutableDictionary<string, string[]>.Empty
-            : ScribeLeanInputs.ByDefinition(root, selected,
-                RegisteredCheckMaterials.ReadScribeSdkRules(snapshot, changes, AppContext.BaseDirectory));
+        var (selected, definitions) = ScopedScribeAdmission.Select(root, snapshot, changes, scribePaths);
         targets.UnionWith(definitions.Values.SelectMany(static roots => roots));
         if (StatementProjectionReconciliation.IsAffectedBy(snapshot, changes))
             targets.UnionWith(StatementProjectionFixtureLoader.LoadStatements(root).Keys.Select(LeanImportClosure.ModuleName));
         if (targets.Count > 0 && snapshot.TryGetFile(RepositoryRules.AxiomDebtPath, out var debt))
             targets.Add(LeanImportClosure.ModuleName(debt.Path));
         return new([.. targets.Order(StringComparer.Ordinal)], [.. programs.Order(StringComparer.Ordinal)],
-            selected.Paths, definitions);
+            selected, definitions);
     }
 
     internal static void AddAffectedModules(RepositorySnapshot snapshot, HashSet<string> changed,
