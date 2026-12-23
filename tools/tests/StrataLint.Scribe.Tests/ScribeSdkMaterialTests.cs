@@ -40,6 +40,50 @@ public sealed class ScribeSdkMaterialTests
     }
 
     [Fact]
+    public void LocalAndChangedRulesLeaveOnlyTheMissingUnchangedMember()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var directory = root.CreateSubdirectory("Scripting");
+            var member = Path.Combine(directory.FullName, Path.GetFileName(Determinism));
+            var bytes = "determinism\r\n"u8.ToArray();
+            File.WriteAllBytes(member, bytes);
+            var digest = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            var files = new Dictionary<string, string>
+            {
+                [Symbols] = Convert.ToHexStringLower(SHA256.HashData("main"u8)),
+                [GuidRule] = Convert.ToHexStringLower(SHA256.HashData("guid"u8)),
+                [Determinism] = digest
+            };
+            var declaration = JsonSerializer.Serialize(new { schema = "managed-analyzer-inputs-v1", files });
+            var changes = RawChangeSet.Create([GuidRule]);
+            var local = RawRepositoryEntry.FromText(Symbols, "local policy");
+            IEnumerable<RepositoryFile> Read(params RawRepositoryEntry[] entries)
+            {
+                var raw = RawRepositorySnapshot.Create(entries);
+                var snapshot = Assert.IsType<SnapshotDecodeOutcome.Decoded>(SnapshotDecoder.Decode(raw)).Snapshot;
+                return RegisteredCheckMaterials.ReadScribeSdkRules(snapshot, changes, root.FullName);
+            }
+
+            Assert.Empty(Read(local));
+            var selected = Read(local, RawRepositoryEntry.FromText(Manifest, declaration));
+            var rule = Assert.Single(selected);
+            Assert.Equal(Determinism, rule.Path.Value);
+            Assert.Equal(bytes, rule.RawBytes.ToArray());
+            File.WriteAllText(member, "changed");
+            var error = Assert.Throws<InvalidDataException>(() => selected.ToArray());
+            Assert.Equal($"invalid published analyzer material: {Determinism}: published member SHA-256 mismatch", error.Message);
+            File.WriteAllBytes(member, bytes);
+            Assert.Equal(bytes, Assert.Single(selected).RawBytes.ToArray());
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void BatchConsumesVerifiedBytesAndRechecksTheNextRead()
     {
         var root = Directory.CreateTempSubdirectory();
