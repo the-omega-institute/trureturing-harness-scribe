@@ -18,9 +18,10 @@ internal static class ScribeResourceCommands
         if (arguments.Count > 1 && arguments[1] is "release" or "verify-release")
             return ScribeReleaseCommands.Run(arguments, workingDirectory, repositoryRoot, output, error);
 
-        // An older reader waits for EOF after membership. Require it to reject
-        // the new request before the parent starts waiting for payload digests.
-        var entryDigests = arguments is ["resources", "--fetch-reader", "--pack", _, "--entry-digests"];
+        // Request each protocol explicitly so incompatible readers exit before
+        // the parent waits for a frame they cannot produce.
+        var manifestTotal = arguments is ["resources", "--fetch-reader", "--pack", _, "--entry-digests", "--manifest-total"];
+        var entryDigests = manifestTotal || arguments is ["resources", "--fetch-reader", "--pack", _, "--entry-digests"];
         if ((!entryDigests && arguments.Count != 4)
             || arguments[1] is not ("pack" or "verify" or "--fetch-reader")
             || arguments[2] != (arguments[1] == "pack" ? "--out" : "--pack")
@@ -50,7 +51,7 @@ internal static class ScribeResourceCommands
 
             var fetchReader = arguments[1] == "--fetch-reader";
             var pack = fetchReader
-                ? ScribeResourcePack.OpenForFetch(path, input ?? Console.In, output, entryDigests)
+                ? ScribeResourcePack.OpenForFetch(path, input ?? Console.In, output, entryDigests, manifestTotal)
                 : ScribeResourcePack.Open(path);
             foreach (var entry in pack.Manifest.Entries)
             {
