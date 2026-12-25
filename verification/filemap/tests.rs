@@ -523,3 +523,202 @@ fn only_explicit_sibling_documents_are_read() {
     );
     assert_eq!(repo.read(), original);
 }
+
+#[test]
+fn projection_respects_source_and_output_locks_in_both_modes() {
+    let repo = Repo::new();
+    let fragment = "Meta/FILEMAP.x.toml";
+    repo.set(format!(
+        "schema_version=6\ninclude=['FILEMAP.x.toml']\n{POLICY}"
+    ));
+    fs::write(
+        repo.0.join(fragment),
+        format!("schema_version=6\nfiles=[{DATA}]\n"),
+    )
+    .unwrap();
+    assert_eq!(repo.emit(false), Ok(Action::Write));
+    let expected = repo.read();
+    let output = repo.0.join(OUTPUT);
+    for name in ["Meta/FILEMAP.toml", fragment, OUTPUT] {
+        for fresh in [true, false] {
+            let old = if fresh {
+                expected.as_slice()
+            } else {
+                b"previous\n"
+            };
+            fs::write(&output, old).unwrap();
+            let stamp = fs::metadata(&output).unwrap().modified().unwrap();
+            let holder = fs::File::open(repo.0.join(name)).unwrap();
+            holder.try_lock().unwrap();
+            for check in [true, false] {
+                assert!(repo.emit(check).is_err(), "{name} {fresh} {check}");
+                assert_eq!(repo.read(), old);
+                assert_eq!(fs::metadata(&output).unwrap().modified().unwrap(), stamp);
+            }
+            holder.unlock().unwrap();
+            holder.try_lock_shared().unwrap();
+            assert_eq!(
+                repo.emit(true),
+                Ok(if fresh {
+                    Action::Current
+                } else {
+                    Action::Stale
+                })
+            );
+            assert_eq!(
+                repo.emit(false),
+                Ok(if fresh {
+                    Action::Current
+                } else {
+                    Action::Write
+                })
+            );
+            assert_eq!(repo.read(), expected);
+            drop(holder);
+            fs::File::open(repo.0.join(name))
+                .unwrap()
+                .try_lock()
+                .unwrap();
+        }
+    }
+}
+
+#[test]
+fn failed_output_lookup_is_not_a_missing_projection() {
+    let repo = Repo::new();
+    repo.set(manifest(DATA));
+    let path = repo.0.join(OUTPUT);
+    let parent = path.parent().unwrap();
+
+    // A failed lookup is observable even when running with elevated permissions.
+    fs::write(parent, b"keep").unwrap();
+    assert!(repo.emit(true).is_err());
+    assert!(repo.emit(false).is_err());
+    assert_eq!(fs::read(parent).unwrap(), b"keep");
+    fs::remove_file(parent).unwrap();
+    assert_eq!(repo.emit(true), Ok(Action::Stale));
+    assert_eq!(repo.emit(false), Ok(Action::Write));
+    let bytes = repo.read();
+
+    let mode = fs::metadata(parent).unwrap().permissions();
+    fs::set_permissions(parent, fs::Permissions::from_mode(0o600)).unwrap();
+    let denied =
+        fs::metadata(&path).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied);
+    let check = repo.emit(true);
+    let write = repo.emit(false);
+    fs::set_permissions(parent, mode).unwrap();
+    if denied {
+        assert!(check.is_err());
+        assert!(write.is_err());
+    }
+    assert_eq!(repo.read(), bytes);
+    assert_eq!(repo.emit(true), Ok(Action::Current));
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 1);
+}
+
+#[test]
+fn replacement_needs_write_access_and_preserves_mode() {
+    use std::os::unix::fs::MetadataExt;
+    let repo = Repo::new();
+    repo.set(manifest(DATA));
+    repo.emit(false).unwrap();
+    let expected = repo.read();
+    let file = repo.0.join(OUTPUT);
+    let parent = file.parent().unwrap();
+    for (path, mode) in [(&file as &std::path::Path, 0o400), (parent, 0o500)] {
+        fs::write(&file, b"old").unwrap();
+        let prior = fs::metadata(&file).unwrap();
+        let original = fs::metadata(path).unwrap().permissions();
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        let denied = if path == parent {
+            let sample = parent.join("permission-probe");
+            let result = fs::File::create_new(&sample);
+            if result.is_ok() {
+                fs::remove_file(sample).unwrap();
+            }
+            result.is_err()
+        } else {
+            fs::File::options().write(true).open(path).is_err()
+        };
+        assert_eq!(repo.emit(true), Ok(Action::Stale));
+        let result = repo.emit(false);
+        fs::set_permissions(path, original).unwrap();
+        if denied {
+            assert!(result.is_err());
+            assert_eq!(repo.read(), b"old");
+            assert_eq!(fs::metadata(&file).unwrap().ino(), prior.ino());
+            assert_eq!(
+                fs::metadata(&file).unwrap().modified().unwrap(),
+                prior.modified().unwrap()
+            );
+        }
+    }
+    fs::write(&file, b"old").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+    let old = fs::File::open(&file).unwrap();
+    assert_eq!(repo.emit(false), Ok(Action::Write));
+    assert_eq!(repo.read(), expected);
+    assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o640);
+    assert_ne!(
+        fs::metadata(&file).unwrap().ino(),
+        old.metadata().unwrap().ino()
+    );
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 1);
+}
+
+#[test]
+fn replacement_never_splits_aliases_or_writes_through_links() {
+    let repo = Repo::new();
+    repo.set(manifest(DATA));
+    let output = repo.0.join(OUTPUT);
+    let target = repo.0.join("target");
+    let parent = output.parent().unwrap();
+    fs::create_dir(parent).unwrap();
+    fs::write(&target, b"keep").unwrap();
+    for symbolic in [false, true] {
+        if symbolic {
+            symlink("../target", &output).unwrap();
+        } else {
+            fs::hard_link(&target, &output).unwrap();
+        }
+        assert_eq!(repo.emit(true), Ok(Action::Stale));
+        assert!(repo.emit(false).is_err());
+        assert_eq!(repo.read(), b"keep");
+        assert_eq!(fs::read(&target).unwrap(), b"keep");
+        assert_eq!(output.is_symlink(), symbolic);
+        fs::remove_file(&output).unwrap();
+    }
+    symlink("../absent", &output).unwrap();
+    assert!(repo.emit(false).is_err());
+    assert!(output.is_symlink());
+    assert!(!repo.0.join("absent").exists());
+    fs::remove_file(&output).unwrap();
+    fs::create_dir(&output).unwrap();
+    assert_eq!(repo.emit(true), Ok(Action::Stale));
+    assert!(repo.emit(false).is_err());
+    assert!(output.is_dir());
+    fs::remove_dir(&output).unwrap();
+    fs::rename(parent, repo.0.join("other")).unwrap();
+    symlink("other", parent).unwrap();
+    assert!(repo.emit(false).is_err());
+    assert!(!output.exists());
+    fs::remove_file(parent).unwrap();
+    assert_eq!(repo.emit(false), Ok(Action::Write));
+}
+
+#[test]
+fn publishing_requires_a_complete_single_link_stage_and_unchanged_destination() {
+    use crate::policy::{commit, Commit::*};
+    assert_eq!(commit(8, 9, 1, false, true, 0, false), Refuse);
+    assert_eq!(commit(10, 9, 1, true, true, 1, false), Refuse);
+    assert_eq!(commit(9, 9, 2, false, true, 0, false), Refuse);
+    assert_eq!(commit(9, 9, 1, true, false, 1, false), Refuse);
+    assert_eq!(commit(9, 9, 1, true, true, 2, false), Refuse);
+    assert_eq!(commit(9, 9, 1, true, true, 1, false), Replace);
+    assert_eq!(commit(9, 9, 1, false, true, 0, false), Create);
+    assert_eq!(commit(9, 9, 1, true, true, 0, true), Reread);
+    assert_eq!(commit(9, 9, 1, true, false, 0, true), Refuse);
+    assert_eq!(commit(9, 9, 1, false, false, 0, false), Refuse);
+    assert_eq!(commit(9, 9, 2, true, true, 0, true), Refuse);
+    assert_eq!(commit(9, 9, 1, true, true, 2, true), Refuse);
+}

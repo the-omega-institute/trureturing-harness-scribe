@@ -2,7 +2,14 @@ use super::{
     manifest::{self, Manifest},
     policy::{self, Action},
 };
-use std::{fs, io, path::Path};
+use std::{
+    fs::{self, File},
+    io,
+    os::unix::fs::OpenOptionsExt,
+    path::Path,
+};
+
+mod publication;
 
 pub(crate) const OUTPUT: &str = "Generated/FILEMAP.md";
 
@@ -60,21 +67,54 @@ fn failure(path: &Path, error: io::Error) -> String {
     }
 }
 
+fn output_type(path: &Path) -> Result<Option<fs::FileType>, String> {
+    // Only a missing path permits no-replace creation and a possible winner reread.
+    match path.metadata() {
+        Ok(meta) => Ok(Some(meta.file_type())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        // Preserve the existing diagnostic for an occupied Generated path.
+        Err(e) if e.kind() == io::ErrorKind::NotADirectory => Err(failure(
+            path.parent().unwrap_or(path),
+            io::ErrorKind::AlreadyExists.into(),
+        )),
+        Err(e) => Err(failure(path, e)),
+    }
+}
+
+fn snapshot(path: &Path) -> Result<publication::Previous, String> {
+    File::options()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
+        .open(path)
+        .and_then(publication::Previous::read)
+        .map_err(|e| failure(path, e))
+}
+
 pub(super) fn run(root: &Path, check: bool) -> Result<Action, String> {
     let m = manifest::load(root)?;
     let first = render(&m);
     let second = render(&m);
     let path = root.join(OUTPUT);
-    let current = if path.is_file() {
-        fs::read(&path).map_err(|e| failure(&path, e))?
-    } else {
-        Vec::new()
+    let prior = match output_type(&path)? {
+        None => None,
+        Some(kind) if kind.is_file() => Some(snapshot(&path)?),
+        Some(_) if check => return Ok(Action::Stale),
+        Some(_) => return Err(format!("{} changed during publication.", path.display())),
     };
-    let decision = policy::decide(&first, &second, &current, check);
+    let current = prior.as_ref().map_or(&[][..], |old| old.bytes.as_slice());
+    let decision = policy::decide(&first, &second, current, check);
     if matches!(decision, Action::Write) {
         let parent = root.join("Generated");
         fs::create_dir_all(&parent).map_err(|e| failure(&parent, e))?;
-        fs::write(&path, first).map_err(|e| failure(&path, e))?;
+        if !publication::publish(&parent, prior.as_ref(), &first).map_err(|e| failure(&path, e))? {
+            // Another writer won. Accept an identical projection only after a locked read.
+            if output_type(&path)?.is_some_and(|kind| kind.is_file())
+                && crate::bytes::same(&snapshot(&path)?.bytes, &first)
+            {
+                return Ok(Action::Current);
+            }
+            return Err(format!("{} changed during publication.", path.display()));
+        }
     }
     Ok(decision)
 }

@@ -1,7 +1,7 @@
 use super::{invalid, Result, Table, Value, ROOT};
 use rustix::{
     fd::OwnedFd,
-    fs::{open, openat, Mode, OFlags},
+    fs::{openat, Mode, OFlags},
     io::Errno,
 };
 use std::{fs::File, io::Read, path::Path};
@@ -57,9 +57,15 @@ fn document(root: &Path, parent: &OwnedFd, name: &str) -> Result<Table> {
             unavailable()
         });
     }
-    if !meta.is_file() {
-        return Err(regular());
-    }
+    crate::lock_regular(&reader, meta.is_file()).map_err(|e| {
+        if !meta.is_file() {
+            regular()
+        } else if name == ROOT {
+            format!("{e} '{}'", path.display())
+        } else {
+            unavailable()
+        }
+    })?;
     let mut bytes = Vec::new();
     reader.read_to_end(&mut bytes).map_err(|e| {
         if name == ROOT {
@@ -84,19 +90,7 @@ fn document(root: &Path, parent: &OwnedFd, name: &str) -> Result<Table> {
 
 pub(super) fn read(root: &Path) -> Result<Vec<(String, Table)>> {
     let meta = root.join("Meta");
-    // Only look up named files. Reading the directory would require permission to list it.
-    #[cfg(target_os = "linux")]
-    let access = OFlags::PATH;
-    #[cfg(target_os = "macos")]
-    let access = OFlags::from_bits_retain(libc::O_SEARCH as _);
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    let access = OFlags::RDONLY;
-    let parent = open(
-        &meta,
-        OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | access,
-        Mode::empty(),
-    )
-    .map_err(|error| {
+    let parent = crate::directory(&meta).map_err(|error| {
         if meta.is_symlink() {
             format!("non-regular repository entry {ROOT}: repository entry has a symlink ancestor")
         } else if error == Errno::ACCESS {

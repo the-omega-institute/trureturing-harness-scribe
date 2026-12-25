@@ -11,6 +11,69 @@ pub(crate) enum Action {
     Write,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    result == (regular && shared),
+))]
+pub(crate) fn accessible(regular: bool, shared: bool) -> bool {
+    regular && shared
+}
+
+#[cfg_attr(test, derive(Debug, PartialEq))]
+pub(crate) enum Commit {
+    Refuse,
+    Reread,
+    Create,
+    Replace,
+}
+
+// Check the live parent in both cases. An absent destination has no previous
+// bytes or access policy to preserve, and still needs no-replace publication.
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    result == (bound && staged && (!replacing || (prior && access))),
+))]
+pub(crate) fn publication_intact(
+    bound: bool,
+    staged: bool,
+    replacing: bool,
+    prior: bool,
+    access: bool,
+) -> bool {
+    bound && staged && (!replacing || (prior && access))
+}
+
+// A competing rename can drop the previous link count to zero. It can
+// never authorize a reread after a failed integrity check.
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    (result == Commit::Create) == (intact && size == expected && stage_links == 1 && !existing),
+    (result == Commit::Replace) == (intact && size == expected && stage_links == 1 &&
+        existing && !superseded && links == 1),
+    (result == Commit::Reread) == (intact && size == expected && stage_links == 1 &&
+        existing && superseded && links <= 1),
+    (result == Commit::Refuse) == (!intact || size != expected || stage_links != 1 ||
+        (existing && (links > 1 || (!superseded && links == 0)))),
+))]
+pub(crate) fn commit(
+    size: u64,
+    expected: u64,
+    stage_links: u64,
+    existing: bool,
+    intact: bool,
+    links: u64,
+    superseded: bool,
+) -> Commit {
+    if !intact || size != expected || stage_links != 1 {
+        Commit::Refuse
+    } else if !existing {
+        Commit::Create
+    } else if superseded && links <= 1 {
+        Commit::Reread
+    } else if links == 1 {
+        Commit::Replace
+    } else {
+        Commit::Refuse
+    }
+}
+
 // The lexer supplies the digits and separators after the radix prefix.
 #[cfg(verus_keep_ghost)]
 verus! {
