@@ -2,6 +2,7 @@ using Trureturing.Verification;
 using System.Collections.Immutable;
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace StrataLint.Scribe;
 
@@ -92,7 +93,52 @@ public sealed class ScribeResourcePack
     /// <summary>Reads a pack without taking ownership of the caller's stream.</summary>
     public static ScribeResourcePack Open(Stream stream) => Open(stream, null);
 
-    internal static ScribeResourcePack Open(Stream stream, NativeArtifactManifest? verifier)
+    internal static ScribeResourcePack OpenForFetch(string path, TextReader input, TextWriter output)
+    {
+        using var file = File.OpenRead(path);
+        return Open(file, null, (manifest, paths) =>
+        {
+            // Keep ordinal identities and both enumeration orders. Even tabs,
+            // line breaks and an empty archive name occupy exactly one field.
+            var utf8 = new UTF8Encoding(false, true);
+            string Encode(string name) => "\t" + Convert.ToHexString(utf8.GetBytes(name));
+            output.Write("required" + string.Concat(manifest.Entries.Select(entry => Encode(entry.Path))) + "\n");
+            output.Write("present" + string.Concat(paths.Select(Encode)) + "\n");
+            output.Flush();
+
+            // The fetch process closes its reply pipe before awaiting the summary.
+            var response = input.ReadToEnd();
+            if (response == "ok\n") return;
+            if (response.EndsWith('\n') && response[..^1].Split(' ') is [var kind, var value]
+                && int.TryParse(value, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var index))
+            {
+                if (kind == "missing" && index < manifest.Entries.Length)
+                    throw Missing(manifest.Entries[index].Path);
+                if (kind == "extra" && index < paths.Count)
+                    throw Unexpected(paths.ElementAt(index));
+            }
+            throw new InvalidOperationException("Invalid fetch membership response.");
+        });
+    }
+
+    private static ScribeResourcePackException Missing(string path) =>
+        Error(ScribeResourcePackErrorCode.MissingEntry, $"Missing resource: {path}.");
+
+    private static ScribeResourcePackException Unexpected(string path) =>
+        Error(ScribeResourcePackErrorCode.UnexpectedEntry, $"Unexpected resource: {path}.");
+
+    private static void RequireMembers(ScribeResourcePackManifest manifest, IEnumerable<string> paths)
+    {
+        var expected = manifest.Entries.Select(item => item.Path).ToHashSet(StringComparer.Ordinal);
+        var missing = expected.Except(paths, StringComparer.Ordinal).FirstOrDefault();
+        if (missing is not null) throw Missing(missing);
+        var extra = paths.Except(expected, StringComparer.Ordinal).FirstOrDefault();
+        if (extra is not null) throw Unexpected(extra);
+    }
+
+    internal static ScribeResourcePack Open(Stream stream, NativeArtifactManifest? verifier,
+        Action<ScribeResourcePackManifest, IReadOnlyCollection<string>>? checkMembers = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
         try
@@ -106,13 +152,7 @@ public sealed class ScribeResourcePack
                 .ToDictionary(item => item.FullName, StringComparer.Ordinal);
             if (verifier is not null)
                 return ReadReleaseResources(manifest, physical, verifier);
-            var expected = manifest.Entries.Select(item => item.Path).ToHashSet(StringComparer.Ordinal);
-            var missing = expected.Except(physical.Keys, StringComparer.Ordinal).FirstOrDefault();
-            if (missing is not null)
-                throw Error(ScribeResourcePackErrorCode.MissingEntry, $"Missing resource: {missing}.");
-            var extra = physical.Keys.Except(expected, StringComparer.Ordinal).FirstOrDefault();
-            if (extra is not null)
-                throw Error(ScribeResourcePackErrorCode.UnexpectedEntry, $"Unexpected resource: {extra}.");
+            (checkMembers ?? RequireMembers)(manifest, physical.Keys);
 
             var resources = new Dictionary<string, byte[]>(StringComparer.Ordinal);
             var totalBytes = 0L;
@@ -160,13 +200,7 @@ public sealed class ScribeResourcePack
     private static void RequireMatchingResources(ScribeResourcePackManifest manifest,
         IReadOnlyDictionary<string, string> observed)
     {
-        var expected = manifest.Entries.Select(item => item.Path).ToHashSet(StringComparer.Ordinal);
-        var missing = expected.Except(observed.Keys, StringComparer.Ordinal).FirstOrDefault();
-        if (missing is not null)
-            throw Error(ScribeResourcePackErrorCode.MissingEntry, $"Missing resource: {missing}.");
-        var extra = observed.Keys.Except(expected, StringComparer.Ordinal).FirstOrDefault();
-        if (extra is not null)
-            throw Error(ScribeResourcePackErrorCode.UnexpectedEntry, $"Unexpected resource: {extra}.");
+        RequireMembers(manifest, observed.Keys);
         foreach (var entry in manifest.Entries)
             if (!string.Equals(observed[entry.Path], entry.Sha256, StringComparison.Ordinal))
                 throw Error(ScribeResourcePackErrorCode.EntryDigestMismatch, $"Resource digest differs: {entry.Path}.");

@@ -8,6 +8,63 @@ namespace StrataLint.Scribe.Tests;
 public sealed class ResourceManifestTests
 {
     [Fact]
+    public void FetchReaderReportsOnlyPayloadFactsAndStandaloneVerifyKeepsItsSummary()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "empty.zip");
+            var manifest = ScribeResourcePack.Write(path, []);
+            var output = new StringWriter();
+            var error = new StringWriter();
+            Assert.Equal(0, ScribeCli.Run(["resources", "--fetch-reader", "--pack", path], dir.FullName,
+                output, error, new StringReader("ok\n")));
+            Assert.Equal($"required\npresent\npayloads\t0\t{manifest.TotalSha256}\n", output.ToString());
+            output.GetStringBuilder().Clear();
+            Assert.Equal(0, ScribeCli.Run(["resources", "verify", "--pack", path], dir.FullName, output, error));
+            Assert.Equal($"resources verify: entries=0 totalSha256={manifest.TotalSha256}{Environment.NewLine}",
+                output.ToString());
+            Assert.Empty(error.ToString());
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("missing 0\n", "MissingEntry: Missing resource: D5/S0/Test/A.scribe.json.")]
+    [InlineData("extra 0\n", "UnexpectedEntry: Unexpected resource: z\t中.")]
+    [InlineData("", "Invalid fetch membership response.")]
+    [InlineData("extra 2\n", "Invalid fetch membership response.")]
+    [InlineData("ok", "Invalid fetch membership response.")]
+    public void FetchReaderExchangesOrderedPathsBeforePayloads(string reply, string message)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            const string gid = "D5/S0/Test/A";
+            var rows = new[] { new { path = gid + ".scribe.json", gid, sha256 = new string('0', 64) } };
+            var manifest = new { schema = ScribeResourcePack.SchemaName, version = ScribeResourcePack.SemanticVersion,
+                entryCount = rows.Length, entries = rows,
+                totalSha256 = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows))) };
+            var path = Path.Combine(dir.FullName, "fixture.zip");
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                zip.CreateEntry("z\t中");
+                zip.CreateEntry("a\n");
+                using var entry = zip.CreateEntry("manifest.json").Open();
+                entry.Write(JsonSerializer.SerializeToUtf8Bytes(manifest));
+            }
+            var output = new StringWriter();
+            var error = new StringWriter();
+            Assert.Equal(2, ScribeCli.Run(["resources", "--fetch-reader", "--pack", path], dir.FullName,
+                output, error, new StringReader(reply)));
+            Assert.Equal("required\t44352F53302F546573742F412E7363726962652E6A736F6E\npresent\t7A09E4B8AD\t610A\n",
+                output.ToString());
+            Assert.Equal(message + Environment.NewLine, error.ToString());
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Fact]
     public void FileMapReaderReportsTheResourceHandlerWithoutARepository()
     {
         var workingDirectory = Path.GetPathRoot(AppContext.BaseDirectory)!;

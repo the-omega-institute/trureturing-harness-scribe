@@ -83,7 +83,7 @@ public static class ScribeCli
         if (command == "resources")
         {
             return ScribeResourceCommands.Run(arguments, workingDirectory,
-                () => FindRepositoryRoot(workingDirectory), output, error);
+                () => FindRepositoryRoot(workingDirectory), output, error, input);
         }
 
         if (command == "scripts")
