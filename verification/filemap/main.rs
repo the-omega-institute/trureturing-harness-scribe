@@ -9,6 +9,23 @@ mod manifest;
 #[cfg(not(verus_keep_ghost))]
 mod projection;
 
+#[cfg(not(verus_keep_ghost))]
+fn directory(path: &std::path::Path) -> rustix::io::Result<rustix::fd::OwnedFd> {
+    use rustix::fs::{Mode, OFlags};
+    // Only look up named files. Reading the directory would require permission to list it.
+    #[cfg(target_os = "linux")]
+    let access = OFlags::PATH;
+    #[cfg(target_os = "macos")]
+    let access = OFlags::from_bits_retain(libc::O_SEARCH as _);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let access = OFlags::RDONLY;
+    rustix::fs::open(
+        path,
+        OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | access,
+        Mode::empty(),
+    )
+}
+
 // The lock belongs to this open file description and is released on close.
 #[cfg(not(verus_keep_ghost))]
 fn lock_regular(file: &std::fs::File, regular: bool) -> std::io::Result<()> {

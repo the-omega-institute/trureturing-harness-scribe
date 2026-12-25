@@ -18,6 +18,40 @@ pub(crate) fn accessible(regular: bool, shared: bool) -> bool {
     regular && shared
 }
 
+#[cfg_attr(test, derive(Debug, PartialEq))]
+pub(crate) enum Commit {
+    Refuse,
+    Create,
+    Replace,
+}
+
+// A missing destination can only be installed with no-replace semantics.
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    (result == Commit::Create) == (size == expected && stage_links == 1 && !existing),
+    (result == Commit::Replace) == (size == expected && stage_links == 1 &&
+        existing && unchanged && links == 1),
+    (result == Commit::Refuse) == (size != expected || stage_links != 1 ||
+        (existing && (!unchanged || links != 1))),
+))]
+pub(crate) fn commit(
+    size: u64,
+    expected: u64,
+    stage_links: u64,
+    existing: bool,
+    unchanged: bool,
+    links: u64,
+) -> Commit {
+    if size != expected || stage_links != 1 {
+        Commit::Refuse
+    } else if !existing {
+        Commit::Create
+    } else if unchanged && links == 1 {
+        Commit::Replace
+    } else {
+        Commit::Refuse
+    }
+}
+
 // The lexer supplies the digits and separators after the radix prefix.
 #[cfg(verus_keep_ghost)]
 verus! {

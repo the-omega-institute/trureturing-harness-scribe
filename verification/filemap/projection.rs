@@ -4,10 +4,12 @@ use super::{
 };
 use std::{
     fs::{self, File},
-    io::{self, Read, Write},
+    io::{self, Read},
     os::unix::fs::OpenOptionsExt,
     path::Path,
 };
+
+mod publication;
 
 pub(crate) const OUTPUT: &str = "Generated/FILEMAP.md";
 
@@ -65,16 +67,18 @@ fn failure(path: &Path, error: io::Error) -> String {
     }
 }
 
-fn open(path: &Path, write: bool) -> io::Result<File> {
-    let file = File::options()
-        .read(!write)
-        .write(write)
-        .create(write)
-        .truncate(false)
+fn snapshot(path: &Path) -> io::Result<(Option<File>, Vec<u8>)> {
+    if !path.is_file() {
+        return Ok((None, Vec::new()));
+    }
+    let mut file = File::options()
+        .read(true)
         .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
         .open(path)?;
     crate::lock_regular(&file, file.metadata()?.is_file())?;
-    Ok(file)
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok((Some(file), bytes))
 }
 
 pub(super) fn run(root: &Path, check: bool) -> Result<Action, String> {
@@ -82,22 +86,19 @@ pub(super) fn run(root: &Path, check: bool) -> Result<Action, String> {
     let first = render(&m);
     let second = render(&m);
     let path = root.join(OUTPUT);
-    let mut current = Vec::new();
-    if path.is_file() {
-        open(&path, false)
-            .and_then(|mut file| file.read_to_end(&mut current))
-            .map_err(|e| failure(&path, e))?;
-    }
+    let (prior, current) = snapshot(&path).map_err(|e| failure(&path, e))?;
     let decision = policy::decide(&first, &second, &current, check);
     if matches!(decision, Action::Write) {
         let parent = root.join("Generated");
         fs::create_dir_all(&parent).map_err(|e| failure(&parent, e))?;
-        open(&path, true)
-            .and_then(|mut file| {
-                file.set_len(0)?;
-                file.write_all(&first)
-            })
-            .map_err(|e| failure(&path, e))?;
+        if !publication::publish(&parent, prior.as_ref(), &first).map_err(|e| failure(&path, e))? {
+            // Another writer won. Accept an identical projection only after a locked read.
+            let (_, latest) = snapshot(&path).map_err(|e| failure(&path, e))?;
+            if crate::bytes::same(&latest, &first) {
+                return Ok(Action::Current);
+            }
+            return Err(format!("{} changed during publication.", path.display()));
+        }
     }
     Ok(decision)
 }
