@@ -177,7 +177,7 @@ void AddPackage(ZipArchive zip, string id, string key, JsonElement assets)
 
 // Derive the active graph independently of the shipped .deps.json. Restore includes
 // build-only analyzers, version ranges and placeholder paths for project references.
-JsonElement RuntimeGraph(JsonElement assets, string package)
+(JsonElement Targets, JsonElement Libraries) RuntimeGraph(JsonElement assets, string package)
 {
     var restored = assets.GetProperty("targets").GetProperty("net10.0").EnumerateObject()
         .Where(item => item.Value.TryGetProperty("runtime", out _)).ToArray();
@@ -186,6 +186,7 @@ JsonElement RuntimeGraph(JsonElement assets, string package)
         throw new InvalidDataException("Restored runtime packages differ from the reviewed package set.");
     var versions = restored.Select(p => p.Name.Split('/')).ToDictionary(key => key[0], key => key[1]);
     var graph = new JsonObject();
+    var libraries = new JsonObject();
 
     JsonObject Node(string key, IEnumerable<string> references)
     {
@@ -195,6 +196,22 @@ JsonElement RuntimeGraph(JsonElement assets, string package)
             if (versions.TryGetValue(id, out var version)) edges.Add(id, version);
         if (edges.Count != 0) node.Add("dependencies", edges);
         graph.Add(key, node);
+
+        // Emit both expected tables from the same versioned key, including the entry project.
+        var isPackage = runtime.TryGetValue(key, out var hash);
+        var library = new JsonObject
+        {
+            ["type"] = isPackage ? "package" : "project",
+            ["serviceable"] = isPackage,
+            ["sha512"] = hash ?? "",
+        };
+        if (isPackage)
+        {
+            var path = key.ToLowerInvariant();
+            library["path"] = path;
+            library["hashPath"] = path.Replace('/', '.') + ".nupkg.sha512";
+        }
+        libraries.Add(key, library);
         return node;
     }
 
@@ -234,7 +251,7 @@ JsonElement RuntimeGraph(JsonElement assets, string package)
             node.Add("runtimeTargets", files);
         }
     }
-    return JsonSerializer.SerializeToElement(graph);
+    return (JsonSerializer.SerializeToElement(graph), JsonSerializer.SerializeToElement(libraries));
 }
 
 void Verify(string package, JsonElement assets)
@@ -254,16 +271,14 @@ void Verify(string package, JsonElement assets)
 
     var document = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(package, deps)),
         new JsonSerializerOptions { AllowDuplicateProperties = false });
-    var libraries = document.GetProperty("libraries").EnumerateObject()
-        .Where(item => item.Value.GetProperty("type").GetString() == "package")
-        .Select(item => (item.Name, Hash: item.Value.GetProperty("sha512").GetString())).ToArray();
-    if (libraries.Length != runtime.Count || !runtime.Keys.ToHashSet().SetEquals(libraries.Select(item => item.Name)) ||
-        libraries.Any(item => runtime[item.Name] != item.Hash))
+    var graph = RuntimeGraph(assets, package);
+    if (!document.TryGetProperty("libraries", out var libraries) ||
+        !JsonElement.DeepEquals(libraries, graph.Libraries))
         throw new InvalidDataException("Runtime packages differ from the reviewed versions and hashes.");
 
     var target = document.GetProperty("runtimeTarget").GetProperty("name").GetString();
     if (target != framework || !document.GetProperty("targets").TryGetProperty(target, out var active) ||
-        !JsonElement.DeepEquals(active, RuntimeGraph(assets, package)))
+        !JsonElement.DeepEquals(active, graph.Targets))
         throw new InvalidDataException("Active runtime target differs from the locked dependency graph.");
 }
 
@@ -338,6 +353,40 @@ void TestRejections(JsonElement assets)
             ["lib/net9.0/cs/Microsoft.CodeAnalysis.resources.dll"]!["locale"] = "fr");
         RejectTarget(t => t["QuestPDF/2026.7.1"]!["runtimeTargets"]!
             ["runtimes/linux-arm64/native/libqpdf.so"]!["rid"] = "linux-x64");
+
+        // A missing project can pass a fetch smoke test until the CLR loads that assembly.
+        void RejectLibrary(Action<JsonObject> change)
+        {
+            Reject(deps, p =>
+            {
+                var document = JsonNode.Parse(File.ReadAllBytes(p))!;
+                change(document["libraries"]!.AsObject());
+                File.WriteAllText(p, document.ToJsonString());
+            }, "Runtime packages differ from the reviewed versions and hashes.");
+        }
+
+        const string truth = "Trureturing.Truth/0.1.0";
+        foreach (var key in new[] { truth, "StrataLint.Runtime/1.0.0", "StrataLint.Engineering/1.0.0",
+                                     "StrataLint.Engine/1.0.0", "StrataLint.Scribe/1.0.0", yamlKey })
+            RejectLibrary(rows => rows.Remove(key));
+        RejectLibrary(rows => rows.Add("Extra/1.0.0", rows[truth]!.DeepClone()));
+        foreach (var replacement in new[] { "Other/0.1.0", "Trureturing.Truth/0.1.1" })
+            RejectLibrary(rows =>
+            {
+                rows.Add(replacement, rows[truth]!.DeepClone());
+                rows.Remove(truth);
+            });
+        RejectLibrary(rows => rows[truth]!["type"] = "package");
+        RejectLibrary(rows => rows[truth]!["type"] = "other");
+        RejectLibrary(rows => rows[truth]!["sha512"] = "unexpected");
+        RejectLibrary(rows => rows[yamlKey]!["type"] = "project");
+        RejectLibrary(rows => rows[yamlKey]!["sha512"] = "sha512-wrong");
+        RejectLibrary(rows => rows[yamlKey]!["path"] = "yamldotnet/18.1.3");
+        RejectLibrary(rows => rows[yamlKey]!["hashPath"] = "yamldotnet.18.1.3.nupkg.sha512");
+        RejectLibrary(rows => rows[yamlKey]!["serviceable"] = false);
+        Reject(deps, p => File.WriteAllText(p, File.ReadAllText(p).Replace(truth, "Trureturing.Truth/0.1.1")),
+            "Runtime packages differ from the reviewed versions and hashes.");
+
         Reject(project + "/packages.lock.json", p => File.AppendAllText(p, " "),
             $"Content mismatch: {project}/packages.lock.json");
         const string extra = lib + "/Unlisted.dll";
@@ -350,6 +399,10 @@ void TestRejections(JsonElement assets)
         var moved = target[yamlKey]!;
         target.Remove(yamlKey);
         target.Insert(0, yamlKey, moved);
+        var libraries = reordered["libraries"]!.AsObject();
+        var projectRow = libraries[truth]!;
+        libraries.Remove(truth);
+        libraries.Insert(0, truth, projectRow);
         File.WriteAllText(manifestPath, reordered.ToJsonString());
         Verify(temp.FullName, assets);
         Console.WriteLine($"Scribe notices: {rejected} invalid packages rejected. Recovery and reordered JSON passed.");
