@@ -1,0 +1,21 @@
+[package]
+name = "scribe-filemap"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "scribe-filemap"
+path = "main.rs"
+
+[dependencies]
+toml = { version = "1", features = ["preserve_order"] }
+toml_parser = "1"
+regex = "1"
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)'] }
