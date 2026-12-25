@@ -38,9 +38,12 @@ jobs:
           dotnet publish tools/StrataLint.Scribe/StrataLint.Scribe.csproj --no-restore -c Release --no-self-contained -p:UseAppHost=false -o "$stage/$name/lib/scribe"
           mkdir -p "$stage/$name/libexec"
           install -m 755 "$RUNNER_TEMP/resource-fetch" "$stage/$name/libexec/resource-fetch"
+          rust_docs="$(rustup run 1.95.0 rustc --print sysroot)/share/doc/rust"
+          dotnet run --file tools/package-notices/PackageNotices.cs -- stage "$stage/$name" "$rust_docs"
           tar -C "$stage" -czf "$RUNNER_TEMP/$name-${{ matrix.platform }}.tar.gz" "$name"
+          tar -C "$RUNNER_TEMP/offline" -xzf "$RUNNER_TEMP/$name-${{ matrix.platform }}.tar.gz"
+          dotnet run --file tools/package-notices/PackageNotices.cs -- test "$RUNNER_TEMP/offline/$name" "$rust_docs"
           cd "$RUNNER_TEMP/offline"
-          tar -xzf "$RUNNER_TEMP/$name-${{ matrix.platform }}.tar.gz"
           export NUGET_PACKAGES="$RUNNER_TEMP/empty-package-cache"
           export RUSTUP_HOME="$RUNNER_TEMP/empty-rustup"
           actual=$("$PWD/$name/bin/$name" --filemap-actors)
