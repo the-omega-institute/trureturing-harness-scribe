@@ -584,6 +584,39 @@ fn projection_respects_source_and_output_locks_in_both_modes() {
 }
 
 #[test]
+fn failed_output_lookup_is_not_a_missing_projection() {
+    let repo = Repo::new();
+    repo.set(manifest(DATA));
+    let path = repo.0.join(OUTPUT);
+    let parent = path.parent().unwrap();
+
+    // A failed lookup is observable even when running with elevated permissions.
+    fs::write(parent, b"keep").unwrap();
+    assert!(repo.emit(true).is_err());
+    assert!(repo.emit(false).is_err());
+    assert_eq!(fs::read(parent).unwrap(), b"keep");
+    fs::remove_file(parent).unwrap();
+    assert_eq!(repo.emit(true), Ok(Action::Stale));
+    assert_eq!(repo.emit(false), Ok(Action::Write));
+    let bytes = repo.read();
+
+    let mode = fs::metadata(parent).unwrap().permissions();
+    fs::set_permissions(parent, fs::Permissions::from_mode(0o600)).unwrap();
+    let denied =
+        fs::metadata(&path).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied);
+    let check = repo.emit(true);
+    let write = repo.emit(false);
+    fs::set_permissions(parent, mode).unwrap();
+    if denied {
+        assert!(check.is_err());
+        assert!(write.is_err());
+    }
+    assert_eq!(repo.read(), bytes);
+    assert_eq!(repo.emit(true), Ok(Action::Current));
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 1);
+}
+
+#[test]
 fn replacement_needs_write_access_and_preserves_mode() {
     use std::os::unix::fs::MetadataExt;
     let repo = Repo::new();
@@ -661,6 +694,7 @@ fn replacement_never_splits_aliases_or_writes_through_links() {
     assert!(!repo.0.join("absent").exists());
     fs::remove_file(&output).unwrap();
     fs::create_dir(&output).unwrap();
+    assert_eq!(repo.emit(true), Ok(Action::Stale));
     assert!(repo.emit(false).is_err());
     assert!(output.is_dir());
     fs::remove_dir(&output).unwrap();

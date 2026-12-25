@@ -67,15 +67,27 @@ fn failure(path: &Path, error: io::Error) -> String {
     }
 }
 
-fn snapshot(path: &Path) -> io::Result<Option<publication::Previous>> {
-    if !path.is_file() {
-        return Ok(None);
+fn output_type(path: &Path) -> Result<Option<fs::FileType>, String> {
+    // Only a missing path permits no-replace creation and a possible winner reread.
+    match path.metadata() {
+        Ok(meta) => Ok(Some(meta.file_type())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        // Preserve the existing diagnostic for an occupied Generated path.
+        Err(e) if e.kind() == io::ErrorKind::NotADirectory => Err(failure(
+            path.parent().unwrap_or(path),
+            io::ErrorKind::AlreadyExists.into(),
+        )),
+        Err(e) => Err(failure(path, e)),
     }
-    let file = File::options()
+}
+
+fn snapshot(path: &Path) -> Result<publication::Previous, String> {
+    File::options()
         .read(true)
         .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
-        .open(path)?;
-    publication::Previous::read(file).map(Some)
+        .open(path)
+        .and_then(publication::Previous::read)
+        .map_err(|e| failure(path, e))
 }
 
 pub(super) fn run(root: &Path, check: bool) -> Result<Action, String> {
@@ -83,7 +95,12 @@ pub(super) fn run(root: &Path, check: bool) -> Result<Action, String> {
     let first = render(&m);
     let second = render(&m);
     let path = root.join(OUTPUT);
-    let prior = snapshot(&path).map_err(|e| failure(&path, e))?;
+    let prior = match output_type(&path)? {
+        None => None,
+        Some(kind) if kind.is_file() => Some(snapshot(&path)?),
+        Some(_) if check => return Ok(Action::Stale),
+        Some(_) => return Err(format!("{} changed during publication.", path.display())),
+    };
     let current = prior.as_ref().map_or(&[][..], |old| old.bytes.as_slice());
     let decision = policy::decide(&first, &second, current, check);
     if matches!(decision, Action::Write) {
@@ -91,8 +108,9 @@ pub(super) fn run(root: &Path, check: bool) -> Result<Action, String> {
         fs::create_dir_all(&parent).map_err(|e| failure(&parent, e))?;
         if !publication::publish(&parent, prior.as_ref(), &first).map_err(|e| failure(&path, e))? {
             // Another writer won. Accept an identical projection only after a locked read.
-            let latest = snapshot(&path).map_err(|e| failure(&path, e))?;
-            if latest.is_some_and(|winner| crate::bytes::same(&winner.bytes, &first)) {
+            if output_type(&path)?.is_some_and(|kind| kind.is_file())
+                && crate::bytes::same(&snapshot(&path)?.bytes, &first)
+            {
                 return Ok(Action::Current);
             }
             return Err(format!("{} changed during publication.", path.display()));
