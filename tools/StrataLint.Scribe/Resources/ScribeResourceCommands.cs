@@ -18,7 +18,10 @@ internal static class ScribeResourceCommands
         if (arguments.Count > 1 && arguments[1] is "release" or "verify-release")
             return ScribeReleaseCommands.Run(arguments, workingDirectory, repositoryRoot, output, error);
 
-        if (arguments.Count != 4
+        // An older reader waits for EOF after membership. Require it to reject
+        // the new request before the parent starts waiting for payload digests.
+        var entryDigests = arguments is ["resources", "--fetch-reader", "--pack", _, "--entry-digests"];
+        if ((!entryDigests && arguments.Count != 4)
             || arguments[1] is not ("pack" or "verify" or "--fetch-reader")
             || arguments[2] != (arguments[1] == "pack" ? "--out" : "--pack")
             || string.IsNullOrWhiteSpace(arguments[3]))
@@ -47,7 +50,7 @@ internal static class ScribeResourceCommands
 
             var fetchReader = arguments[1] == "--fetch-reader";
             var pack = fetchReader
-                ? ScribeResourcePack.OpenForFetch(path, input ?? Console.In, output)
+                ? ScribeResourcePack.OpenForFetch(path, input ?? Console.In, output, entryDigests)
                 : ScribeResourcePack.Open(path);
             foreach (var entry in pack.Manifest.Entries)
             {
@@ -61,7 +64,7 @@ internal static class ScribeResourceCommands
                     return 1;
                 }
             }
-            // Only the Rust parent can attest to membership in fetch mode.
+            // The fetch parent owns the decisions requested over the pipe.
             if (fetchReader)
                 output.Write(FormattableString.Invariant($"payloads\t{pack.Manifest.EntryCount}\t{pack.Manifest.TotalSha256}\n"));
             else

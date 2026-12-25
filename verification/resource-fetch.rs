@@ -3,7 +3,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Compare the independently requested digest with the verified pack manifest.
+/// Match either a resource SHA-256 or the independently requested manifest digest.
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
     result == (requested.len() == 64 && actual.len() == 64 &&
         forall|i: int| 0 <= i < 64 ==> (#[trigger] requested[i]) == actual[i] &&
@@ -28,6 +28,16 @@ fn same_digest(requested: &[u8], actual: &[u8]) -> bool {
         i += 1;
     }
     true
+}
+
+/// A digest pair can authorize only the next entry in manifest order.
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    result == (slot == next && declared.len() == 64 && observed.len() == 64 &&
+        forall|i: int| 0 <= i < 64 ==> (#[trigger] declared[i]) == observed[i] &&
+            ((48 <= declared[i] <= 57) || (97 <= declared[i] <= 102))),
+))]
+fn entry_matches(next: usize, slot: usize, declared: &[u8], observed: &[u8]) -> bool {
+    slot == next && same_digest(declared, observed)
 }
 
 /// Only a successful install paired with this request's verified summary
@@ -124,7 +134,7 @@ fn membership(count: usize, archive: &[usize]) -> Membership {
 
 #[cfg(not(verus_keep_ghost))]
 mod native {
-    use super::{fetch_status, membership, same_digest, Membership};
+    use super::{entry_matches, fetch_status, membership, same_digest, Membership};
     use std::{
         collections::{HashMap, HashSet},
         env, fs,
@@ -267,10 +277,49 @@ mod native {
         Ok(matches!(decision, Membership::Complete).then_some(ids.len()))
     }
 
+    // Reply before the reader opens another entry. Reading ahead could turn
+    // the first checksum error into a later decompression failure.
+    fn verify_entries(
+        input: &mut impl BufRead,
+        reply: &mut impl Write,
+        count: usize,
+    ) -> Result<usize, Failure> {
+        let invalid = || (1, "Invalid fetch digest frame".to_owned());
+        let mut frame = String::new();
+        for next in 0..count {
+            frame.clear();
+            // Two SHA-256 values, a decimal index, separators and LF.
+            input.take(160).read_line(&mut frame).map_err(io)?;
+            let fields = frame
+                .strip_prefix("digest\t")
+                .and_then(|s| s.strip_suffix('\n'))
+                .ok_or_else(invalid)?;
+            let (index, pair) = fields.split_once('\t').ok_or_else(invalid)?;
+            let slot = index.parse::<usize>().map_err(|_| invalid())?;
+            if slot.to_string() != index {
+                return Err(invalid());
+            }
+            let (declared, observed) = pair.split_once('\t').ok_or_else(invalid)?;
+            if !entry_matches(next, slot, declared.as_bytes(), observed.as_bytes()) {
+                if slot != next
+                    || !same_digest(declared.as_bytes(), declared.as_bytes())
+                    || !same_digest(observed.as_bytes(), observed.as_bytes())
+                {
+                    return Err(invalid());
+                }
+                writeln!(reply, "mismatch {next}").map_err(io)?;
+                return Err((1, "Pack reader ignored a rejected digest".into()));
+            }
+            writeln!(reply, "ok {next}").map_err(io)?;
+        }
+        Ok(count)
+    }
+
     fn verify(dll: &str, requested: &str, path: &Path) -> Result<String, Failure> {
         let mut child = Command::new("dotnet")
             .args([dll, "resources", "--fetch-reader", "--pack"])
             .arg(path)
+            .arg("--entry-digests")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -278,11 +327,15 @@ mod native {
             .map_err(io)?;
         let mut stdout = BufReader::new(child.stdout.take().expect("piped stdout"));
         let mut stdin = child.stdin.take().expect("piped stdin");
-        // Drain stderr while exchanging names, including long diagnostics
+        // Drain stderr while exchanging names and digests, including long diagnostics
         // before the first frame. Close stdin on every path and reap the reader.
         let (output, response) = std::thread::scope(|scope| {
             let exchange_thread = scope.spawn(move || {
-                let accepted = exchange(&mut stdout, &mut stdin);
+                let accepted = exchange(&mut stdout, &mut stdin).and_then(|count| {
+                    let count =
+                        count.ok_or((2, "Pack reader ignored a rejected member list".into()))?;
+                    verify_entries(&mut stdout, &mut stdin, count)
+                });
                 drop(stdin);
                 let mut summary = Vec::new();
                 stdout.read_to_end(&mut summary).map_err(io)?;
@@ -301,9 +354,8 @@ mod native {
                 String::from_utf8_lossy(&output.stderr).into_owned(),
             ));
         }
-        let (accepted, summary) =
+        let (count, summary) =
             response.map_err(|_| (1, "Pack reader exchange failed".to_owned()))??;
-        let count = accepted.ok_or((2, "Pack reader ignored a rejected member list".into()))?;
         let summary = std::str::from_utf8(&summary).map_err(|e| (1, e.to_string()))?;
         let actual = observed_digest(summary, count)
             .ok_or((1, "Missing verified manifest digest".into()))?;
@@ -514,6 +566,57 @@ mod native {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn entry_digest_rejection_stops_before_reading_the_next_payload() {
+            let a = "a".repeat(64);
+            let b = "b".repeat(64);
+            for bad in 0..=3 {
+                let mut frames = String::new();
+                for i in 0..3 {
+                    let digest = if i == bad { &b } else { &a };
+                    frames.push_str(&format!("digest\t{i}\t{a}\t{digest}\n"));
+                }
+                let mut input = frames.as_bytes();
+                let mut reply = Vec::new();
+                let result = verify_entries(&mut input, &mut reply, 3);
+                let mut expected: String = (0..bad).map(|i| format!("ok {i}\n")).collect();
+                if bad == 3 {
+                    assert_eq!(result, Ok(3));
+                    assert!(input.is_empty());
+                } else {
+                    assert_eq!(result.unwrap_err().0, 1);
+                    expected.push_str(&format!("mismatch {bad}\n"));
+                    assert_eq!(input.iter().filter(|&&b| b == b'\n').count(), 2 - bad);
+                }
+                assert_eq!(reply, expected.as_bytes());
+            }
+        }
+
+        #[test]
+        fn an_entry_requires_a_complete_ordered_digest_pair_and_a_live_writer() {
+            let a = "a".repeat(64);
+            for frame in [
+                String::new(),
+                format!("digest\t1\t{a}\t{a}\n"),
+                format!("digest\t00\t{a}\t{a}\n"),
+                format!("digest\t0\t{a}\t{a}"),
+                format!("digest\t0\t{a}\t{a}\textra\n"),
+                format!("digest\t0\t{a}\t{}\n", a.to_uppercase()),
+                format!("digest\t0\t{a}\t{a}{a}\n"),
+                format!("payloads\t1\t{a}\n"),
+            ] {
+                let mut reply = Vec::new();
+                assert!(verify_entries(&mut frame.as_bytes(), &mut reply, 1).is_err());
+                assert!(reply.is_empty());
+            }
+            let frame = format!("digest\t0\t{a}\t{a}\n");
+            let mut reply = Vec::new();
+            assert!(verify_entries(&mut frame.repeat(2).as_bytes(), &mut reply, 2).is_err());
+            assert_eq!(reply, b"ok 0\n");
+            assert!(verify_entries(&mut frame.as_bytes(), &mut &mut [][..], 1).is_err());
+            assert_eq!(verify_entries(&mut &[][..], &mut &mut [][..], 0), Ok(0));
+        }
 
         #[test]
         fn overlapping_fetches_only_return_their_own_reports() {

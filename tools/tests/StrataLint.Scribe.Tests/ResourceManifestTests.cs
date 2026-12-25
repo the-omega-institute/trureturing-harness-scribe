@@ -7,6 +7,51 @@ namespace StrataLint.Scribe.Tests;
 
 public sealed class ResourceManifestTests
 {
+    [Theory]
+    [InlineData("ok\nmismatch 0\n", 1, "EntryDigestMismatch: Resource digest differs: D5/S0/Test/A.scribe.json.")]
+    [InlineData("ok\n", 2, "Invalid fetch digest response.")]
+    [InlineData("ok\nok 1\n", 2, "Invalid fetch digest response.")]
+    [InlineData("ok\nok 0", 2, "Invalid fetch digest response.")]
+    [InlineData("ok\nok 0\nok 0\n", 2, "Invalid fetch digest response.")]
+    [InlineData("ok\nok 0\nmismatch 1\n", 1, "EntryDigestMismatch: Resource digest differs: D5/S0/Test/B.scribe.json.", true)]
+    public void FetchDigestReplyIsRequiredForTheCurrentEntry(string reply, int status, string message,
+        bool twoEntries = false)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var bytes = "fixture"u8.ToArray();
+            var digest = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            // With two entries the mocked parent accepts the first wrong digest
+            // and rejects the second. The reader must use the parent's decision.
+            var declared = twoEntries ? new string('0', 64) : digest;
+            var rows = new[] { "D5/S0/Test/A", "D5/S0/Test/B" }.Take(twoEntries ? 2 : 1)
+                .Select(gid => new { path = gid + ".scribe.json", gid, sha256 = declared }).ToArray();
+            var manifest = new { schema = ScribeResourcePack.SchemaName, version = ScribeResourcePack.SemanticVersion,
+                entryCount = rows.Length, entries = rows,
+                totalSha256 = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows))) };
+            var path = Path.Combine(dir.FullName, "fixture.zip");
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                foreach (var row in rows.Reverse())
+                {
+                    using var entry = zip.CreateEntry(row.path).Open();
+                    entry.Write(bytes);
+                }
+                using var metadata = zip.CreateEntry("manifest.json").Open();
+                metadata.Write(JsonSerializer.SerializeToUtf8Bytes(manifest));
+            }
+            var output = new StringWriter();
+            var error = new StringWriter();
+            Assert.Equal(status, ScribeCli.Run(["resources", "--fetch-reader", "--pack", path, "--entry-digests"],
+                dir.FullName, output, error, new StringReader(reply)));
+            Assert.EndsWith(string.Concat(rows.Select((_, index) => $"digest\t{index}\t{declared}\t{digest}\n")),
+                output.ToString());
+            Assert.Equal(message + Environment.NewLine, error.ToString());
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
     [Fact]
     public void FetchReaderReportsOnlyPayloadFactsAndStandaloneVerifyKeepsItsSummary()
     {
