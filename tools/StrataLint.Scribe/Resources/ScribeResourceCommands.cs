@@ -20,9 +20,14 @@ internal static class ScribeResourceCommands
 
         // Request each protocol explicitly so incompatible readers exit before
         // the parent waits for a frame they cannot produce.
-        var manifestTotal = arguments is ["resources", "--fetch-reader", "--pack", _, "--entry-digests", "--manifest-total"];
-        var entryDigests = manifestTotal || arguments is ["resources", "--fetch-reader", "--pack", _, "--entry-digests"];
-        if ((!entryDigests && arguments.Count != 4)
+        var protocol = arguments switch
+        {
+            ["resources", "--fetch-reader", "--pack", _, "--structure"] => FetchProtocol.Structure,
+            ["resources", "--fetch-reader", "--pack", _, "--entry-digests", "--manifest-total"] => FetchProtocol.Total,
+            ["resources", "--fetch-reader", "--pack", _, "--entry-digests"] => FetchProtocol.Entries,
+            _ => FetchProtocol.Members,
+        };
+        if ((protocol == FetchProtocol.Members && arguments.Count != 4)
             || arguments[1] is not ("pack" or "verify" or "--fetch-reader")
             || arguments[2] != (arguments[1] == "pack" ? "--out" : "--pack")
             || string.IsNullOrWhiteSpace(arguments[3]))
@@ -51,7 +56,7 @@ internal static class ScribeResourceCommands
 
             var fetchReader = arguments[1] == "--fetch-reader";
             var pack = fetchReader
-                ? ScribeResourcePack.OpenForFetch(path, input ?? Console.In, output, entryDigests, manifestTotal)
+                ? ScribeResourcePack.OpenForFetch(path, input ?? Console.In, output, protocol)
                 : ScribeResourcePack.Open(path);
             foreach (var entry in pack.Manifest.Entries)
             {
