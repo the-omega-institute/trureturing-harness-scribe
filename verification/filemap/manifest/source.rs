@@ -57,9 +57,15 @@ fn document(root: &Path, parent: &OwnedFd, name: &str) -> Result<Table> {
             unavailable()
         });
     }
-    if !meta.is_file() {
-        return Err(regular());
-    }
+    crate::lock_regular(&reader, meta.is_file()).map_err(|e| {
+        if !meta.is_file() {
+            regular()
+        } else if name == ROOT {
+            format!("{e} '{}'", path.display())
+        } else {
+            unavailable()
+        }
+    })?;
     let mut bytes = Vec::new();
     reader.read_to_end(&mut bytes).map_err(|e| {
         if name == ROOT {

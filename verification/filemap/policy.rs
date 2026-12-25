@@ -11,6 +11,13 @@ pub(crate) enum Action {
     Write,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    result == (regular && shared),
+))]
+pub(crate) fn accessible(regular: bool, shared: bool) -> bool {
+    regular && shared
+}
+
 // The lexer supplies the digits and separators after the radix prefix.
 #[cfg(verus_keep_ghost)]
 verus! {

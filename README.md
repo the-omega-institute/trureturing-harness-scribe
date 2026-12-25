@@ -27,11 +27,13 @@ A current projection exits 0 and leaves the file untouched. A stale or missing p
 
 On Linux and macOS the reader needs search permission on `Meta/` and read permission on the named documents. It opens them relative to one directory handle without listing the directory. Neither `Meta/` nor a document may be a symbolic link. Documents must be regular files.
 
+Each named document and existing projection needs a nonblocking shared file lock before reading, including in check mode. An exclusive holder causes exit 2 even on a current projection. Another shared holder is compatible with both modes. The writer checks write access and takes a shared lock before modifying the file. Locks last for the corresponding descriptor lifetime. They are advisory and do not serialize writers or freeze all manifests as one snapshot.
+
 Syntax errors take precedence over duplicate definitions. The command uses recovered parser spans only for diagnostics on rejected inputs. Unmapped errors can retain native parser wording and positions.
 
 The reader checks unquoted numeric tokens in the root and each included document before converting them to values. Binary, octal and hexadecimal integers allow up to 64, 21 and 16 digits respectively. Leading zeroes count and underscores do not. Syntax and lexical failures precede duplicate-key diagnostics. A rejected document leaves the existing projection intact in both write and check modes.
 
-Verus checks the production byte comparison and action, line endings, role name syntax, projection field and mode rules, node formatting, link lines and the three dependency edges. For the digit sequence supplied after the radix prefix, Verus checks the count of non-underscore bytes and the width decision. Given the parser's error classifications, it checks that duplicate diagnostics are eligible exactly when all reported errors are duplicate definitions. Filesystem operations, TOML parsing and classification, numeric conversion, glob evaluation, schema traversal, ordering, header formatting and diagnostic text remain outside the proofs.
+Verus checks the regular-file and lock decision given OS results, the production byte comparison and action, line endings, role name syntax, projection field and mode rules, node formatting, link lines and the three dependency edges. For the digit sequence supplied after the radix prefix, Verus checks the count of non-underscore bytes and the width decision. Given the parser's error classifications, it checks that duplicate diagnostics are eligible exactly when all reported errors are duplicate definitions. Filesystem operations, TOML parsing and classification, numeric conversion, glob evaluation, schema traversal, ordering, header formatting and diagnostic text remain outside the proofs.
 
 ```sh
 rustup run 1.95.0 cargo test --locked -j2 --manifest-path verification/filemap/Cargo.toml

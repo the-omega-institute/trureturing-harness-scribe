@@ -2,7 +2,12 @@ use super::{
     manifest::{self, Manifest},
     policy::{self, Action},
 };
-use std::{fs, io, path::Path};
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    os::unix::fs::OpenOptionsExt,
+    path::Path,
+};
 
 pub(crate) const OUTPUT: &str = "Generated/FILEMAP.md";
 
@@ -60,21 +65,39 @@ fn failure(path: &Path, error: io::Error) -> String {
     }
 }
 
+fn open(path: &Path, write: bool) -> io::Result<File> {
+    let file = File::options()
+        .read(!write)
+        .write(write)
+        .create(write)
+        .truncate(false)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
+        .open(path)?;
+    crate::lock_regular(&file, file.metadata()?.is_file())?;
+    Ok(file)
+}
+
 pub(super) fn run(root: &Path, check: bool) -> Result<Action, String> {
     let m = manifest::load(root)?;
     let first = render(&m);
     let second = render(&m);
     let path = root.join(OUTPUT);
-    let current = if path.is_file() {
-        fs::read(&path).map_err(|e| failure(&path, e))?
-    } else {
-        Vec::new()
-    };
+    let mut current = Vec::new();
+    if path.is_file() {
+        open(&path, false)
+            .and_then(|mut file| file.read_to_end(&mut current))
+            .map_err(|e| failure(&path, e))?;
+    }
     let decision = policy::decide(&first, &second, &current, check);
     if matches!(decision, Action::Write) {
         let parent = root.join("Generated");
         fs::create_dir_all(&parent).map_err(|e| failure(&parent, e))?;
-        fs::write(&path, first).map_err(|e| failure(&path, e))?;
+        open(&path, true)
+            .and_then(|mut file| {
+                file.set_len(0)?;
+                file.write_all(&first)
+            })
+            .map_err(|e| failure(&path, e))?;
     }
     Ok(decision)
 }

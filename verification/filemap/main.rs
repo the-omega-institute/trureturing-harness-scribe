@@ -9,6 +9,20 @@ mod manifest;
 #[cfg(not(verus_keep_ghost))]
 mod projection;
 
+// The lock belongs to this open file description and is released on close.
+#[cfg(not(verus_keep_ghost))]
+fn lock_regular(file: &std::fs::File, regular: bool) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    let lock = regular.then(|| file.try_lock_shared());
+    if policy::accessible(regular, matches!(lock, Some(Ok(())))) {
+        return Ok(());
+    }
+    Err(match lock {
+        Some(Err(e)) => e.into(),
+        _ => Error::new(ErrorKind::InvalidInput, "expected a regular file"),
+    })
+}
+
 #[cfg(not(verus_keep_ghost))]
 fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();

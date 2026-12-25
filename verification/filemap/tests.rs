@@ -523,3 +523,62 @@ fn only_explicit_sibling_documents_are_read() {
     );
     assert_eq!(repo.read(), original);
 }
+
+#[test]
+fn projection_respects_source_and_output_locks_in_both_modes() {
+    let repo = Repo::new();
+    let fragment = "Meta/FILEMAP.x.toml";
+    repo.set(format!(
+        "schema_version=6\ninclude=['FILEMAP.x.toml']\n{POLICY}"
+    ));
+    fs::write(
+        repo.0.join(fragment),
+        format!("schema_version=6\nfiles=[{DATA}]\n"),
+    )
+    .unwrap();
+    assert_eq!(repo.emit(false), Ok(Action::Write));
+    let expected = repo.read();
+    let output = repo.0.join(OUTPUT);
+    for name in ["Meta/FILEMAP.toml", fragment, OUTPUT] {
+        for fresh in [true, false] {
+            let old = if fresh {
+                expected.as_slice()
+            } else {
+                b"previous\n"
+            };
+            fs::write(&output, old).unwrap();
+            let stamp = fs::metadata(&output).unwrap().modified().unwrap();
+            let holder = fs::File::open(repo.0.join(name)).unwrap();
+            holder.try_lock().unwrap();
+            for check in [true, false] {
+                assert!(repo.emit(check).is_err(), "{name} {fresh} {check}");
+                assert_eq!(repo.read(), old);
+                assert_eq!(fs::metadata(&output).unwrap().modified().unwrap(), stamp);
+            }
+            holder.unlock().unwrap();
+            holder.try_lock_shared().unwrap();
+            assert_eq!(
+                repo.emit(true),
+                Ok(if fresh {
+                    Action::Current
+                } else {
+                    Action::Stale
+                })
+            );
+            assert_eq!(
+                repo.emit(false),
+                Ok(if fresh {
+                    Action::Current
+                } else {
+                    Action::Write
+                })
+            );
+            assert_eq!(repo.read(), expected);
+            drop(holder);
+            fs::File::open(repo.0.join(name))
+                .unwrap()
+                .try_lock()
+                .unwrap();
+        }
+    }
+}
