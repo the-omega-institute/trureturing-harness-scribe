@@ -11,6 +11,56 @@ pub(crate) enum Action {
     Write,
 }
 
+// The lexer supplies the digits and separators after the radix prefix.
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(crate) open spec fn width(raw: Seq<u8>, n: int) -> int
+        recommends 0 <= n <= raw.len()
+        decreases n
+    {
+        if n <= 0 { 0 } else {
+            width(raw, n - 1) + if raw[n - 1] == 95 { 0int } else { 1int }
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    result == width(raw@, raw.len() as int),
+))]
+pub(crate) fn digit_count(raw: &[u8]) -> usize {
+    let mut i = 0;
+    let mut digits = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant digits <= i <= raw.len(), digits == width(raw@, i as int),
+        decreases raw.len() - i,
+    ))]
+    while i < raw.len() {
+        if raw[i] != 95 {
+            // ASCII underscore
+            digits += 1;
+        }
+        i += 1;
+    }
+    digits
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    result == (digits > 0 && (
+        (radix == 2 && digits <= 64) ||
+        (radix == 8 && digits <= 21) ||
+        (radix == 16 && digits <= 16)
+    )),
+))]
+pub(crate) fn radix_width(radix: u32, digits: usize) -> bool {
+    let limit = match radix {
+        2 => 64,
+        8 => 21,
+        16 => 16,
+        _ => 0,
+    };
+    digits != 0 && digits <= limit
+}
+
 // Duplicate-key validation is observable only for syntactically complete input.
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
     result == (forall|i: int| 0 <= i < duplicates.len() ==> #[trigger] duplicates[i]),

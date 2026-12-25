@@ -135,6 +135,7 @@ dependencies = [
  "regex",
  "rustix",
  "toml",
+ "toml_parser",
 ]
 
 [[package]]

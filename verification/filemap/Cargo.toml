@@ -10,6 +10,7 @@ path = "main.rs"
 
 [dependencies]
 toml = { version = "1", features = ["preserve_order"] }
+toml_parser = "1"
 regex = "1"
 rustix = { version = "1", features = ["fs"] }
 

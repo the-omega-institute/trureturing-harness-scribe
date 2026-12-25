@@ -79,8 +79,7 @@ fn document(root: &Path, parent: &OwnedFd, name: &str) -> Result<Table> {
     }
     let text =
         std::str::from_utf8(&bytes).map_err(|_| invalid(name, "bytes are not strict UTF-8"))?;
-    text.parse::<Table>()
-        .map_err(|e| super::syntax::syntax(name, text, e))
+    super::syntax::parse(name, text)
 }
 
 pub(super) fn read(root: &Path) -> Result<Vec<(String, Table)>> {

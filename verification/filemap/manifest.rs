@@ -2,11 +2,12 @@
 //! every document has passed its local ordering and shape checks.
 use crate::policy;
 use std::{collections::HashSet, path::Path};
-use toml::{Table, Value};
+use value::{Table, Value};
 
 mod links;
 mod source;
 mod syntax;
+mod value;
 use links::{Link, Pattern};
 
 const ROOT: &str = "Meta/FILEMAP.toml";

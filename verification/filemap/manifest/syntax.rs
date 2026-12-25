@@ -1,8 +1,15 @@
 //! The command reports syntax failures before duplicate definitions. Use the
 //! parser's recovery spans only to diagnose a rejected document. Never admit it.
-use super::{invalid, ROOT};
+use super::{invalid, Result, Table};
 use std::ops::Range;
 use toml::de::{DeTable, DeValue, Error};
+use toml_parser::{
+    parser::{parse_document, Event, EventKind, RecursionGuard},
+    Source,
+};
+
+mod declarations;
+mod scalar;
 
 struct Document<'a> {
     path: &'a str,
@@ -28,35 +35,21 @@ impl Document<'_> {
         )
     }
 
-    fn duplicate(&self, table: &DeTable<'_>, span: Range<usize>) -> Option<String> {
-        let raw = self.text.get(span.clone())?;
-        let name = if raw.starts_with(['\'', '"']) {
-            DeValue::parse(raw).ok()?.get_ref().as_str()?.to_owned()
+    fn duplicate(
+        &self,
+        table: &DeTable<'_>,
+        list: &[declarations::Declaration],
+        span: Range<usize>,
+    ) -> Option<String> {
+        let (at, key, first) = if let Some(hit) = declarations::original(list, span.start) {
+            hit
         } else {
-            raw.to_owned()
-        };
-        let prefix = self.text.get(..span.start)?;
-        let line = prefix.rsplit('\n').next()?.trim_start();
-        let (at, key, first) = if line == "[" {
-            // A repeated header replaces its predecessor in the recovered table.
-            let at = span.start - 1;
-            let header = format!("[{raw}]");
-            let start = self
-                .lines
-                .iter()
-                .copied()
-                .take_while(|i| *i < at)
-                .find(|&i| {
-                    self.text[i..]
-                        .lines()
-                        .next()
-                        .is_some_and(|s| s.trim() == header)
-                })?;
-            let start = self.text.len() - self.text[start..].trim_start().len();
-            let block = self.text.get(start..at)?.trim_end_matches('\n');
-            let end = block.find("\n[").unwrap_or(block.len());
-            (at, name, start..start + end)
-        } else {
+            let raw = self.text.get(span.clone())?;
+            let name = if raw.starts_with(['\'', '"']) {
+                DeValue::parse(raw).ok()?.get_ref().as_str()?.to_owned()
+            } else {
+                raw.to_owned()
+            };
             let (key, first) = definition(table, &name, span.start, "", false, self.text)?;
             (span.start, key, first)
         };
@@ -64,6 +57,7 @@ impl Document<'_> {
         let original = self
             .text
             .get(first)?
+            .trim_end_matches('\n')
             .replace('\n', "␤")
             .replace('\t', "\\t");
         Some(self.at(at, format!("The key `{key}` is already defined at {pos} with `{original}` and cannot be redefined")))
@@ -76,22 +70,42 @@ impl Document<'_> {
         )
     }
 
+    // A failed assignment can consume its next key as a value. Locate the
+    // following token so the secondary diagnostic points to the actual boundary.
+    fn assignment_tail(&self, equals: usize) -> Option<String> {
+        let value = self.text.get(equals + 1..)?.trim_start_matches([' ', '\t']);
+        let first = Source::new(value).lex().next()?;
+        let rest = value
+            .get(first.span().end()..)?
+            .trim_start_matches([' ', '\t']);
+        let at = self.text.len() - rest.len();
+        let next = rest.chars().next()?.to_string().replace('\n', "␤");
+        Some(
+            self.at(equals, "Unexpected token [=] found")
+                + &self.at(at, format!("Expecting `=` after a key instead of {next}")),
+        )
+    }
+
     fn inline_separator(&self, at: usize, in_array: bool) -> Option<(usize, String)> {
         let tail = self.text.get(at..)?;
         let (key, _) = tail.split_once('=')?;
         let equals = at + key.len();
         let key = key.trim_end();
         let close = at + tail.find('}')?;
-        let mut report = self.at(at, format!("Unexpected token `Invalid` while parsing inline table. Expecting a bare key or string instead of `{key}`"));
+        let (kind, suffix) = if key.starts_with(['"', '\'']) {
+            ("String", " (token: `string`)")
+        } else {
+            ("Invalid", "")
+        };
+        let mut report = self.at(at, format!("Unexpected token `{kind}` while parsing inline table. Expecting a bare key or string instead of `{key}`"));
         if in_array {
-            report += &self.at(at, format!("Unexpected token `{key}` (token: `Invalid`). Expecting a closing `]` for an array"));
+            report += &self.at(at, format!("Unexpected token `{key}` (token: `{kind}`). Expecting a closing `]` for an array"));
         }
         report += &self.at(
             at,
-            format!("Unexpected token found `{key}` while expecting token `newline`"),
+            format!("Unexpected token found `{key}`{suffix} while expecting token `newline`"),
         );
-        report += &self.at(equals, "Unexpected token [=] found");
-        report += &self.at(close, "Expecting `=` after a key instead of }");
+        report += &self.assignment_tail(equals)?;
         Some((close, report))
     }
 
@@ -152,11 +166,31 @@ impl Document<'_> {
     // Only split a rejected scalar inside an array.
     fn adjacent_items(&self, token: &str, end: usize) -> Option<String> {
         let first = token.split_whitespace().next()?;
-        DeValue::parse(first).ok()?;
         let mut result = String::new();
+        if DeValue::parse(first).is_err() {
+            result += &self.at(
+                end - token.len(),
+                format!("Unexpected token `{first}` for a value"),
+            );
+        }
         let mut tail = token.strip_prefix(first)?.trim_start();
         while let Some(item) = tail.split_whitespace().next() {
-            result += &self.array_separator(end - tail.len());
+            let at = end - tail.len();
+            if DeValue::parse(item).is_err() {
+                result += &self.at(at, format!("Unexpected token `{item}` (token: `Invalid`). Expecting a closing `]` for an array"));
+                result += &self.at(
+                    at,
+                    format!("Unexpected token found `{item}` while expecting token `newline`"),
+                );
+                if self.text.get(end..)?.starts_with(']') {
+                    result += &self.at(end, "Unexpected token []] found");
+                }
+                if let Some(fault) = self.scalar(at, item) {
+                    result += &fault.lexical;
+                }
+                break;
+            }
+            result += &self.array_separator(at);
             tail = tail.strip_prefix(item)?.trim_start();
         }
         (!result.is_empty()).then_some(result)
@@ -173,15 +207,24 @@ impl Document<'_> {
             .next()?;
         let reason = error.message().split(", expected").next()?;
         let message = match reason {
-            "duplicate key" => return self.duplicate(table, span),
             "key with no value" => {
                 let key = if word.is_empty() {
                     rest.chars().next()?.to_string().replace('\n', "␤")
-                } else { word.to_owned() };
+                } else {
+                    word.to_owned()
+                };
                 format!("Expecting `=` after a key instead of {key}")
             }
-            "unclosed table" if rest.starts_with('\n') =>
-                "Unexpected token found `␤` (token: `newline`) while expecting `]` (token: `closebracket`)".into(),
+            "unclosed table" if rest.starts_with('\n') => {
+                let mut report = self.at(at, "Unexpected token found `␤` (token: `newline`) while expecting `]` (token: `closebracket`)");
+                let next = &rest[1..];
+                if let Some((key, _)) = next.lines().next().unwrap_or("").split_once('=') {
+                    let start = at + 1 + key.len() - key.trim_start().len();
+                    report += &self.at(start, format!("Unexpected token found `{}` (token: `basickey`) while expecting token `newline`", key.trim()));
+                    report += &self.assignment_tail(at + 1 + key.len())?;
+                }
+                return Some(report);
+            }
             "missing comma between array elements" => return Some(self.array_separator(at)),
             "extra comma in array" => {
                 let mut report = self.at(at, "Unexpected token `,` for a value");
@@ -192,40 +235,58 @@ impl Document<'_> {
                 return Some(report);
             }
             "string values must be quoted" | "invalid float" | "invalid boolean" => {
-                if rest.starts_with('\n') {
-                    "Unexpected token end-of-line found while expecting a value".into()
+                if rest.starts_with(['\n', '#']) {
+                    return Some(self.at(
+                        at + rest.find('\n')?,
+                        "Unexpected token end-of-line found while expecting a value",
+                    ));
                 } else if !word.is_empty() {
                     if token.contains(char::is_whitespace) && in_array(table, at) {
                         if let Some(report) = self.adjacent_items(token, span.end) {
                             return Some(report);
                         }
                     }
-                    if let Some(tail) = word.strip_prefix("false").or_else(|| word.strip_prefix("true")) {
+                    if let Some(tail) = word
+                        .strip_prefix("false")
+                        .or_else(|| word.strip_prefix("true"))
+                    {
                         if !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()) {
                             return Some(self.at(at + word.len() - tail.len(), format!("Unexpected token found `{tail}` (token: `integer`) while expecting token `newline`")));
                         }
                     }
                     format!("Unexpected token `{word}` for a value")
-                } else { return None; }
+                } else {
+                    return None;
+                }
             }
             "unexpected leading zero" => return self.leading_zero(at),
             "invalid basic string" if rest.starts_with('\n') => {
-                return Some(self.at(at, "Invalid newline in a string") +
-                    &self.at(at, "Invalid End-Of-File found on string literal"));
+                return Some(
+                    self.at(at, "Invalid newline in a string")
+                        + &self.at(at, "Invalid End-Of-File found on string literal"),
+                );
             }
-            "invalid basic string" if rest.starts_with(char::is_control) =>
-                return Some(self.at(before.rfind('"')?, "Invalid control character found ")),
-            "invalid comment character" =>
-                format!("Invalid control character U+{:04X} in comment", rest.chars().next()? as u32),
-            "missing escaped value" => format!(r#"Unexpected escape character [{}] in string. Only b t n f r e \ " xHH u0000-uFFFF U00000000-UFFFFFFFF are allowed"#, rest.chars().next()?),
+            "invalid basic string" if rest.starts_with(char::is_control) => {
+                return Some(self.at(before.rfind('"')?, "Invalid control character found "))
+            }
+            "invalid comment character" => format!(
+                "Invalid control character U+{:04X} in comment",
+                rest.chars().next()? as u32
+            ),
+            "missing escaped value" => format!(
+                r#"Unexpected escape character [{}] in string. Only b t n f r e \ " xHH u0000-uFFFF U00000000-UFFFFFFFF are allowed"#,
+                rest.chars().next()?
+            ),
             "invalid value" if before.ends_with("\\u") || before.ends_with("\\U") => {
                 let raw = rest.get(..if before.ends_with("\\u") { 4 } else { 8 })?;
                 return Some(self.at(at - 1, format!("Invalid Unicode scalar value [{raw}]")));
             }
             "unclosed array" => {
-                let closing = "Unexpected token `<eof>` (token: `Eof`). Expecting a closing `]` for an array";
+                let closing =
+                    "Unexpected token `<eof>` (token: `Eof`). Expecting a closing `]` for an array";
                 return Some(if self.text.trim_end().ends_with(['[', ',']) {
-                    self.at(self.text.len(), "Unexpected token `<eof>` for a value") + &self.at(0, closing)
+                    self.at(self.text.len(), "Unexpected token `<eof>` for a value")
+                        + &self.at(0, closing)
                 } else {
                     self.at(self.text.len(), closing)
                 });
@@ -233,52 +294,6 @@ impl Document<'_> {
             _ => return None,
         };
         Some(self.at(at, message))
-    }
-
-    // A syntactically valid unsigned integer can exceed toml::Value's i64.
-    // Both registry integer fields reject the entire upper half of u64.
-    fn integer_error(&self, table: &DeTable<'_>, error: &Error) -> Option<String> {
-        let span = error.span()?;
-        let token = self.text.get(span.clone())?;
-        let parsed = DeValue::parse(token).ok()?;
-        let num = parsed.get_ref().as_integer()?;
-        let (kind, max) = match num.radix() {
-            16 => ("hexadecimal", 16),
-            8 => ("octal", 21),
-            2 => ("binary", 64),
-            _ => ("decimal", usize::MAX),
-        };
-        let message = if num.as_str().len() > max {
-            format!(
-                "Invalid size of {kind} integer. Expecting less than or equal {max} {kind} digits"
-            )
-        } else if u64::from_str_radix(num.as_str(), num.radix()).is_err() {
-            format!("Unable to parse integer `{token}`")
-        } else if self.path == ROOT
-            && table
-                .get("schema_version")
-                .is_some_and(|v| v.span() == span)
-        {
-            return Some(invalid(ROOT, "root schema_version must be 2, 3, 4, 5 or 6"));
-        } else if self.path == ROOT
-            && table
-                .get("residence_policy")?
-                .get_ref()
-                .get("known_violation_count")?
-                .span()
-                == span
-        {
-            return Some(invalid(
-                &format!("{ROOT}:residence_policy"),
-                "known_violation_count must be a non-negative 32-bit integer",
-            ));
-        } else {
-            return None;
-        };
-        Some(invalid(
-            self.path,
-            format!("invalid TOML: {}", self.at(span.start, message)),
-        ))
     }
 }
 
@@ -341,38 +356,83 @@ fn in_array(table: &DeTable<'_>, at: usize) -> bool {
     })
 }
 
-pub(super) fn syntax(path: &str, text: &str, error: Error) -> String {
+fn events(text: &str) -> Vec<Event> {
+    let tokens = Source::new(text).lex().into_vec();
+    let mut events = Vec::with_capacity(tokens.len());
+    // Use the same depth limit as the locked toml reader. DeTable below is
+    // responsible for reporting parser errors, including depth failures.
+    parse_document(&tokens, &mut RecursionGuard::new(&mut events, 80), &mut ());
+    events
+}
+
+pub(super) fn parse(path: &str, text: &str) -> Result<Table> {
     let (table, mut errors) = DeTable::parse_recoverable(text);
     let mut lines = vec![0];
     lines.extend(text.match_indices('\n').map(|(i, _)| i + 1));
     let doc = Document { path, text, lines };
-    let table = table.get_ref();
-    if errors.is_empty() {
-        if let Some(diagnostic) = doc.integer_error(table, &error) {
-            return diagnostic;
+    let events = events(text);
+    let mut syntax = Vec::new();
+    let mut lexical = String::new();
+    let mut diagnosed = Vec::new();
+    for event in &events {
+        if event.kind() != EventKind::Scalar || event.encoding().is_some() {
+            continue;
         }
-        errors.push(error);
+        let span = event.span().start()..event.span().end();
+        if let Some(fault) = doc.scalar(span.start, &text[span.clone()]) {
+            syntax.push((span.start, fault.syntax));
+            lexical += &fault.lexical;
+            diagnosed.push(span);
+        }
     }
+    if errors.is_empty() && diagnosed.is_empty() {
+        return super::value::decode(path, text, table.into_inner());
+    }
+    // Keep recovered declarations for diagnostics only. Syntax errors come
+    // first, followed by lexical errors, even for values shadowed by a duplicate.
+    let table = table.get_ref();
     errors.sort_by_key(|e| e.span().map(|s| s.start));
     let duplicates: Vec<_> = errors
         .iter()
-        .map(|e| e.message() == "duplicate key")
+        .map(|e| {
+            e.message() == "duplicate key" || e.message().starts_with("cannot extend value of type")
+        })
         .collect();
-    let validation = crate::policy::validation_only(&duplicates);
-    let mut detail = String::new();
+    let validation = diagnosed.is_empty() && crate::policy::validation_only(&duplicates);
+    let list = if validation {
+        declarations::declarations(text, &events)
+    } else {
+        Vec::new()
+    };
     let mut consumed = 0;
     for (error, duplicate) in errors.iter().zip(duplicates) {
-        if duplicate != validation || error.span().is_some_and(|span| span.start < consumed) {
+        let at = error.span().map_or(0, |s| s.start);
+        let covered = diagnosed.partition_point(|s| s.end < at);
+        if duplicate != validation
+            || at < consumed
+            || diagnosed.get(covered).is_some_and(|s| s.start <= at)
+        {
             continue;
         }
-        if let Some((close, report)) = doc.inline_recovery(table, error) {
+        let report = if duplicate {
+            error
+                .span()
+                .and_then(|span| doc.duplicate(table, &list, span))
+                .unwrap_or_else(|| error.to_string())
+        } else if let Some((close, report)) = doc.inline_recovery(table, error) {
             consumed = close + 1;
-            detail += &report;
-            continue;
-        }
-        detail += &doc
-            .diagnostic(table, error)
-            .unwrap_or_else(|| error.to_string());
+            report
+        } else {
+            doc.diagnostic(table, error)
+                .unwrap_or_else(|| error.to_string())
+        };
+        syntax.push((at, report));
     }
-    invalid(path, format!("invalid TOML: {detail}"))
+    syntax.sort_by_key(|(at, _)| *at);
+    let mut detail = String::new();
+    for (_, report) in syntax {
+        detail += &report;
+    }
+    detail += &lexical;
+    Err(invalid(path, format!("invalid TOML: {detail}")))
 }

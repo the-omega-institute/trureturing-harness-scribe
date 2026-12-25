@@ -291,6 +291,115 @@ fn syntax_precedes_duplicate_validation_and_tracks_array_tokens() {
 }
 
 #[test]
+fn radix_width_counts_digits_before_conversion_in_every_document() {
+    let repo = Repo::new();
+    let fragment = repo.0.join("Meta/FILEMAP.t.toml");
+    let include = format!("schema_version=6\ninclude=['FILEMAP.t.toml']\n{POLICY}");
+    for (prefix, width, six, name) in [
+        ("0b", 64, "110", "binary"),
+        ("0o", 21, "6", "octal"),
+        ("0x", 16, "6", "hexadecimal"),
+    ] {
+        let version = format!("{prefix}{six:0>width$}");
+        let zero = format!("{prefix}{}", "0".repeat(width));
+        let root = manifest(DATA)
+            .replace("version=6", &format!("version={version}"))
+            .replace("count=0", &format!("count={zero}"));
+        repo.set(&root);
+        assert!(matches!(
+            repo.emit(false),
+            Ok(Action::Write | Action::Current)
+        ));
+        let original = repo.read();
+        let overflow = format!("{prefix}0_{}", &version[2..]);
+        let error = format!(
+            "Invalid size of {name} integer. Expecting less than or equal {width} {name} digits"
+        );
+        let extra = format!("schema_version={overflow}\nfiles=[{DATA}]\n");
+        fs::write(&fragment, extra).unwrap();
+        for (input, path) in [
+            (root.replace(&version, &overflow), "Meta/FILEMAP.toml"),
+            (
+                root.replace(&zero, &format!("{zero}0")),
+                "Meta/FILEMAP.toml",
+            ),
+            (include.clone(), "Meta/FILEMAP.t.toml"),
+        ] {
+            repo.set(input);
+            for check in [true, false] {
+                let rejected = repo.emit(check).unwrap_err();
+                assert!(rejected
+                    .starts_with(&format!("Invalid FILEMAP at {path}: invalid TOML: {path}(")));
+                assert!(rejected.contains(&error));
+                assert_eq!(repo.read(), original);
+            }
+        }
+        let separated = root.replace(&version, &format!("{prefix}0_{}", &version[3..]));
+        repo.set(format!("# {overflow}\n{separated}"));
+        assert_eq!(repo.emit(true), Ok(Action::Current));
+    }
+}
+
+#[test]
+fn malformed_radix_precedes_duplicate_validation() {
+    let repo = Repo::new();
+    repo.reject(
+        "n=1\nn=2\nlimit = 0x\n",
+        concat!(
+            ": invalid TOML: Meta/FILEMAP.toml(3,9) : error : Unexpected token `0x` for a value\n",
+            "Meta/FILEMAP.toml(3,9) : error : Invalid hexadecimal integer. Expecting at least one [0-9a-zA-Z] after 0x\n"
+        ),
+    );
+}
+
+#[test]
+fn faults_in_shadowed_values_keep_syntax_then_lexical_order() {
+    let repo = Repo::new();
+    repo.set(manifest(DATA));
+    assert_eq!(repo.emit(false), Ok(Action::Write));
+    let saved = repo.read();
+    repo.set("key=1\nkey=0x00000000000000001\nz=0o\nlast=4e+\n");
+    for check in [true, false] {
+        assert_eq!(repo.emit(check).unwrap_err(), concat!(
+            "Invalid FILEMAP at Meta/FILEMAP.toml: invalid TOML: Meta/FILEMAP.toml(3,3) : error : Unexpected token `0o` for a value\n",
+            "Meta/FILEMAP.toml(4,6) : error : Unexpected token `4e+` for a value\n",
+            "Meta/FILEMAP.toml(2,5) : error : Invalid size of hexadecimal integer. Expecting less than or equal 16 hexadecimal digits\n",
+            "Meta/FILEMAP.toml(3,3) : error : Invalid octal integer. Expecting at least one [0-7] after 0o\n",
+            "Meta/FILEMAP.toml(4,9) : error : Expecting at least one digit after the exponent\n."
+        ));
+        assert_eq!(repo.read(), saved);
+    }
+    repo.set(manifest(DATA).replace("\"result\"", "\"0x00000000000000001\""));
+    assert_eq!(repo.emit(true), Ok(Action::Current));
+    assert_eq!(repo.read(), saved);
+}
+
+#[test]
+fn recovery_uses_original_qualified_declarations_and_delimiters() {
+    let repo = Repo::new();
+    for (text, detail) in [
+        ("[ 'p'.q ] # first\nn=2\n[p.q]\nn=7\n", concat!(
+            "(3,1) : error : The key `p.q` is already defined at (1,1) with `[ 'p'.q ] # first␤n=2` and cannot be redefined\n",
+            "Meta/FILEMAP.toml(4,1) : error : The key `p.q.n` is already defined at (2,1) with `n=2` and cannot be redefined\n"
+        )),
+        ("[[a]]\nv=2\n[[a]]\nv=1\nv=3\n",
+            "(5,1) : error : The key `a.[1].v` is already defined at (4,1) with `v=1` and cannot be redefined\n"),
+        ("k={a=2}\nk.b=5\n",
+            "(2,1) : error : The key `k` is already defined at (1,1) with `k={a=2}` and cannot be redefined\n"),
+        ("u=1\nu=2\nv=  # empty\n",
+            "(3,12) : error : Unexpected token end-of-line found while expecting a value\n"),
+        ("v={x=2 y=4, z=6}\n", concat!(
+            "(1,8) : error : Unexpected token `Invalid` while parsing inline table. Expecting a bare key or string instead of `y`\n",
+            "Meta/FILEMAP.toml(1,8) : error : Unexpected token found `y` while expecting token `newline`\n",
+            "Meta/FILEMAP.toml(1,9) : error : Unexpected token [=] found\n",
+            "Meta/FILEMAP.toml(1,11) : error : Expecting `=` after a key instead of ,\n"
+        )),
+    ] {
+        repo.reject(text, &format!(": invalid TOML: Meta/FILEMAP.toml{detail}"));
+    }
+}
+
+#[test]
 fn integer_range_errors_keep_their_schema_location() {
     let repo = Repo::new();
     repo.reject(
@@ -310,6 +419,10 @@ fn integer_range_errors_keep_their_schema_location() {
 #[test]
 fn selector_diagnostics_use_the_original_value_display() {
     let repo = Repo::new();
+    repo.reject(
+        "times=[12:34:56.11111111]\n",
+        ": invalid TOML: Meta/FILEMAP.toml(1,8) : error : Invalid format of date time/offset `12:34:56.11111111` not following RFC3339\n",
+    );
     for (value, display) in [
         ("[42]", "Tomlyn.Model.TomlArray"),
         ("{nested='value'}", "Tomlyn.Model.TomlTable"),
@@ -317,6 +430,11 @@ fn selector_diagnostics_use_the_original_value_display() {
         ("-0.0", "-0"),
         ("1.0e-8", "1E-08"),
         ("-inf", "-Infinity"),
+        ("1e309", "Infinity"),
+        ("0xffff_ffff_ffff_ffff", "-1"),
+        ("14:45", "14:45:00"),
+        ("14:45:56.03000", "14:45:56.03000"),
+        ("2001-02-03 14:45:56.0100Z", "2001-02-03T14:45:56.0100Z"),
         ("nan", "NaN"),
     ] {
         repo.reject(

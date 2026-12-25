@@ -29,7 +29,9 @@ On Linux and macOS the reader needs search permission on `Meta/` and read permis
 
 Syntax errors take precedence over duplicate definitions. The command uses recovered parser spans only for diagnostics on rejected inputs. Unmapped errors can retain native parser wording and positions.
 
-Verus checks the production byte comparison and action, line endings, role name syntax, projection field and mode rules, node formatting, link lines and the three dependency edges. Given the parser's error classifications, it also checks that duplicate diagnostics are eligible exactly when all reported errors are duplicate definitions. Filesystem operations, TOML parsing and classification, glob evaluation, schema traversal, ordering, header formatting and diagnostic text remain outside the proofs.
+The reader checks unquoted numeric tokens in the root and each included document before converting them to values. Binary, octal and hexadecimal integers allow up to 64, 21 and 16 digits respectively. Leading zeroes count and underscores do not. Syntax and lexical failures precede duplicate-key diagnostics. A rejected document leaves the existing projection intact in both write and check modes.
+
+Verus checks the production byte comparison and action, line endings, role name syntax, projection field and mode rules, node formatting, link lines and the three dependency edges. For the digit sequence supplied after the radix prefix, Verus checks the count of non-underscore bytes and the width decision. Given the parser's error classifications, it checks that duplicate diagnostics are eligible exactly when all reported errors are duplicate definitions. Filesystem operations, TOML parsing and classification, numeric conversion, glob evaluation, schema traversal, ordering, header formatting and diagnostic text remain outside the proofs.
 
 ```sh
 rustup run 1.95.0 cargo test --locked -j2 --manifest-path verification/filemap/Cargo.toml
