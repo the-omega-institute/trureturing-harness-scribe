@@ -1,8 +1,11 @@
 #:property PublishAot=false
+using System.Diagnostics;
 using System.IO.Compression;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Xml.Linq;
 
 // Run from the checkout after locked restore. Only "stage" writes to the package.
@@ -16,6 +19,7 @@ const string notices = "THIRD-PARTY-NOTICES";
 const string project = "tools/StrataLint.Scribe";
 const string lib = "lib/scribe";
 const string deps = lib + "/StrataLint.Scribe.deps.json";
+const string framework = ".NETCoreApp,Version=v10.0";
 const string analyzer = "Microsoft.CodeAnalysis.BannedApiAnalyzers";
 const string yaml = notices + "/YamlDotNet/LICENSE.txt";
 
@@ -80,7 +84,7 @@ try
          .AppendLine("[Rust standard library 1.95.0](Rust/COPYRIGHT-library.html) is linked into resource-fetch.");
     Notice("README.md", Encoding.UTF8.GetBytes(index.ToString()));
 
-    // First-party build outputs vary across platforms. Only their names are part of this check.
+    // Check first-party output names here. Referenced DLL versions also bind the runtime graph.
     foreach (var assembly in new[] { "StrataLint.Engine", "StrataLint.Engineering", "StrataLint.Runtime",
                                       "StrataLint.Scribe", "Trureturing.Truth" })
     {
@@ -94,12 +98,13 @@ try
                  .Append("tools/Architecture/ScribeScriptAllowlist.txt"))
         expected.Add($"{lib}/Scripting/{Path.GetFileName(path)}", HashFile(path));
 
-    Verify(root);
-    if (args[0] == "test") TestRejections();
+    Verify(root, assets);
+    if (args[0] == "test") TestRejections(assets);
     Console.WriteLine($"Scribe notices: {packages.Count} NuGet packages, {expected.Keys.Count(p => p.StartsWith(lib + "/"))} published files verified.");
     return 0;
 }
-catch (Exception error) when (error is IOException or InvalidDataException or JsonException or KeyNotFoundException)
+catch (Exception error) when (error is IOException or InvalidDataException or JsonException or KeyNotFoundException
+                              or InvalidOperationException or BadImageFormatException)
 {
     Console.Error.WriteLine($"Scribe notices: {error.Message}");
     return 1;
@@ -170,7 +175,69 @@ void AddPackage(ZipArchive zip, string id, string key, JsonElement assets)
     }
 }
 
-void Verify(string package)
+// Derive the active graph independently of the shipped .deps.json. Restore includes
+// build-only analyzers, version ranges and placeholder paths for project references.
+JsonElement RuntimeGraph(JsonElement assets, string package)
+{
+    var restored = assets.GetProperty("targets").GetProperty("net10.0").EnumerateObject()
+        .Where(item => item.Value.TryGetProperty("runtime", out _)).ToArray();
+    var runtimeKeys = restored.Where(p => p.Value.GetProperty("type").GetString() == "package");
+    if (!runtime.Keys.ToHashSet().SetEquals(runtimeKeys.Select(p => p.Name)))
+        throw new InvalidDataException("Restored runtime packages differ from the reviewed package set.");
+    var versions = restored.Select(p => p.Name.Split('/')).ToDictionary(key => key[0], key => key[1]);
+    var graph = new JsonObject();
+
+    JsonObject Node(string key, IEnumerable<string> references)
+    {
+        var node = new JsonObject();
+        var edges = new JsonObject();
+        foreach (var id in references)
+            if (versions.TryGetValue(id, out var version)) edges.Add(id, version);
+        if (edges.Count != 0) node.Add("dependencies", edges);
+        graph.Add(key, node);
+        return node;
+    }
+
+    var app = assets.GetProperty("project");
+    var direct = app.GetProperty("frameworks").GetProperty("net10.0")
+        .GetProperty("dependencies").EnumerateObject().Select(p => p.Name);
+    var projects = app.GetProperty("restore").GetProperty("frameworks").GetProperty("net10.0")
+        .GetProperty("projectReferences").EnumerateObject().Select(p => Path.GetFileNameWithoutExtension(p.Name));
+    var entry = Node($"StrataLint.Scribe/{app.GetProperty("version")}", direct.Concat(projects));
+    entry["runtime"] = new JsonObject { ["StrataLint.Scribe.dll"] = new JsonObject() };
+
+    foreach (var (key, item) in restored.Select(p => (p.Name, p.Value)))
+    {
+        var isProject = item.GetProperty("type").GetString() == "project";
+        var node = Node(key, item.TryGetProperty("dependencies", out var references)
+            ? references.EnumerateObject().Select(p => p.Name) : []);
+        var assemblies = new JsonObject();
+        foreach (var file in item.GetProperty("runtime").EnumerateObject())
+        {
+            var name = Path.GetFileName(file.Name);
+            var path = Path.Combine(package, lib, name);
+            var info = FileVersionInfo.GetVersionInfo(path);
+            assemblies.Add(isProject ? name : file.Name, new JsonObject
+            {
+                ["assemblyVersion"] = AssemblyName.GetAssemblyName(path).Version!.ToString(),
+                ["fileVersion"] = $"{info.FileMajorPart}.{info.FileMinorPart}.{info.FileBuildPart}.{info.FilePrivatePart}",
+            });
+        }
+        node.Add("runtime", assemblies);
+        if (item.TryGetProperty("resource", out var resources))
+            node.Add("resources", JsonNode.Parse(resources.GetRawText()));
+        if (item.TryGetProperty("runtimeTargets", out var native))
+        {
+            var files = JsonNode.Parse(native.GetRawText())!.AsObject();
+            // The SDK records a zero file version for these non-managed QuestPDF libraries.
+            foreach (var file in files) file.Value!["fileVersion"] = "0.0.0.0";
+            node.Add("runtimeTargets", files);
+        }
+    }
+    return JsonSerializer.SerializeToElement(graph);
+}
+
+void Verify(string package, JsonElement assets)
 {
     foreach (var (name, hash) in expected)
     {
@@ -185,15 +252,22 @@ void Verify(string package)
             if (!expected.ContainsKey(Path.GetRelativePath(package, path)))
                 throw new InvalidDataException($"Unaccounted file: {Path.GetRelativePath(package, path)}");
 
-    var libraries = Json(Path.Combine(package, deps)).GetProperty("libraries").EnumerateObject()
+    var document = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(package, deps)),
+        new JsonSerializerOptions { AllowDuplicateProperties = false });
+    var libraries = document.GetProperty("libraries").EnumerateObject()
         .Where(item => item.Value.GetProperty("type").GetString() == "package")
         .Select(item => (item.Name, Hash: item.Value.GetProperty("sha512").GetString())).ToArray();
     if (libraries.Length != runtime.Count || !runtime.Keys.ToHashSet().SetEquals(libraries.Select(item => item.Name)) ||
         libraries.Any(item => runtime[item.Name] != item.Hash))
         throw new InvalidDataException("Runtime packages differ from the reviewed versions and hashes.");
+
+    var target = document.GetProperty("runtimeTarget").GetProperty("name").GetString();
+    if (target != framework || !document.GetProperty("targets").TryGetProperty(target, out var active) ||
+        !JsonElement.DeepEquals(active, RuntimeGraph(assets, package)))
+        throw new InvalidDataException("Active runtime target differs from the locked dependency graph.");
 }
 
-void TestRejections()
+void TestRejections(JsonElement assets)
 {
     // Exercise the same verifier on disposable copies, leaving the candidate and cache intact.
     var temp = Directory.CreateTempSubdirectory();
@@ -205,14 +279,16 @@ void TestRejections()
             Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
             File.Copy(Path.Combine(root, name), copy);
         }
-        Verify(temp.FullName);
+        Verify(temp.FullName, assets);
+        var rejected = 0;
         void Reject(string name, Action<string> change, string reason)
         {
             var path = Path.Combine(temp.FullName, name);
             change(path);
-            try { Verify(temp.FullName); }
+            try { Verify(temp.FullName, assets); }
             catch (InvalidDataException e) when (e.Message == reason)
             {
+                rejected++;
                 File.Delete(path);
                 if (expected.ContainsKey(name)) File.Copy(Path.Combine(root, name), path);
                 return;
@@ -226,12 +302,57 @@ void TestRejections()
             Reject(path, p => File.AppendAllText(p, "!"), $"Content mismatch: {path}");
         Reject(deps, p => File.WriteAllText(p, File.ReadAllText(p).Replace("YamlDotNet/18.1.2", "YamlDotNet/18.1.3")),
             "Runtime packages differ from the reviewed versions and hashes.");
+        Reject(deps, p =>
+        {
+            var document = JsonNode.Parse(File.ReadAllBytes(p))!;
+            document["runtimeTarget"]!["name"] = "unavailable";
+            File.WriteAllText(p, document.ToJsonString());
+        }, "Active runtime target differs from the locked dependency graph.");
+
+        // Isolate the active target. The libraries table and every DLL stay unchanged.
+        void RejectTarget(Action<JsonObject> change)
+        {
+            Reject(deps, p =>
+            {
+                var document = JsonNode.Parse(File.ReadAllBytes(p))!;
+                var name = document["runtimeTarget"]!["name"]!.GetValue<string>();
+                change(document["targets"]![name]!.AsObject());
+                File.WriteAllText(p, document.ToJsonString());
+            }, "Active runtime target differs from the locked dependency graph.");
+        }
+
+        const string yamlKey = "YamlDotNet/18.1.2";
+        RejectTarget(t =>
+        {
+            t.Add("YamlDotNet/18.1.3", t[yamlKey]!.DeepClone());
+            t.Remove(yamlKey);
+        });
+        RejectTarget(t => t.Remove(yamlKey));
+        RejectTarget(t => t.Add("Other/1.0.0", new JsonObject()));
+        RejectTarget(t => t["StrataLint.Engine/1.0.0"]!["dependencies"]!["YamlDotNet"] = "18.1.3");
+        RejectTarget(t => t["StrataLint.Scribe/1.0.0"]!["dependencies"]!.AsObject().Remove("QuestPDF"));
+        RejectTarget(t => t["Jint/4.4.2"]!["dependencies"]!.AsObject().Remove("Acornima"));
+        RejectTarget(t => t[yamlKey]!["runtime"]!.AsObject().Remove("lib/net10.0/YamlDotNet.dll"));
+        RejectTarget(t => t[yamlKey]!["runtime"]!["lib/net10.0/YamlDotNet.dll"]!["fileVersion"] = "18.1.3.0");
+        RejectTarget(t => t["Microsoft.CodeAnalysis.Common/5.0.0"]!["resources"]!
+            ["lib/net9.0/cs/Microsoft.CodeAnalysis.resources.dll"]!["locale"] = "fr");
+        RejectTarget(t => t["QuestPDF/2026.7.1"]!["runtimeTargets"]!
+            ["runtimes/linux-arm64/native/libqpdf.so"]!["rid"] = "linux-x64");
         Reject(project + "/packages.lock.json", p => File.AppendAllText(p, " "),
             $"Content mismatch: {project}/packages.lock.json");
         const string extra = lib + "/Unlisted.dll";
         Reject(extra, p => File.WriteAllText(p, "extra"), $"Unaccounted file: {extra}");
-        Verify(temp.FullName);
-        Console.WriteLine("Scribe notices: rejection and recovery tests passed.");
+        Verify(temp.FullName, assets);
+        // Property order and whitespace in the runtime graph carry no meaning.
+        var manifestPath = Path.Combine(temp.FullName, deps);
+        var reordered = JsonNode.Parse(File.ReadAllBytes(manifestPath))!;
+        var target = reordered["targets"]![framework]!.AsObject();
+        var moved = target[yamlKey]!;
+        target.Remove(yamlKey);
+        target.Insert(0, yamlKey, moved);
+        File.WriteAllText(manifestPath, reordered.ToJsonString());
+        Verify(temp.FullName, assets);
+        Console.WriteLine($"Scribe notices: {rejected} invalid packages rejected. Recovery and reordered JSON passed.");
     }
     finally { temp.Delete(recursive: true); }
 }
