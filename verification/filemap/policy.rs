@@ -21,6 +21,7 @@ pub(crate) fn accessible(regular: bool, shared: bool) -> bool {
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) enum Commit {
     Refuse,
+    Reread,
     Create,
     Replace,
 }
@@ -40,27 +41,33 @@ pub(crate) fn publication_intact(
     bound && staged && (!replacing || (prior && access))
 }
 
-// A missing destination can only be installed with no-replace semantics.
+// A competing rename can drop the previous link count to zero. It can
+// never authorize a reread after a failed integrity check.
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
-    (result == Commit::Create) == (size == expected && stage_links == 1 && !existing),
-    (result == Commit::Replace) == (size == expected && stage_links == 1 &&
-        existing && unchanged && links == 1),
-    (result == Commit::Refuse) == (size != expected || stage_links != 1 ||
-        (existing && (!unchanged || links != 1))),
+    (result == Commit::Create) == (intact && size == expected && stage_links == 1 && !existing),
+    (result == Commit::Replace) == (intact && size == expected && stage_links == 1 &&
+        existing && !superseded && links == 1),
+    (result == Commit::Reread) == (intact && size == expected && stage_links == 1 &&
+        existing && superseded && links <= 1),
+    (result == Commit::Refuse) == (!intact || size != expected || stage_links != 1 ||
+        (existing && (links > 1 || (!superseded && links == 0)))),
 ))]
 pub(crate) fn commit(
     size: u64,
     expected: u64,
     stage_links: u64,
     existing: bool,
-    unchanged: bool,
+    intact: bool,
     links: u64,
+    superseded: bool,
 ) -> Commit {
-    if size != expected || stage_links != 1 {
+    if !intact || size != expected || stage_links != 1 {
         Commit::Refuse
     } else if !existing {
         Commit::Create
-    } else if unchanged && links == 1 {
+    } else if superseded && links <= 1 {
+        Commit::Reread
+    } else if links == 1 {
         Commit::Replace
     } else {
         Commit::Refuse

@@ -675,11 +675,16 @@ fn replacement_never_splits_aliases_or_writes_through_links() {
 #[test]
 fn publishing_requires_a_complete_single_link_stage_and_unchanged_destination() {
     use crate::policy::{commit, Commit::*};
-    assert_eq!(commit(8, 9, 1, false, false, 0), Refuse);
-    assert_eq!(commit(10, 9, 1, true, true, 1), Refuse);
-    assert_eq!(commit(9, 9, 2, false, false, 0), Refuse);
-    assert_eq!(commit(9, 9, 1, true, false, 1), Refuse);
-    assert_eq!(commit(9, 9, 1, true, true, 2), Refuse);
-    assert_eq!(commit(9, 9, 1, true, true, 1), Replace);
-    assert_eq!(commit(9, 9, 1, false, false, 0), Create);
+    assert_eq!(commit(8, 9, 1, false, true, 0, false), Refuse);
+    assert_eq!(commit(10, 9, 1, true, true, 1, false), Refuse);
+    assert_eq!(commit(9, 9, 2, false, true, 0, false), Refuse);
+    assert_eq!(commit(9, 9, 1, true, false, 1, false), Refuse);
+    assert_eq!(commit(9, 9, 1, true, true, 2, false), Refuse);
+    assert_eq!(commit(9, 9, 1, true, true, 1, false), Replace);
+    assert_eq!(commit(9, 9, 1, false, true, 0, false), Create);
+    assert_eq!(commit(9, 9, 1, true, true, 0, true), Reread);
+    assert_eq!(commit(9, 9, 1, true, false, 0, true), Refuse);
+    assert_eq!(commit(9, 9, 1, false, false, 0, false), Refuse);
+    assert_eq!(commit(9, 9, 2, true, true, 0, true), Refuse);
+    assert_eq!(commit(9, 9, 1, true, true, 2, true), Refuse);
 }

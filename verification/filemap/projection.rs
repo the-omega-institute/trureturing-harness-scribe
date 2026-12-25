@@ -4,7 +4,7 @@ use super::{
 };
 use std::{
     fs::{self, File},
-    io::{self, Read},
+    io,
     os::unix::fs::OpenOptionsExt,
     path::Path,
 };
@@ -67,18 +67,15 @@ fn failure(path: &Path, error: io::Error) -> String {
     }
 }
 
-fn snapshot(path: &Path) -> io::Result<(Option<File>, Vec<u8>)> {
+fn snapshot(path: &Path) -> io::Result<Option<publication::Previous>> {
     if !path.is_file() {
-        return Ok((None, Vec::new()));
+        return Ok(None);
     }
-    let mut file = File::options()
+    let file = File::options()
         .read(true)
         .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
         .open(path)?;
-    crate::lock_regular(&file, file.metadata()?.is_file())?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-    Ok((Some(file), bytes))
+    publication::Previous::read(file).map(Some)
 }
 
 pub(super) fn run(root: &Path, check: bool) -> Result<Action, String> {
@@ -86,21 +83,16 @@ pub(super) fn run(root: &Path, check: bool) -> Result<Action, String> {
     let first = render(&m);
     let second = render(&m);
     let path = root.join(OUTPUT);
-    let (prior, current) = snapshot(&path).map_err(|e| failure(&path, e))?;
-    let decision = policy::decide(&first, &second, &current, check);
+    let prior = snapshot(&path).map_err(|e| failure(&path, e))?;
+    let current = prior.as_ref().map_or(&[][..], |old| old.bytes.as_slice());
+    let decision = policy::decide(&first, &second, current, check);
     if matches!(decision, Action::Write) {
         let parent = root.join("Generated");
         fs::create_dir_all(&parent).map_err(|e| failure(&parent, e))?;
-        if !publication::publish(
-            &parent,
-            prior.as_ref().map(|old| (old, current.as_slice())),
-            &first,
-        )
-        .map_err(|e| failure(&path, e))?
-        {
+        if !publication::publish(&parent, prior.as_ref(), &first).map_err(|e| failure(&path, e))? {
             // Another writer won. Accept an identical projection only after a locked read.
-            let (_, latest) = snapshot(&path).map_err(|e| failure(&path, e))?;
-            if crate::bytes::same(&latest, &first) {
+            let latest = snapshot(&path).map_err(|e| failure(&path, e))?;
+            if latest.is_some_and(|winner| crate::bytes::same(&winner.bytes, &first)) {
                 return Ok(Action::Current);
             }
             return Err(format!("{} changed during publication.", path.display()));
