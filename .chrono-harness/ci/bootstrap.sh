@@ -19,16 +19,8 @@ programs=$(jq -er '.tools[].program | select(startswith(".chrono-harness/bin/"))
 [ -n "$programs" ] || { echo "Missing registered host tools." >&2; exit 2; }
 if [ "$#" -eq 0 ] && [ "${GITHUB_ACTIONS:-}" = true ]; then
     mise trust
-    # Verus needs the pinned Rust toolchain. Bind the host programs from its check profile.
-    set -- rust http:verus http:chrono-diagnostics
-    while IFS= read -r program; do
-        name=${program#".chrono-harness/bin/"}
-        case "$name" in */*|""|.|..) echo "Invalid registered tool path: $program" >&2; exit 1 ;; esac
-        set -- "$@" "http:$name"
-    done <<EOF
-$programs
-EOF
-    mise install "$@"
+    # Resolve and verify the same releases as local setup before binding the host tools.
+    sh .chrono-harness/install-tools.sh
 fi
 
 bin=.chrono-harness/bin
