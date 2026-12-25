@@ -124,12 +124,11 @@ impl<'a> Reader<'a> {
     }
 
     fn literal(&mut self, name: &str, value: Value) -> Result<Value> {
-        let start = self.pos;
         for b in name.bytes() {
             if !self.take(b) {
-                let text = String::from_utf8_lossy(&self.bytes[start..]);
+                // The remaining input may include unrelated restore data.
                 return Err(self.error(format_args!(
-                    "'{text}' is an invalid JSON literal. Expected the literal '{name}'."
+                    "Invalid JSON literal. Expected the literal '{name}'."
                 )));
             }
         }
@@ -533,11 +532,21 @@ fn number_and_separator_errors_report_the_offending_byte() {
         (r#"{"a":1, "#,8,"Expected start of a property name or value, but instead reached end of data."),
         (r#"{"a":1,}"#,7,"The JSON object contains a trailing comma at the end which is not supported in this mode. Change the reader options."),
         (r#"{"a":[1 2]}"#,8,"'2' is invalid after a value. Expected either ',', '}', or ']'."),
-        (r#"{"a":tru}"#,8,"'tru}' is an invalid JSON literal. Expected the literal 'true'."),
+        (r#"{"a":tru}"#,8,"Invalid JSON literal. Expected the literal 'true'."),
         (r#"{"a":"\u0Z00"}"#,9,"'Z' is not a hex digit following '\\u' within a JSON string. The string should be correctly escaped."),
         (r#"{}]"#,2,"']' is invalid after a single JSON value. Expected end of data."),
     ] {
         assert_eq!(parse(input.as_bytes()).unwrap_err().to_string(),
             format!("{reason} Path: $ | LineNumber: 0 | BytePositionInLine: {pos}."),"{input}");
+    }
+}
+
+#[test]
+fn malformed_literals_never_echo_unrelated_data() {
+    for (word, expected) in [("trX", "true"), ("faX", "false"), ("nuX", "null")] {
+        let text = format!(r#"{{"a":{word},"later":"UNRELATED_TEST_MARKER"}}"#);
+        let error = parse(text.as_bytes()).unwrap_err().to_string();
+        assert!(!error.contains("UNRELATED_TEST_MARKER"));
+        assert_eq!(error, format!("Invalid JSON literal. Expected the literal '{expected}'. Path: $ | LineNumber: 0 | BytePositionInLine: 7."));
     }
 }
