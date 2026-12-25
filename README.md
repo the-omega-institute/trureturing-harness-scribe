@@ -15,7 +15,24 @@ The C# `resources verify-release --dir DIRECTORY` entry compiles its embedded `v
 
 `tools/Truth.Verify` verifies an unpacked Truth release offline against the caller's SHA-256 identity for the exact SHA256SUMS bytes. Restore and build `tools/Truth.Verify/Truth.Verify.csproj` with the locked dependencies, then run `dotnet tools/Truth.Verify/bin/Release/net10.0/Truth.Verify.dll DIRECTORY sha256:HEX`. The managed reader checks both historical and scheduled manifest schemas, file containment, the source revision and the composition of the graph, export and Lean report. The native Rust verifier checks the five manifest file identities and their digests against SHA256SUMS and against the measured artifacts. Raw Lean report validation hashes a stream. The command reports the verified digest and exits 0 on success. Linux CI tests a published bundle and missing, duplicated and changed artifacts.
 
-Run `bin/trureturing-scribe emit`, `bin/trureturing-scribe release`, or `bin/trureturing-scribe filemap [--check]` from the consuming checkout. The filemap command writes the manifest projection to `Generated/FILEMAP.md`. Pass `--check` to compare the existing Markdown bytes. The release command generates and validates the local ZIP and managed carrier under `Generated/scribe-release`.
+Run `bin/trureturing-scribe emit`, `bin/trureturing-scribe release`, or `bin/trureturing-scribe filemap [--check]` from the consuming checkout. The release command generates and validates the local ZIP and managed carrier under `Generated/scribe-release`.
+
+### FILEMAP projection
+
+From the consumer Git checkout, run `trureturing-scribe filemap` to write `Generated/FILEMAP.md` or `trureturing-scribe filemap --check` to compare bytes without writing. The checkout supplies `global.json`, `Blueprint/`, `Meta/FILEMAP.toml` and the explicitly included sibling manifests. The command reads the v6 registry directly. It retains the registered producer name `FileMapEmitter`. The independent conformance and actor queries use their own installed components.
+
+The source installation builds the locked Rust command with Cargo 1.95.0. It requires the Rust toolchain and access to the locked crates on the first build. An explicit `CARGO_TARGET_DIR` selects the build directory. The default is `verification/filemap/target` in the component. The installed projection runs without a .NET SDK, NuGet, a Scribe document or a Tools checkout.
+
+A current projection exits 0 and leaves the file untouched. A stale or missing projection in check mode exits 1. Invalid arguments, manifest rejections and output failures exit 2. Inspect the first diagnostic, correct the input and rerun the same command. After an interrupted write, regenerate and run `--check`. To roll back, restore the previous component selection with its matching checksum and prerequisites, then verify the same manifest. No manifest conversion is required.
+
+Verus checks the production byte comparison and action, line endings, role name syntax, projection field and mode rules, node formatting, link lines and the three dependency edges. The proofs take parsed fields and joined lists as inputs. Filesystem operations, TOML parsing, glob evaluation, schema traversal, ordering, header formatting and diagnostic mapping remain outside the proofs. Unmapped TOML syntax errors retain the native parser detail.
+
+```sh
+rustup run 1.95.0 cargo test --locked -j2 --manifest-path verification/filemap/Cargo.toml
+rustup run 1.95.0 cargo build --release --locked -j2 --manifest-path verification/filemap/Cargo.toml
+```
+
+### Truth publication
 
 The `actions/admit-truth-publication` action checks the downloaded record before the host uses its publishing credentials. The build's offline verifier supplies the SHA-256 of that exact record. The workflow supplies the report source commit and producer pin independently. The production Rust decision also consumes the protected-dev, repository and workflow-run observations. For a workflow completion event it requires success in the same repository. Scheduled and manual runs use the existing protected-branch conditions. An ineligible record exits 1. Invalid arguments exit 2.
 

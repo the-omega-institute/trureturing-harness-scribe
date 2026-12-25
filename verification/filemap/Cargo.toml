@@ -1,0 +1,17 @@
+[package]
+name = "scribe-filemap"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "scribe-filemap"
+path = "main.rs"
+
+[dependencies]
+toml = { version = "1", features = ["preserve_order"] }
+regex = "1"
+rustix = { version = "1", features = ["fs"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)'] }

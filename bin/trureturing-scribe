@@ -5,16 +5,20 @@ component=$(cd "$(dirname "$0")/.." && pwd -P)
 case "${1:-}" in
   emit)
     exec bash "$component/tools/scripts/scribe.sh" emit ;;
-  filemap|release)
+  filemap)
+    root=$(git rev-parse --show-toplevel)
+    cd "$root"
+    shift
+    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$component/verification/filemap/target}"
+    exec rustup run 1.95.0 cargo run --quiet --release --locked -j2 \
+      --manifest-path "$component/verification/filemap/Cargo.toml" -- "$@" ;;
+  release)
     root=$(git rev-parse --show-toplevel)
     project="$component/tools/StrataLint.Scribe/StrataLint.Scribe.csproj"
     case "$(pwd -P)" in "$root") ;; *) cd "$root" ;; esac
     dotnet restore "$project" --locked-mode
     dotnet build "$project" --no-restore -c Release
     cli="$component/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll"
-    if [[ "$1" == filemap ]]; then
-      exec dotnet "$cli" "$@"
-    fi
     output="$root/Generated/scribe-release"
     rm -rf -- "$output"
     dotnet "$cli" resources release --out "$output"
