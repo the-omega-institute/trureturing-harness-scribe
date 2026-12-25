@@ -3,6 +3,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+mod structure;
+
 /// Compare payload, ordered manifest and independently requested SHA-256 digests.
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
     result == (requested.len() == 64 && actual.len() == 64 &&
@@ -362,11 +364,23 @@ mod native {
         Ok((count, total))
     }
 
+    fn verify_pack(
+        input: &mut impl BufRead,
+        mut reply: impl Write,
+    ) -> Result<(usize, String), Failure> {
+        let (rows, declared) = super::structure::wire::verify(input, &mut reply)?;
+        let (count, total) = verify_reader(input, reply)?;
+        if rows != count || !same_digest(declared.as_bytes(), total.as_bytes()) {
+            return Err((1, "Inconsistent fetch manifest observations".into()));
+        }
+        Ok((count, total))
+    }
+
     fn verify(dll: &str, requested: &str, path: &Path) -> Result<String, Failure> {
         let mut child = Command::new("dotnet")
             .args([dll, "resources", "--fetch-reader", "--pack"])
             .arg(path)
-            .args(["--entry-digests", "--manifest-total"])
+            .arg("--structure")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -377,7 +391,7 @@ mod native {
         // Drain stderr while exchanging names and digests, including long diagnostics
         // before the first frame. Close stdin on every path and reap the reader.
         let (output, response) = std::thread::scope(|scope| {
-            let exchange_thread = scope.spawn(move || verify_reader(&mut stdout, stdin));
+            let exchange_thread = scope.spawn(move || verify_pack(&mut stdout, stdin));
             (child.wait_with_output(), exchange_thread.join())
         });
         let output = output.map_err(io)?;
@@ -600,6 +614,31 @@ mod native {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn structural_observations_must_agree_with_the_later_payload_report() {
+            let hex = |s: &str| s.bytes().map(|b| format!("{b:02X}")).collect::<String>();
+            let a = "a".repeat(64);
+            let b = "b".repeat(64);
+            let prefix = format!(
+                "archive\t{}\nroot\t{}\t{}\t{}\t{}\t{}\nschema\t{}\nversion\t3\nrows\t0\nsyntax\t{}\n",
+                hex("manifest.json"), hex("entries"), hex("version"), hex("schema"),
+                hex("totalSha256"), hex("entryCount"), hex("trureturing.scribe.resource-pack"), hex(&a)
+            );
+            let empty = "required\npresent\n";
+            let one = format!("required\t41\npresent\t41\ndigest\t0\t{a}\t{a}\n");
+            for (count, total, members, accepted) in [
+                (0, &a, empty, true),
+                (0, &b, empty, false),
+                (1, &a, one.as_str(), false),
+            ] {
+                let input = format!(
+                    "{prefix}total\t{total}\t{total}\n{members}payloads\t{count}\t{total}\n"
+                );
+                let result = verify_pack(&mut input.as_bytes(), Vec::new());
+                assert_eq!(result.is_ok(), accepted);
+            }
+        }
 
         #[test]
         fn total_rejection_precedes_membership_and_cannot_be_overridden_by_a_summary() {

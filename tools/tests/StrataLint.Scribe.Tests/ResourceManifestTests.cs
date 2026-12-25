@@ -8,6 +8,78 @@ namespace StrataLint.Scribe.Tests;
 public sealed class ResourceManifestTests
 {
     [Theory]
+    [InlineData("count", "InvalidManifest: Entry count does not match the entry list.")]
+    [InlineData("path 1", "DuplicatePath: Repeated identity: D5/S0/Test/B.scribe.json.")]
+    [InlineData("gid 0", "DuplicateGid: Repeated identity: bad.")]
+    [InlineData("invalid 0", "InvalidManifest: The manifest is not a valid resource pack manifest.")]
+    [InlineData("module 1", "InvalidManifest: A resource GID must identify a formal module.")]
+    [InlineData("gid 2", "Invalid fetch structure response.")]
+    [InlineData("path 01", "Invalid fetch structure response.")]
+    public void StructuralReaderPreservesRowsAndParserResultsUntilRustDecides(string decision, string message)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var file = Path.Combine(dir.FullName, "fixture.zip");
+            var sha256 = new string('0', 64);
+            var rows = new[] {
+                new { path = "a\tb\n", gid = "bad", sha256 },
+                new { path = "D5/S0/Test/B.scribe.json", gid = "D5/S0/Test/B", sha256 },
+            };
+            using (var zip = ZipFile.Open(file, ZipArchiveMode.Create))
+            {
+                using var entry = zip.CreateEntry("manifest.json").Open();
+                JsonSerializer.Serialize(entry, new { schema = ScribeResourcePack.SchemaName,
+                    version = ScribeResourcePack.SemanticVersion, entryCount = -1,
+                    entries = rows, totalSha256 = sha256 });
+            }
+            var output = new StringWriter();
+            var error = new StringWriter();
+            var replies = "ok archive\nok root\nok schema\nok version\nok fields\nok fields\n";
+            Assert.Equal(2, ScribeCli.Run(["resources", "--fetch-reader", "--pack", file, "--structure"],
+                dir.FullName, output, error, new StringReader(replies + decision + "\n")));
+            static string Hex(string s) => Convert.ToHexString(Encoding.UTF8.GetBytes(s));
+            Assert.EndsWith($"rows\t-1\t0\t{Hex(rows[0].gid)}\t{Hex(rows[0].path)}\t{Hex(sha256)}" +
+                $"\t1\t{Hex(rows[1].gid)}\t{Hex(rows[1].path)}\t{Hex(sha256)}\n", output.ToString());
+            Assert.Equal(message + Environment.NewLine, error.ToString());
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("", 2, "Invalid fetch structure response.")]
+    [InlineData("ok archive", 2, "Invalid fetch structure response.")]
+    [InlineData("ok root\n", 2, "Invalid fetch structure response.")]
+    [InlineData("path 1\n", 2, "Invalid fetch structure response.")]
+    [InlineData("path 0\n", 2, "DuplicatePath: Repeated identity: manifest.json.")]
+    [InlineData("ok archive\nbad root\n", 2, "InvalidManifest: Manifest fields must match the schema exactly.")]
+    [InlineData("ok archive\nok root\nbad schema\n", 2, "SchemaMismatch: Unsupported resource pack schema.")]
+    [InlineData("ok archive\nok root\nok schema\nbad version\n", 2, "VersionMismatch: Unsupported resource pack semantic version.")]
+    [InlineData("ok archive\nok root\nok schema\nok version\ncount\n", 2, "InvalidManifest: Entry count does not match the entry list.")]
+    [InlineData("ok archive\nok root\nok schema\nok version\nok rows\nbad syntax\n", 1, "TotalDigestMismatch: Ordered entry list digest differs.")]
+    [InlineData("ok archive\nok root\nok schema\nok version\nok rows\nok syntax\nok total\nok\n", 0, "")]
+    public void StructuralReaderRequiresTheCurrentDecisionBeforeProceeding(string reply, int status, string diagnostic)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "empty.zip");
+            var total = ScribeResourcePack.Write(path, []).TotalSha256;
+            var output = new StringWriter();
+            var error = new StringWriter();
+            Assert.Equal(status, ScribeCli.Run(["resources", "--fetch-reader", "--pack", path, "--structure"],
+                dir.FullName, output, error, new StringReader(reply)));
+            Assert.StartsWith("archive\t6D616E69666573742E6A736F6E\n", output.ToString());
+            Assert.Equal(status == 0 ? "" : diagnostic + Environment.NewLine, error.ToString());
+            if (status == 0)
+                Assert.EndsWith($"total\t{total}\t{total}\nrequired\npresent\npayloads\t0\t{total}\n", output.ToString());
+            else
+                Assert.DoesNotContain("total\t", output.ToString());
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Theory]
     [InlineData(1, 2, "InvalidManifest: Entry count does not match the entry list.")]
     [InlineData(0, 1, "TotalDigestMismatch: Ordered entry list digest differs.")]
     public void InvalidManifestFieldsFailBeforeTheTotalExchange(int count, int status, string message)

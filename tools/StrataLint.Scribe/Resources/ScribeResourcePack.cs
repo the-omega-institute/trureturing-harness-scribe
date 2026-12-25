@@ -93,9 +93,10 @@ public sealed class ScribeResourcePack
     /// <summary>Reads a pack without taking ownership of the caller's stream.</summary>
     public static ScribeResourcePack Open(Stream stream) => Open(stream, null);
 
-    internal static ScribeResourcePack OpenForFetch(string path, TextReader input, TextWriter output,
-        bool entryDigests, bool manifestTotal)
+    internal static ScribeResourcePack OpenForFetch(string path, TextReader input, TextWriter output, FetchProtocol protocol)
     {
+        var entryDigests = protocol != FetchProtocol.Members;
+        var manifestTotal = protocol is FetchProtocol.Total or FetchProtocol.Structure;
         // A reply must include its LF. ReadLine also accepts an interrupted final line.
         string Reply(string kind)
         {
@@ -159,7 +160,8 @@ public sealed class ScribeResourcePack
                     throw Unexpected(paths.ElementAt(index));
             }
             throw new InvalidOperationException("Invalid fetch membership response.");
-        }, entryDigests ? CheckDigest : null, manifestTotal ? CheckTotal : null);
+        }, entryDigests ? CheckDigest : null, manifestTotal ? CheckTotal : null,
+            protocol == FetchProtocol.Structure ? new FetchStructure(output, () => Reply("structure")) : null);
         if (entryDigests && input.Read() != -1)
             throw new InvalidOperationException("Invalid fetch digest response.");
         return pack;
@@ -183,16 +185,18 @@ public sealed class ScribeResourcePack
     internal static ScribeResourcePack Open(Stream stream, NativeArtifactManifest? verifier,
         Action<ScribeResourcePackManifest, IReadOnlyCollection<string>>? checkMembers = null,
         Func<int, string, string, bool>? checkDigest = null,
-        Func<string, string, bool>? checkTotal = null)
+        Func<string, string, bool>? checkTotal = null, FetchStructure? structure = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
         try
         {
             using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
-            RequireUnique(zip.Entries.Select(item => item.FullName), ScribeResourcePackErrorCode.DuplicatePath);
-            var manifestEntry = zip.GetEntry("manifest.json")
-                ?? throw Error(ScribeResourcePackErrorCode.MissingManifest, "The archive has no manifest.json.");
-            var manifest = ScribeResourcePackManifestCodec.Decode(ReadEntry(manifestEntry), checkTotal);
+            if (structure is null)
+                RequireUnique(zip.Entries.Select(item => item.FullName), ScribeResourcePackErrorCode.DuplicatePath);
+            else
+                structure.Archive(zip.Entries);
+            var manifestEntry = zip.GetEntry("manifest.json") ?? throw MissingManifest();
+            var manifest = ScribeResourcePackManifestCodec.Decode(ReadEntry(manifestEntry), checkTotal, structure);
             var physical = zip.Entries.Where(item => item.FullName != "manifest.json")
                 .ToDictionary(item => item.FullName, StringComparer.Ordinal);
             if (verifier is not null)
@@ -266,10 +270,19 @@ public sealed class ScribeResourcePack
 
     public IEnumerable<DocumentDefinition> ReadAll() => Manifest.Entries.Select(entry => Read(entry.Gid));
 
+    internal static ScribeResourcePackException MissingManifest() =>
+        Error(ScribeResourcePackErrorCode.MissingManifest, "The archive has no manifest.json.");
+
+    internal static ScribeResourcePackException NonModule() =>
+        Error(ScribeResourcePackErrorCode.InvalidManifest, "A resource GID must identify a formal module.");
+
+    internal static ScribeResourcePackException Repeated(ScribeResourcePackErrorCode reason, string value) =>
+        Error(reason, $"Repeated identity: {value}.");
+
     internal static string ResourcePath(string gid)
     {
         if (!GidRef.Create(gid).IsFormalModule)
-            throw Error(ScribeResourcePackErrorCode.InvalidManifest, "A resource GID must identify a formal module.");
+            throw NonModule();
         return gid + ".scribe.json";
     }
 
@@ -279,7 +292,7 @@ public sealed class ScribeResourcePack
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var value in values)
-            if (!seen.Add(value)) throw Error(reason, $"Repeated identity: {value}.");
+            if (!seen.Add(value)) throw Repeated(reason, value);
     }
 
     private static void WriteEntry(ZipArchive zip, string path, byte[] bytes)
