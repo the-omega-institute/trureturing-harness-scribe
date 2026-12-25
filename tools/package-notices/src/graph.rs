@@ -1,6 +1,6 @@
 //! Reconstruct both runtime tables without consulting the shipped manifest.
 use crate::decision::{self, Graph, Kind};
-use crate::json::{canonical, load, object, string};
+use crate::json::{canonical, load_manifest, object, string};
 use crate::{assembly, DEPS, LIB};
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Map, Value};
@@ -161,7 +161,7 @@ fn derive(assets: &Value, packages: &Packages, root: &Path) -> Result<(Value, Va
 }
 
 pub fn verify(assets: &Value, packages: &Packages, root: &Path) -> Result<()> {
-    let document = load(root.join(DEPS))?;
+    let document = load_manifest(root.join(DEPS))?;
     let (libraries, targets) = derive(assets, packages, root)?;
     compare(document, libraries, targets)
 }

@@ -1,6 +1,6 @@
 //! Archive smoke tests run the production verifier against disposable copies.
 use crate::graph::{FRAMEWORK, LIBRARIES_ERROR, TARGET_ERROR};
-use crate::{json::load, Inventory, DEPS, LOCK};
+use crate::{json::load_manifest, Inventory, DEPS, LOCK};
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{fs, io::Write, path::Path};
@@ -65,7 +65,7 @@ pub fn exercise(inventory: &Inventory, source: &Path, assets: &Value) -> Result<
         reject(name, &format!("Content mismatch: {name}"))?;
     }
     let manifest = root.join(DEPS);
-    let original = load(&manifest)?;
+    let original = load_manifest(&manifest)?;
     let mut reject_document = |document: Value, reason: &str| -> Result<()> {
         fs::write(&manifest, serde_json::to_vec(&document)?)?;
         reject(DEPS, reason)

@@ -1,7 +1,7 @@
 //! Read the CLI Assembly row and the assembly's file-version attribute.
 //! The Unix SDK uses this attribute, even when a Win32 version resource exists.
 use anyhow::{ensure, Context, Result};
-use cildec::{read_compressed_u32, Metadata, PeImage, Rid, TableId, Token};
+use cildec::{read_compressed_u32, ErrorKind, Metadata, PeImage, Rid, TableId, Token};
 use std::{fs, path::Path};
 
 fn file_parts(text: &str) -> [u16; 4] {
@@ -85,11 +85,13 @@ fn file_version(metadata: &Metadata) -> Result<[u16; 4]> {
     Ok(version)
 }
 
+const SMALL: &str = "Image is too small.";
+const SECTIONS: &str = "Invalid number of sections declared in PE header.";
+const OFFSET: &str = "Image is either too small or contains an invalid byte offset or count.";
+
 // Preserve the SDK diagnostics for the DOS offset, PE signature and
 // header-only COFF inputs when the managed image decoder rejects them.
 fn image_error(bytes: &[u8]) -> &'static str {
-    const SMALL: &str = "Image is too small.";
-    const OFFSET: &str = "Image is either too small or contains an invalid byte offset or count.";
     const ABSENT: &str = "PE image does not have metadata.";
     if bytes.is_empty() {
         return ABSENT;
@@ -122,15 +124,59 @@ fn image_error(bytes: &[u8]) -> &'static str {
     if pe.len() < 24 {
         return SMALL;
     }
+    // The COFF header specifies the size of the optional header and
+    // the number of 40-byte section headers immediately following it.
+    let sections = u16::from_le_bytes([pe[6], pe[7]]) as usize;
+    let size = u16::from_le_bytes([pe[20], pe[21]]) as usize;
+    if pe.len() < 24 + size {
+        return SMALL;
+    }
+    if pe.len() < 24 + size + 40 * sections {
+        return SECTIONS;
+    }
     "Unknown file format."
+}
+
+// A truncated section table can be clamped by the decoder. Diagnose the
+// table before the CLI lookup, and distinguish an empty read at EOF from
+// an attempt to seek past EOF. Only called when decoding has failed.
+fn cli_error(bytes: &[u8], image: &PeImage, error: cildec::Error) -> anyhow::Error {
+    if image_error(bytes) == SECTIONS {
+        return anyhow::anyhow!(SECTIONS);
+    }
+    match error.kind {
+        ErrorKind::Truncated => anyhow::anyhow!(SMALL),
+        ErrorKind::OutOfRange => {
+            let rva = image.data_directory(cildec::pe::CLI_HEADER_DIRECTORY).rva;
+            let at_end = image.sections().iter().any(|s| {
+                s.contains_rva(rva)
+                    && u64::from(s.pointer_to_raw_data) + u64::from(rva - s.virtual_address)
+                        == bytes.len() as u64
+            });
+            anyhow::anyhow!(if at_end { SMALL } else { OFFSET })
+        }
+        _ => error.into(),
+    }
+}
+
+fn metadata_error(error: cildec::Error) -> anyhow::Error {
+    match error.kind {
+        ErrorKind::Truncated | ErrorKind::OutOfRange => anyhow::anyhow!("Read out of bounds."),
+        _ => anyhow::anyhow!("Invalid assembly metadata."),
+    }
 }
 
 fn decode(bytes: &[u8]) -> Result<(String, String)> {
     let image = PeImage::parse(bytes).with_context(|| image_error(bytes))?;
-    let directory = image.cli_header()?.metadata;
-    let root = image.rva_slice(directory.rva, directory.size as usize)?;
+    let directory = image
+        .cli_header()
+        .map_err(|error| cli_error(bytes, &image, error))?
+        .metadata;
+    let root = image
+        .rva_slice(directory.rva, directory.size as usize)
+        .context("Invalid metadata section span.")?;
     ensure!(root.starts_with(b"BSJB"), "Invalid COR20 header signature.");
-    let metadata = Metadata::parse(root).context("Invalid assembly metadata.")?;
+    let metadata = Metadata::parse(root).map_err(metadata_error)?;
     let tables = metadata.tables();
     ensure!(
         tables.row_count(TableId::Assembly) == 1,
@@ -138,7 +184,11 @@ fn decode(bytes: &[u8]) -> Result<(String, String)> {
     );
     let row = tables.assembly(1)?;
     ensure!(
-        !metadata.strings().str(row.name)?.is_empty(),
+        !metadata
+            .strings()
+            .str(row.name)
+            .map_err(metadata_error)?
+            .is_empty(),
         "Missing assembly name."
     );
     let assembly = format!(
@@ -183,4 +233,45 @@ fn file_version_is_optional_and_uses_lossy_utf8() {
     );
     assert_eq!(attribute(sig, b"\x01\x00\x111.0.0.0"), None);
     assert_eq!(attribute(&[0x20, 1, 1, 2], b"\x01\x00\x071.2.3.4"), None);
+}
+
+#[test]
+fn truncation_reports_the_first_incomplete_image_region() {
+    // Minimal PE32 headers with one section at RVA 0x2000. The CLI header
+    // starts eight bytes into the section and points to a 64-byte metadata root.
+    let mut image = vec![0u8; 656];
+    image[..2].copy_from_slice(b"MZ");
+    image[60] = 128;
+    image[128..132].copy_from_slice(b"PE\0\0");
+    image[134] = 1;
+    image[148] = 224;
+    image[152..154].copy_from_slice(&0x10bu16.to_le_bytes());
+    image[244] = 16;
+    image[360..364].copy_from_slice(&0x2008u32.to_le_bytes());
+    image[364] = 72;
+    image[384] = 144;
+    image[388..392].copy_from_slice(&0x2000u32.to_le_bytes());
+    image[392] = 144;
+    image[396..400].copy_from_slice(&512u32.to_le_bytes());
+    image[520] = 72;
+    image[528..532].copy_from_slice(&0x2050u32.to_le_bytes());
+    image[532] = 64;
+    image[592..596].copy_from_slice(b"BSJB");
+    image[604..608].copy_from_slice(&u32::MAX.to_le_bytes());
+    for (length, expected) in [
+        (152, SMALL),
+        (376, SECTIONS),
+        (512, OFFSET),
+        (520, SMALL),
+        (591, SMALL),
+        (592, "Invalid metadata section span."),
+        (624, "Invalid metadata section span."),
+        (656, "Read out of bounds."),
+    ] {
+        assert_eq!(
+            decode(&image[..length]).unwrap_err().to_string(),
+            expected,
+            "len={length}"
+        );
+    }
 }

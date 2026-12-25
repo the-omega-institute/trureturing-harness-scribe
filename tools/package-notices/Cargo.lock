@@ -230,7 +230,6 @@ dependencies = [
  "anyhow",
  "cildec",
  "roxmltree",
- "serde",
  "serde_json",
  "sha2",
  "tempfile",

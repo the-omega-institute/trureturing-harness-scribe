@@ -36,7 +36,7 @@ the archive. The installed fetch smoke test runs separately. See the
 | `src/nuget.rs` | Scribe lock, single SDK package folder, target assets, signed ZIPs, nuspecs and Rust notices | Staged index, licenses, files and runtime hashes |
 | `src/main.rs` | Five DLL/PDB pairs, runtime config, dependency file, architecture text files, fetch, notices and NuGet payloads | Check paths, regular files, pins and extras before graph validation |
 | `src/assembly.rs` | Referenced DLL Assembly row and the System.Reflection file version attribute | Project and package runtime versions |
-| `src/json.rs` | UTF-8 JSON, unique decoded keys and recursively sorted object serialization | Restore inputs and graph comparison |
+| `src/json.rs` | JSON byte stream, unique decoded keys, arbitrary-precision numbers and recursively sorted object serialization | Restore inputs and graph comparison |
 | `src/graph.rs` | Entry project, project references, runtime rows and resolved edges, resource locales, native targets with SDK zero file version | Independent active target and libraries tables |
 | `src/decision.rs`, `verification/bytes.rs` | Byte strings, ordered file observations and canonical JSON | Production selection, membership, comparison and rejection |
 | `src/rejection.rs` | Verified files copied to a temporary directory | Extracted archive rejection and recovery checks |
@@ -58,18 +58,30 @@ The runtime package set comparison uses sorted versioned keys. Dependency
 references select the restored version by ID and omit build-only rows.
 The published JSON supplies neither expected table.
 
-The byte reader rejects a UTF-8 BOM and counts nested objects and arrays
-across the entire document up to the SDK limit of 64. File checks compare
-the observed prefix before returning a later read error. Extra files are
-visited breadth first in directory enumeration order. Assembly identity is
-required. The Unix file version comes from an optional attribute and defaults
-to zero when no usable version is present. Rust tests and comparisons with
-the SDK exercise these acquisition rules.
+The byte reader checks syntax in input order, including escapes and the
+combined object and array depth limit of 64. Positions count bytes from
+the start of each line. A UTF-8 BOM is invalid. The reader records the
+first duplicate decoded name in each object as it closes. Syntax errors
+inside the root take priority over name errors. Name errors take priority
+over trailing data. Numbers use `serde_json` with `arbitrary_precision`.
+No floating-point conversion is needed to accept a numeric token.
+
+The manifest reader retains `runtimeTarget`, `libraries` and `targets` for
+comparison and for mutations on disposable test copies. Other top-level
+values undergo the same syntax, depth and key checks. Their string contents
+need no Unicode conversion. Selected strings must decode to Unicode.
+The checker leaves the supplied dependency manifest untouched.
+
+File checks compare the observed prefix before returning a later read error.
+Extra files are visited breadth first in directory enumeration order.
+Assembly identity is required. The Unix file version comes from an optional
+attribute and defaults to zero when no usable version is present. Rust tests
+and comparisons with the SDK exercise these acquisition rules.
 
 The proofs assume faithful input acquisition and encoding. These include
 filesystem observations in an exclusive staging directory, SDK restore and
 publish, SHA-256 (`sha2`), ZIP decompression (`zip`), nuspec XML (`roxmltree`),
-JSON decoding and serialization (`serde`, `serde_json`), PE and CLI decoding
+JSON syntax, name validation and encoding (`json.rs`, `serde_json`), PE and CLI decoding
 (`cildec`), attribute interpretation, path mapping, graph construction and
 temporary file replacement (`tempfile`). The verifier checks archive bytes
 against reviewed hashes. It does not authenticate NuGet signatures itself.
