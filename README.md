@@ -43,9 +43,16 @@ Run these commands from the corresponding checkout after the locked restore abov
 
 ```sh
 rust_docs="$(rustup run 1.95.0 rustc --print sysroot)/share/doc/rust"
-dotnet run --file tools/package-notices/PackageNotices.cs -- check "$PACKAGE_ROOT" "$rust_docs"
+export CARGO_HOME="$PWD/tools/package-notices/obj/cargo-home"
+export CARGO_TARGET_DIR="$PWD/tools/package-notices/obj/target"
+manifest=tools/package-notices/Cargo.toml
+rustup run 1.95.0 cargo metadata --locked --format-version 1 --manifest-path "$manifest" | jq -e '.target_directory == env.CARGO_TARGET_DIR'
+rustup run 1.95.0 cargo build --locked --release --manifest-path "$manifest"
+"$CARGO_TARGET_DIR/release/package-notices" check "$PACKAGE_ROOT" "$rust_docs"
 ```
+
+The [native packaging checker](.chrono-harness/verification/package-notices.md) runs on Linux and macOS. It reads the published CLI metadata as bytes. It needs the local locked restore, the Rust 1.95.0 notices and a private package directory with no concurrent writers. It returns 0 on success, 1 for a verification or I/O failure and 2 for incorrect arguments. After an interrupted stage, start with a fresh Git archive and publish directory.
 
 During packaging, `stage` adds the index and notices from the restored NuGet archives and the compiler distribution to the Git archive after publish. The workflow uses `test` on the unpacked result before upload. It runs the same checks as `check` and exercises rejection and recovery on a temporary copy. The checks compare the published dependency versions and hashes with the lock, verify the third-party files against the reviewed NuGet archives, and reject unexpected files in `lib`, `libexec` and the notices directory. The active target and the complete `libraries` table in `StrataLint.Scribe.deps.json` must match the same graph derived from the locked restore and DLL metadata. Every project and package needs one matching versioned record with the expected type, servicing flag and hash. Package records also bind the package and hash paths. The checks cover package and project keys, resolved dependency versions, runtime assemblies, localized resources and platform assets even when the `libraries` table and files are unchanged. First-party outputs are checked for presence and exercised separately by the installed smoke test. The fetch command has no dependency on the packaging check.
 
-For a dependency update, review the actual published files, including direct copies and satellite assemblies. Compare the locked restore to the original signed NuGet archive, update the version and archive SHA-256 in `PackageNotices.cs`, and refresh the source licenses and their hashes from the repository commit in the nuspec. Preserve original bytes. Use a new release tag and install or roll back the complete platform archive with its matching digest.
+For a dependency update, review the actual published files, including direct copies and satellite assemblies. Compare the locked restore to the original signed NuGet archive, update the version and archive SHA-256 in [the package pins](tools/package-notices/src/pins.rs), and refresh the source licenses and their hashes from the repository commit in the nuspec. Preserve original bytes. Use a new release tag and install or roll back the complete platform archive with its matching digest.
