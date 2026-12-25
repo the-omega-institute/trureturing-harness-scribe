@@ -161,8 +161,52 @@ fn derive(assets: &Value, packages: &Packages, root: &Path) -> Result<(Value, Va
 }
 
 pub fn verify(assets: &Value, packages: &Packages, root: &Path) -> Result<()> {
-    let mut document = load(root.join(DEPS))?;
+    let document = load(root.join(DEPS))?;
     let (libraries, targets) = derive(assets, packages, root)?;
+    compare(document, libraries, targets)
+}
+
+fn unexpected(expected: &str, value: &Value) -> anyhow::Error {
+    let actual = match value {
+        Value::Null => "Null",
+        Value::Bool(true) => "True",
+        Value::Bool(false) => "False",
+        Value::Number(_) => "Number",
+        Value::String(_) => "String",
+        Value::Array(_) => "Array",
+        Value::Object(_) => "Object",
+    };
+    anyhow::anyhow!("The requested operation requires an element of type '{expected}', but the target element has type '{actual}'.")
+}
+
+fn field<'a>(value: &'a Value, name: &str) -> Result<&'a Value> {
+    value
+        .as_object()
+        .ok_or_else(|| unexpected("Object", value))?
+        .get(name)
+        .context("The given key was not present in the dictionary.")
+}
+
+// Only refine the diagnostic after the verified comparison selects Target.
+// The SDK short-circuits before reading targets when the framework differs.
+fn target_error(document: &Value) -> Result<()> {
+    let name = field(field(document, "runtimeTarget")?, "name")?;
+    if !name.is_string() && !name.is_null() {
+        return Err(unexpected("String", name));
+    }
+    if name == FRAMEWORK {
+        let targets = field(document, "targets")?;
+        if !targets.is_object() {
+            return Err(unexpected("Object", targets));
+        }
+    }
+    bail!("{TARGET_ERROR}")
+}
+
+fn compare(mut document: Value, libraries: Value, targets: Value) -> Result<()> {
+    if !document.is_object() {
+        return Err(unexpected("Object", &document));
+    }
     let name = document["runtimeTarget"]["name"]
         .as_str()
         .unwrap_or_default()
@@ -184,7 +228,7 @@ pub fn verify(assets: &Value, packages: &Packages, root: &Path) -> Result<()> {
         &canonical(active)?,
     ) {
         Graph::Libraries => bail!("{LIBRARIES_ERROR}"),
-        Graph::Target => bail!("{TARGET_ERROR}"),
+        Graph::Target => target_error(&document),
         Graph::Accepted => Ok(()),
     }
 }
@@ -203,5 +247,53 @@ fn resolves_only_selected_versions_and_requires_the_whole_package_set() -> Resul
         json!({"dependencies":{"Pkg":"3","App":"2"}})
     );
     assert!(Runtime::select(&assets, &Packages::new()).is_err());
+    Ok(())
+}
+
+#[test]
+fn malformed_target_diagnostics_respect_library_and_framework_priority() {
+    let missing = "The given key was not present in the dictionary.";
+    for (document, expected) in [
+        (json!({}), LIBRARIES_ERROR),
+        (json!({"libraries":{}}), missing),
+        (json!({"libraries":{},"runtimeTarget":{}}), missing),
+        (json!({"libraries":{},"runtimeTarget":{"name":FRAMEWORK}}), missing),
+        (json!({"libraries":{},"runtimeTarget":{"name":42}}), "The requested operation requires an element of type 'String', but the target element has type 'Number'."),
+        (json!({"libraries":{},"runtimeTarget":{"name":"unavailable"}}), TARGET_ERROR),
+        (json!({"libraries":{},"runtimeTarget":{"name":null}}), TARGET_ERROR),
+        (json!({"libraries":{},"runtimeTarget":{"name":FRAMEWORK},"targets":{}}), TARGET_ERROR),
+    ] {
+        assert_eq!(compare(document,json!({}),json!({})).unwrap_err().to_string(),expected);
+    }
+}
+
+#[test]
+fn assembly_read_precedes_library_and_target_comparison() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(LIB))?;
+    std::fs::write(root.join(LIB).join("Engine.dll"), b"MZ")?;
+    let assets = json!({
+        "targets":{"net10.0":{"Engine/1":{"type":"project","runtime":{"bin/Engine.dll":{}}}}},
+        "project":{
+            "version":"1",
+            "frameworks":{"net10.0":{"dependencies":{}}},
+            "restore":{"frameworks":{"net10.0":{"projectReferences":{}}}}
+        }
+    });
+    let libraries = json!({
+        "StrataLint.Scribe/1":library("StrataLint.Scribe/1", None),
+        "Engine/1":library("Engine/1", None)
+    });
+    for shipped in [json!({}), libraries] {
+        let doc = json!({"libraries":shipped, "runtimeTarget":{"name":FRAMEWORK}, "targets":{}});
+        std::fs::write(root.join(DEPS), serde_json::to_vec(&doc)?)?;
+        assert_eq!(
+            verify(&assets, &Packages::new(), root)
+                .unwrap_err()
+                .to_string(),
+            "Image is either too small or contains an invalid byte offset or count."
+        );
+    }
     Ok(())
 }

@@ -84,3 +84,46 @@ fn library_errors_precede_target_errors() {
     assert_eq!(graph(b"a", b"a", framework, b"1", b"2"), Graph::Target);
     assert_eq!(graph(b"a", b"a", framework, b"1", b"1"), Graph::Accepted);
 }
+
+#[test]
+fn later_permission_failure_cannot_mask_an_earlier_file_error() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let mut inventory = Inventory::default();
+    inventory.notice("first", b"first".to_vec())?;
+    inventory.notice("second", b"second".to_vec())?;
+    inventory.stage(root)?;
+    let first = root.join(NOTICES).join("first");
+    fs::set_permissions(
+        root.join(NOTICES).join("second"),
+        fs::Permissions::from_mode(0o000),
+    )?;
+    fs::remove_file(&first)?;
+    for reason in ["Missing regular file", "Content mismatch"] {
+        assert_eq!(
+            inventory
+                .verify(root, &Value::Null)
+                .unwrap_err()
+                .to_string(),
+            format!("{reason}: {NOTICES}/first")
+        );
+        fs::write(&first, b"changed")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn parent_extras_precede_descendants() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    fs::create_dir_all(temp.path().join(LIB))?;
+    fs::write(temp.path().join(LIB).join("aa.tmp"), b"")?;
+    fs::write(temp.path().join("lib/zz.tmp"), b"")?;
+    assert_eq!(
+        reject_extras(temp.path(), "lib", &[])
+            .unwrap_err()
+            .to_string(),
+        "Unaccounted file: lib/zz.tmp"
+    );
+    Ok(())
+}

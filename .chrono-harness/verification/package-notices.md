@@ -58,6 +58,14 @@ The runtime package set comparison uses sorted versioned keys. Dependency
 references select the restored version by ID and omit build-only rows.
 The published JSON supplies neither expected table.
 
+The byte reader rejects a UTF-8 BOM and counts nested objects and arrays
+across the entire document up to the SDK limit of 64. File checks compare
+the observed prefix before returning a later read error. Extra files are
+visited breadth first in directory enumeration order. Assembly identity is
+required. The Unix file version comes from an optional attribute and defaults
+to zero when no usable version is present. Rust tests and comparisons with
+the SDK exercise these acquisition rules.
+
 The proofs assume faithful input acquisition and encoding. These include
 filesystem observations in an exclusive staging directory, SDK restore and
 publish, SHA-256 (`sha2`), ZIP decompression (`zip`), nuspec XML (`roxmltree`),

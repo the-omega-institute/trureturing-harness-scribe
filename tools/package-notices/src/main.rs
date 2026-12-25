@@ -161,7 +161,9 @@ impl Inventory {
 
     fn verify(&self, root: &Path, assets: &Value) -> Result<()> {
         let mut observations = Vec::new();
-        for (name, pin) in &self.files {
+        // A read error ends the observable prefix. Resolve any earlier
+        // missing file or digest mismatch before reporting that error.
+        let acquired = self.files.iter().try_for_each(|(name, pin)| -> Result<()> {
             let present = regular(root, name, false)?;
             let hash = if present && pin.is_some() {
                 hash_file(&root.join(name))?
@@ -169,7 +171,8 @@ impl Inventory {
                 String::new()
             };
             observations.push((present, hash));
-        }
+            Ok(())
+        });
         let rows: Vec<_> = self
             .files
             .iter()
@@ -181,12 +184,14 @@ impl Inventory {
             })
             .collect();
         let first = decision::first_error(&rows);
-        if let Some((name, _)) = self.files.get(first) {
-            if !rows[first].regular {
+        if let Some(row) = rows.get(first) {
+            let name = &self.files[first].0;
+            if !row.regular {
                 bail!("Missing regular file: {name}");
             }
             bail!("Content mismatch: {name}");
         }
+        acquired?;
         let names: Vec<_> = self.files.iter().map(|(name, _)| name.as_bytes()).collect();
         for folder in ["lib", "libexec", NOTICES] {
             reject_extras(root, folder, &names)?;
@@ -196,18 +201,21 @@ impl Inventory {
 }
 
 fn reject_extras(root: &Path, folder: &str, expected: &[&[u8]]) -> Result<()> {
-    let mut entries = fs::read_dir(root.join(folder))?.collect::<io::Result<Vec<_>>>()?;
-    entries.sort_by_key(|entry| entry.file_name());
-    for entry in entries {
-        let file = entry.file_name();
-        let name = format!(
-            "{folder}/{}",
-            file.to_str().context("Invalid package filename.")?
-        );
-        if entry.file_type()?.is_dir() {
-            reject_extras(root, &name, expected)?;
-        } else if decision::lookup(expected, name.as_bytes()) == expected.len() {
-            bail!("Unaccounted file: {name}");
+    // Directory.EnumerateFiles queues subdirectories in enumeration order.
+    let mut pending = std::collections::VecDeque::from([folder.to_owned()]);
+    while let Some(folder) = pending.pop_front() {
+        for entry in fs::read_dir(root.join(&folder))? {
+            let entry = entry?;
+            let file = entry.file_name();
+            let name = format!(
+                "{folder}/{}",
+                file.to_str().context("Invalid package filename.")?
+            );
+            if entry.file_type()?.is_dir() {
+                pending.push_back(name);
+            } else if decision::lookup(expected, name.as_bytes()) == expected.len() {
+                bail!("Unaccounted file: {name}");
+            }
         }
     }
     Ok(())
