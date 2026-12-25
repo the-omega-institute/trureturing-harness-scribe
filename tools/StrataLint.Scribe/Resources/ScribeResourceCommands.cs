@@ -7,7 +7,7 @@ internal static class ScribeResourceCommands
         + " | resources verify-release --dir <directory> [--total-sha256 <digest>]";
 
     internal static int Run(IReadOnlyList<string> arguments, string workingDirectory,
-        Func<string> repositoryRoot, TextWriter output, TextWriter error)
+        Func<string> repositoryRoot, TextWriter output, TextWriter error, TextReader? input = null)
     {
         if (arguments is ["resources", "--filemap-reader"])
         {
@@ -18,8 +18,17 @@ internal static class ScribeResourceCommands
         if (arguments.Count > 1 && arguments[1] is "release" or "verify-release")
             return ScribeReleaseCommands.Run(arguments, workingDirectory, repositoryRoot, output, error);
 
-        if (arguments.Count != 4
-            || arguments[1] is not ("pack" or "verify")
+        // Request each protocol explicitly so incompatible readers exit before
+        // the parent waits for a frame they cannot produce.
+        var protocol = arguments switch
+        {
+            ["resources", "--fetch-reader", "--pack", _, "--structure"] => FetchProtocol.Structure,
+            ["resources", "--fetch-reader", "--pack", _, "--entry-digests", "--manifest-total"] => FetchProtocol.Total,
+            ["resources", "--fetch-reader", "--pack", _, "--entry-digests"] => FetchProtocol.Entries,
+            _ => FetchProtocol.Members,
+        };
+        if ((protocol == FetchProtocol.Members && arguments.Count != 4)
+            || arguments[1] is not ("pack" or "verify" or "--fetch-reader")
             || arguments[2] != (arguments[1] == "pack" ? "--out" : "--pack")
             || string.IsNullOrWhiteSpace(arguments[3]))
         {
@@ -45,7 +54,10 @@ internal static class ScribeResourceCommands
                 return 0;
             }
 
-            var pack = ScribeResourcePack.Open(path);
+            var fetchReader = arguments[1] == "--fetch-reader";
+            var pack = fetchReader
+                ? ScribeResourcePack.OpenForFetch(path, input ?? Console.In, output, protocol)
+                : ScribeResourcePack.Open(path);
             foreach (var entry in pack.Manifest.Entries)
             {
                 try
@@ -58,8 +70,12 @@ internal static class ScribeResourceCommands
                     return 1;
                 }
             }
-            output.WriteLine(FormattableString.Invariant(
-                $"resources verify: entries={pack.Manifest.EntryCount} totalSha256={pack.Manifest.TotalSha256}"));
+            // The fetch parent owns the decisions requested over the pipe.
+            if (fetchReader)
+                output.Write(FormattableString.Invariant($"payloads\t{pack.Manifest.EntryCount}\t{pack.Manifest.TotalSha256}\n"));
+            else
+                output.WriteLine(FormattableString.Invariant(
+                    $"resources verify: entries={pack.Manifest.EntryCount} totalSha256={pack.Manifest.TotalSha256}"));
             return 0;
         }
         catch (ScribeResourcePackException exception) when (exception.ReasonCode is

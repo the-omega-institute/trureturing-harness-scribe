@@ -18,7 +18,9 @@ else
   root=$(git rev-parse --show-toplevel)
   cd "$root"
 fi
-if [[ ! -d "$component/lib/scribe" ]]; then
+if [[ -d "$component/lib/scribe" ]]; then
+  exec "$component/libexec/resource-fetch" "$mode" "$dll" "$@"
+else
   dll="$component/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll"
   if [[ $mode == filemap-actors ]]; then
     if ! build_log=$(

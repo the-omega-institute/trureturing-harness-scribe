@@ -4,7 +4,17 @@ permissions:
   contents: read
 jobs:
   renderer:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux-x86_64
+          - runner: ubuntu-24.04-arm
+            platform: linux-aarch64
+          - runner: macos-15
+            platform: macos-aarch64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -19,6 +29,16 @@ jobs:
         run: |
           rustup run 1.95.0 rustc --edition=2021 --crate-name resource_fetch verification/resource-fetch.rs -o "$RUNNER_TEMP/resource-fetch"
           python3 tests/resource_fetch.py "$RUNNER_TEMP/resource-fetch" "$PWD/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll"
+      - name: Build and test the native package checker
+        run: |
+          set -eo pipefail
+          export CARGO_HOME="$RUNNER_TEMP/notices-cargo"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/notices-target"
+          manifest=tools/package-notices/Cargo.toml
+          rustup run 1.95.0 cargo metadata --locked --format-version 1 --manifest-path "$manifest" | jq -e '.target_directory == env.CARGO_TARGET_DIR'
+          rustup run 1.95.0 cargo test --locked --release --manifest-path "$manifest"
+          rustup run 1.95.0 cargo build --locked --release --manifest-path "$manifest"
+          echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
       - name: Package and exercise the installed fetch outside the source checkout
         run: |
           name=trureturing-scribe-fetch
@@ -26,15 +46,21 @@ jobs:
           mkdir -p "$stage" "$RUNNER_TEMP/offline"
           git archive --prefix="$name/" HEAD | tar -x -C "$stage"
           dotnet publish tools/StrataLint.Scribe/StrataLint.Scribe.csproj --no-restore -c Release --no-self-contained -p:UseAppHost=false -o "$stage/$name/lib/scribe"
-          tar -C "$stage" -czf "$RUNNER_TEMP/$name.tar.gz" "$name"
+          mkdir -p "$stage/$name/libexec"
+          install -m 755 "$RUNNER_TEMP/resource-fetch" "$stage/$name/libexec/resource-fetch"
+          rust_docs="$(rustup run 1.95.0 rustc --print sysroot)/share/doc/rust"
+          "$CARGO_TARGET_DIR/release/package-notices" stage "$stage/$name" "$rust_docs"
+          tar -C "$stage" -czf "$RUNNER_TEMP/$name-${{ matrix.platform }}.tar.gz" "$name"
+          tar -C "$RUNNER_TEMP/offline" -xzf "$RUNNER_TEMP/$name-${{ matrix.platform }}.tar.gz"
+          "$CARGO_TARGET_DIR/release/package-notices" test "$RUNNER_TEMP/offline/$name" "$rust_docs"
           cd "$RUNNER_TEMP/offline"
-          tar -xzf "$RUNNER_TEMP/$name.tar.gz"
           export NUGET_PACKAGES="$RUNNER_TEMP/empty-package-cache"
+          export RUSTUP_HOME="$RUNNER_TEMP/empty-rustup"
           actual=$("$PWD/$name/bin/$name" --filemap-actors)
           test "$actual" = '{"producer":"trureturing-scribe-fetch","packVerifier":"StrataLint.Scribe.ScribeResourceCommands"}'
-          python3 "$GITHUB_WORKSPACE/tests/resource_fetch.py" "$RUNNER_TEMP/resource-fetch" "$PWD/$name/lib/scribe/StrataLint.Scribe.dll"
+          python3 "$GITHUB_WORKSPACE/tests/resource_fetch.py" "$PWD/$name/libexec/resource-fetch" "$PWD/$name/lib/scribe/StrataLint.Scribe.dll"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: scribe-fetch-package
-          path: ${{ runner.temp }}/trureturing-scribe-fetch.tar.gz
+          name: scribe-fetch-package-${{ matrix.platform }}
+          path: ${{ runner.temp }}/trureturing-scribe-fetch-${{ matrix.platform }}.tar.gz
           if-no-files-found: error
