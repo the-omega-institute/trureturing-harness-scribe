@@ -3,13 +3,24 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+mod bytes;
 mod structure;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    spec fn digest(value: &[u8]) -> bool {
+        value.len() == 64 && forall|i: int| 0 <= i < 64 ==>
+            (48 <= #[trigger] value[i] <= 57 || 97 <= value[i] <= 102)
+    }
+
+    spec fn matching_digest(left: &[u8], right: &[u8]) -> bool {
+        left@ == right@ && digest(left)
+    }
+}
 
 /// Compare payload, ordered manifest and independently requested SHA-256 digests.
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
-    result == (requested.len() == 64 && actual.len() == 64 &&
-        forall|i: int| 0 <= i < 64 ==> (#[trigger] requested[i]) == actual[i] &&
-            ((48 <= requested[i] <= 57) || (97 <= requested[i] <= 102))),
+    result == matching_digest(requested, actual),
 ))]
 fn same_digest(requested: &[u8], actual: &[u8]) -> bool {
     if requested.len() != 64 || actual.len() != 64 {
@@ -29,25 +40,115 @@ fn same_digest(requested: &[u8], actual: &[u8]) -> bool {
         }
         i += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(requested@ =~= actual@); }
     true
 }
 
-/// A digest pair can authorize only the next entry in manifest order.
+// Each observation belongs to a different stage of one reader exchange.
+struct Observation<'a> {
+    count: usize,
+    total: &'a [u8],
+}
+
+#[cfg_attr(test, derive(Debug, PartialEq))]
+enum Agreement {
+    BadSummary,
+    InconsistentStructure,
+    Accepted,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    spec fn agrees(left: &Observation, right: &Observation) -> bool {
+        left.count == right.count && matching_digest(left.total, right.total)
+    }
+
+    spec fn reported(reader: &Observation, summary: Option<&Observation>) -> bool {
+        match summary {
+            Some(report) => agrees(reader, report),
+            None => false,
+        }
+    }
+}
+
+// The payload report must match the required names, physical members,
+// acknowledged digests and verified total before reconciling structure.
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
-    result == (slot == next && declared.len() == 64 && observed.len() == 64 &&
-        forall|i: int| 0 <= i < 64 ==> (#[trigger] declared[i]) == observed[i] &&
-            ((48 <= declared[i] <= 57) || (97 <= declared[i] <= 102))),
+    (result == Agreement::BadSummary) ==
+        (present != reader.count || digests != reader.count || !reported(reader, summary)),
+    (result == Agreement::InconsistentStructure) ==
+        (present == reader.count && digests == reader.count && reported(reader, summary)
+            && !agrees(structure, reader)),
+    (result == Agreement::Accepted) ==
+        (present == reader.count && digests == reader.count && reported(reader, summary)
+            && agrees(structure, reader)),
 ))]
-fn entry_matches(next: usize, slot: usize, declared: &[u8], observed: &[u8]) -> bool {
-    slot == next && same_digest(declared, observed)
+fn reconcile(
+    structure: &Observation,
+    reader: &Observation,
+    present: usize,
+    digests: usize,
+    summary: Option<&Observation>,
+) -> Agreement {
+    let Some(summary) = summary else {
+        return Agreement::BadSummary;
+    };
+    if present != reader.count
+        || digests != reader.count
+        || summary.count != reader.count
+        || !same_digest(reader.total, summary.total)
+    {
+        Agreement::BadSummary
+    } else if structure.count != reader.count || !same_digest(structure.total, reader.total) {
+        Agreement::InconsistentStructure
+    } else {
+        Agreement::Accepted
+    }
+}
+
+enum DigestPair {
+    Invalid,
+    Mismatch,
+    Match,
+}
+
+// Only two well-formed values at the expected slot can elicit a mismatch
+// reply. An invalid frame closes the pipe without replying.
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    (result == DigestPair::Invalid) == (!digest(declared) || !digest(observed)),
+    (result == DigestPair::Mismatch) ==
+        (digest(declared) && digest(observed) && declared@ != observed@),
+    (result == DigestPair::Match) == matching_digest(declared, observed),
+))]
+fn digest_pair(declared: &[u8], observed: &[u8]) -> DigestPair {
+    if same_digest(declared, observed) {
+        DigestPair::Match
+    } else if same_digest(declared, declared) && same_digest(observed, observed) {
+        DigestPair::Mismatch
+    } else {
+        DigestPair::Invalid
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    (result == DigestPair::Invalid) == (slot != next || !digest(declared) || !digest(observed)),
+    (result == DigestPair::Mismatch) ==
+        (slot == next && digest(declared) && digest(observed) && declared@ != observed@),
+    (result == DigestPair::Match) == (slot == next && matching_digest(declared, observed)),
+))]
+fn entry_pair(next: usize, slot: usize, declared: &[u8], observed: &[u8]) -> DigestPair {
+    if next == slot {
+        digest_pair(declared, observed)
+    } else {
+        DigestPair::Invalid
+    }
 }
 
 /// Only a successful install paired with this request's verified summary
 /// can succeed. A failing transport can preserve a verifier's rejection.
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
-    (result == 0) == (installed && rejection == 0 && requested.len() == 64 && observed.len() == 64 &&
-        forall|i: int| 0 <= i < 64 ==> (#[trigger] requested[i]) == observed[i] &&
-            ((48 <= requested[i] <= 57) || (97 <= requested[i] <= 102))),
+    (result == 0) == (installed && rejection == 0 && matching_digest(requested, observed)),
     !installed && rejection != 0 ==> result == rejection,
     !installed && rejection == 0 ==> result == 1,
 ))]
@@ -67,19 +168,26 @@ enum Membership {
     Extra(usize),
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    spec fn ordered_difference(count: usize, archive: Seq<usize>, result: Membership) -> bool {
+        match result {
+            Membership::Missing(i) => i < count && !archive.contains(i)
+                && forall|j: usize| j < i ==> archive.contains(j),
+            Membership::Extra(i) => i < archive.len() && archive[i as int] >= count
+                && (forall|j: int| 0 <= j < i ==> archive[j] < count)
+                && (forall|j: usize| j < count ==> archive.contains(j)),
+            Membership::Complete =>
+                (forall|j: usize| j < count ==> archive.contains(j))
+                && (forall|j: int| 0 <= j < archive.len() ==> archive[j] < count),
+        }
+    }
+}
+
 /// Manifest identities are 0..count, in declaration order. An archive path
-/// outside the manifest gets the sentinel count. Both lists are unique.
+/// outside the manifest gets the sentinel count.
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
-    match result {
-        Membership::Missing(i) => i < count && !archive@.contains(i)
-            && forall|j: usize| j < i ==> archive@.contains(j),
-        Membership::Extra(i) => i < archive.len() && archive@[i as int] >= count
-            && (forall|j: int| 0 <= j < i ==> archive@[j] < count)
-            && (forall|j: usize| j < count ==> archive@.contains(j)),
-        Membership::Complete =>
-            (forall|j: usize| j < count ==> archive@.contains(j))
-            && (forall|j: int| 0 <= j < archive.len() ==> archive@[j] < count),
-    },
+    ordered_difference(count, archive@, result),
 ))]
 fn membership(count: usize, archive: &[usize]) -> Membership {
     let mut seen = Vec::<bool>::new();
@@ -134,11 +242,35 @@ fn membership(count: usize, archive: &[usize]) -> Membership {
     Membership::Complete
 }
 
+// Check physical identity before set difference. Distinct extras share the
+// manifest sentinel but retain separate IDs in the physical sequence.
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires physical.len() == archive.len(),
+    ensures match result {
+        Err(i) => i < physical.len() && !structure::fresh(physical@, i as int)
+            && forall|j: int| 0 <= j < i ==> #[trigger] structure::fresh(physical@, j),
+        Ok(decision) => ordered_difference(count, archive@, decision)
+            && forall|j: int| 0 <= j < physical.len() ==> #[trigger] structure::fresh(physical@, j),
+    },
+))]
+fn member_decision(
+    count: usize,
+    physical: &[usize],
+    archive: &[usize],
+) -> Result<Membership, usize> {
+    structure::unique_ids(physical)?;
+    Ok(membership(count, archive))
+}
+
 #[cfg(not(verus_keep_ghost))]
 mod native {
-    use super::{entry_matches, fetch_status, membership, same_digest, Membership};
+    use super::structure::{unique_ids, wire::slots};
+    use super::{
+        digest_pair, entry_pair, fetch_status, member_decision, reconcile, same_digest, Agreement,
+        DigestPair, Membership, Observation,
+    };
     use std::{
-        collections::{HashMap, HashSet},
+        collections::HashMap,
         env, fs,
         io::{BufRead, BufReader, Read, Write},
         os::{fd::AsRawFd, unix::process::CommandExt},
@@ -220,10 +352,19 @@ mod native {
         Ok(())
     }
 
-    fn observed_digest(report: &str, expected: usize) -> Option<&str> {
+    // Parse one LF-terminated report with a canonical unsigned decimal.
+    // Keep both observations independent of the expected values.
+    fn payload_report(report: &str) -> Option<Observation<'_>> {
         let line = report.strip_suffix('\n')?.strip_prefix("payloads\t")?;
-        let (count, digest) = line.split_once('\t')?;
-        (count == expected.to_string() && !digest.contains(['\n', '\t'])).then_some(digest)
+        let (number, digest) = line.split_once('\t')?;
+        let count = number.parse::<usize>().ok()?;
+        if count.to_string() != number || digest.contains(['\n', '\t']) {
+            return None;
+        }
+        Some(Observation {
+            count,
+            total: digest.as_bytes(),
+        })
     }
 
     fn names<'a>(line: &'a str, kind: &str) -> Result<Vec<&'a str>, Failure> {
@@ -232,14 +373,12 @@ mod native {
         if fields.next() != Some(kind) {
             return Err(invalid());
         }
-        let mut seen = HashSet::new();
         let mut result = Vec::new();
         for name in fields {
             if !name.len().is_multiple_of(2)
                 || !name
                     .bytes()
                     .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
-                || !seen.insert(name)
             {
                 return Err(invalid());
             }
@@ -253,13 +392,16 @@ mod native {
     fn exchange(
         input: &mut impl BufRead,
         reply: &mut impl Write,
-    ) -> Result<Option<usize>, Failure> {
+    ) -> Result<Option<(usize, usize)>, Failure> {
         let mut required = String::new();
         let mut present = String::new();
         input.read_line(&mut required).map_err(io)?;
         let expected = names(&required, "required")?;
+        unique_ids(&slots(expected.iter().copied()))
+            .map_err(|_| (1, "Invalid required resource names".into()))?;
         input.read_line(&mut present).map_err(io)?;
         let actual = names(&present, "present")?;
+        let physical = slots(actual.iter().copied());
         let ids: HashMap<_, _> = expected
             .iter()
             .enumerate()
@@ -269,14 +411,15 @@ mod native {
             .iter()
             .map(|name| ids.get(name).copied().unwrap_or(ids.len()))
             .collect();
-        let decision = membership(ids.len(), &archive);
+        let decision = member_decision(ids.len(), &physical, &archive)
+            .map_err(|_| (1, "Invalid present resource names".into()))?;
         match decision {
             Membership::Complete => writeln!(reply, "ok"),
             Membership::Missing(i) => writeln!(reply, "missing {i}"),
             Membership::Extra(i) => writeln!(reply, "extra {i}"),
         }
         .map_err(io)?;
-        Ok(matches!(decision, Membership::Complete).then_some(ids.len()))
+        Ok(matches!(decision, Membership::Complete).then_some((expected.len(), actual.len())))
     }
 
     // Reply before the reader opens another entry. Reading ahead could turn
@@ -288,7 +431,8 @@ mod native {
     ) -> Result<usize, Failure> {
         let invalid = || (1, "Invalid fetch digest frame".to_owned());
         let mut frame = String::new();
-        for next in 0..count {
+        let mut next = 0;
+        while next < count {
             frame.clear();
             // Two SHA-256 values, a decimal index, separators and LF.
             input.take(160).read_line(&mut frame).map_err(io)?;
@@ -302,19 +446,17 @@ mod native {
                 return Err(invalid());
             }
             let (declared, observed) = pair.split_once('\t').ok_or_else(invalid)?;
-            if !entry_matches(next, slot, declared.as_bytes(), observed.as_bytes()) {
-                if slot != next
-                    || !same_digest(declared.as_bytes(), declared.as_bytes())
-                    || !same_digest(observed.as_bytes(), observed.as_bytes())
-                {
-                    return Err(invalid());
+            match entry_pair(next, slot, declared.as_bytes(), observed.as_bytes()) {
+                DigestPair::Invalid => return Err(invalid()),
+                DigestPair::Mismatch => {
+                    writeln!(reply, "mismatch {next}").map_err(io)?;
+                    return Err((1, "Pack reader ignored a rejected digest".into()));
                 }
-                writeln!(reply, "mismatch {next}").map_err(io)?;
-                return Err((1, "Pack reader ignored a rejected digest".into()));
+                DigestPair::Match => writeln!(reply, "ok {next}").map_err(io)?,
             }
-            writeln!(reply, "ok {next}").map_err(io)?;
+            next += 1;
         }
-        Ok(count)
+        Ok(next)
     }
 
     // The paired reader computes SHA-256 over the canonical entry array.
@@ -329,39 +471,46 @@ mod native {
             .and_then(|s| s.strip_suffix('\n'))
             .and_then(|s| s.split_once('\t'))
             .ok_or_else(invalid)?;
-        if !same_digest(declared.as_bytes(), observed.as_bytes()) {
-            if !same_digest(declared.as_bytes(), declared.as_bytes())
-                || !same_digest(observed.as_bytes(), observed.as_bytes())
-            {
-                return Err(invalid());
+        match digest_pair(declared.as_bytes(), observed.as_bytes()) {
+            DigestPair::Invalid => return Err(invalid()),
+            DigestPair::Mismatch => {
+                writeln!(reply, "mismatch total").map_err(io)?;
+                return Err((1, "Pack reader ignored a rejected total".into()));
             }
-            writeln!(reply, "mismatch total").map_err(io)?;
-            return Err((1, "Pack reader ignored a rejected total".into()));
+            DigestPair::Match => writeln!(reply, "ok total").map_err(io)?,
         }
-        writeln!(reply, "ok total").map_err(io)?;
         Ok(observed.to_owned())
     }
 
     fn verify_reader(
         input: &mut impl BufRead,
         mut reply: impl Write,
+        structure: &Observation,
     ) -> Result<(usize, String), Failure> {
         let accepted = verify_total(input, &mut reply).and_then(|total| {
-            let count = exchange(input, &mut reply)?
+            let (count, present) = exchange(input, &mut reply)?
                 .ok_or((2, "Pack reader ignored a rejected member list".into()))?;
-            verify_entries(input, &mut reply, count)?;
-            Ok((count, total))
+            let digests = verify_entries(input, &mut reply, count)?;
+            Ok((count, present, digests, total))
         });
         // Close the reply pipe and drain the reader on every path.
         drop(reply);
         let mut summary = Vec::new();
         input.read_to_end(&mut summary).map_err(io)?;
-        let (count, total) = accepted?;
+        let (count, present, digests, total) = accepted?;
         let summary = std::str::from_utf8(&summary).map_err(|e| (1, e.to_string()))?;
-        if observed_digest(summary, count) != Some(total.as_str()) {
-            return Err((1, "Missing verified manifest digest".into()));
+        let report = payload_report(summary);
+        let reader = Observation {
+            count,
+            total: total.as_bytes(),
+        };
+        match reconcile(structure, &reader, present, digests, report.as_ref()) {
+            Agreement::BadSummary => Err((1, "Missing verified manifest digest".into())),
+            Agreement::InconsistentStructure => {
+                Err((1, "Inconsistent fetch manifest observations".into()))
+            }
+            Agreement::Accepted => Ok((count, total)),
         }
-        Ok((count, total))
     }
 
     fn verify_pack(
@@ -369,11 +518,14 @@ mod native {
         mut reply: impl Write,
     ) -> Result<(usize, String), Failure> {
         let (rows, declared) = super::structure::wire::verify(input, &mut reply)?;
-        let (count, total) = verify_reader(input, reply)?;
-        if rows != count || !same_digest(declared.as_bytes(), total.as_bytes()) {
-            return Err((1, "Inconsistent fetch manifest observations".into()));
-        }
-        Ok((count, total))
+        verify_reader(
+            input,
+            reply,
+            &Observation {
+                count: rows,
+                total: declared.as_bytes(),
+            },
+        )
     }
 
     fn verify(dll: &str, requested: &str, path: &Path) -> Result<String, Failure> {
@@ -614,6 +766,42 @@ mod native {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::membership;
+
+        fn observation(count: usize, total: &str) -> Observation<'_> {
+            Observation {
+                count,
+                total: total.as_bytes(),
+            }
+        }
+
+        #[test]
+        fn each_count_and_total_is_independently_required() {
+            use Agreement::*;
+            let a = "a".repeat(64);
+            let b = "b".repeat(64);
+            let good = observation(1, &a);
+            assert_eq!(reconcile(&good, &good, 1, 1, Some(&good)), Accepted);
+            assert_eq!(reconcile(&good, &good, 0, 1, Some(&good)), BadSummary);
+            assert_eq!(reconcile(&good, &good, 1, 0, Some(&good)), BadSummary);
+            for other in [
+                observation(0, &a),
+                observation(1, &b),
+                observation(usize::MAX, &a),
+            ] {
+                assert_eq!(reconcile(&other, &good, 1, 1, None), BadSummary);
+                assert_eq!(
+                    reconcile(&other, &good, 1, 1, Some(&good)),
+                    InconsistentStructure
+                );
+                assert_eq!(reconcile(&good, &good, 1, 1, Some(&other)), BadSummary);
+                let n = other.count;
+                assert_eq!(reconcile(&good, &other, n, n, Some(&good)), BadSummary);
+            }
+            let upper = a.to_uppercase();
+            let bad = observation(1, &upper);
+            assert_eq!(reconcile(&bad, &bad, 1, 1, Some(&bad)), BadSummary);
+        }
 
         #[test]
         fn structural_observations_must_agree_with_the_later_payload_report() {
@@ -636,8 +824,60 @@ mod native {
                     "{prefix}total\t{total}\t{total}\n{members}payloads\t{count}\t{total}\n"
                 );
                 let result = verify_pack(&mut input.as_bytes(), Vec::new());
-                assert_eq!(result.is_ok(), accepted);
+                let expected = if accepted {
+                    Ok((count, total.clone()))
+                } else {
+                    Err((1, "Inconsistent fetch manifest observations".into()))
+                };
+                assert_eq!(result, expected);
             }
+        }
+
+        #[test]
+        fn reader_rejects_the_summary_before_reconciling_structure_and_drains_on_error() {
+            let hex = |s: &str| s.bytes().map(|b| format!("{b:02X}")).collect::<String>();
+            let a = "a".repeat(64);
+            let b = "b".repeat(64);
+            let prefix = format!(
+                "archive\t{}\nroot\t{}\t{}\t{}\t{}\t{}\nschema\t{}\nversion\t3\nrows\t0\nsyntax\t{}\ntotal\t{b}\t{b}\nrequired\t41\npresent\t41\ndigest\t0\t{a}\t{a}\n",
+                hex("manifest.json"), hex("version"), hex("schema"), hex("entryCount"),
+                hex("entries"), hex("totalSha256"), hex("trureturing.scribe.resource-pack"), hex(&a)
+            );
+            for summary in [
+                String::new(),
+                format!("payloads\t0\t{b}\n"),
+                format!("payloads\t01\t{b}\n"),
+                format!("payloads\t+1\t{b}\n"),
+                format!("payloads\t1\t{a}\n"),
+                format!("payloads\t1\t{b}"),
+                format!("payloads\t1\t{b}\nextra\n"),
+                format!("payloads\t1\t{b}\n").repeat(2),
+                format!("payloads\t1\t{b}\n"),
+            ] {
+                let data = format!("{prefix}{summary}");
+                let mut input = data.as_bytes();
+                let mut reply = Vec::new();
+                let expected = if summary == format!("payloads\t1\t{b}\n") {
+                    "Inconsistent fetch manifest observations"
+                } else {
+                    "Missing verified manifest digest"
+                };
+                assert_eq!(
+                    verify_pack(&mut input, &mut reply),
+                    Err((1, expected.into()))
+                );
+                assert!(input.is_empty());
+                assert_eq!(reply, b"ok archive\nok root\nok schema\nok version\nok rows\nok syntax\nok total\nok\nok 0\n");
+            }
+            let data = prefix.replace(&format!("total\t{b}\t{b}"), &format!("total\t{b}\t{a}"));
+            let mut input = data.as_bytes();
+            let mut reply = Vec::new();
+            assert_eq!(
+                verify_pack(&mut input, &mut reply),
+                Err((1, "Pack reader ignored a rejected total".into()))
+            );
+            assert!(input.is_empty());
+            assert!(reply.ends_with(b"ok syntax\nmismatch total\n"));
         }
 
         #[test]
@@ -646,7 +886,9 @@ mod native {
             let b = "b".repeat(64);
             let frames = format!("total\t{a}\t{b}\nrequired\t41\npresent\npayloads\t1\t{a}\n");
             let mut reply = Vec::new();
-            assert!(verify_reader(&mut frames.as_bytes(), &mut reply).is_err());
+            assert!(
+                verify_reader(&mut frames.as_bytes(), &mut reply, &observation(1, &a)).is_err()
+            );
             assert_eq!(reply, b"mismatch total\n");
         }
 
@@ -671,7 +913,12 @@ mod native {
             let valid = format!("total\t{a}\t{a}\n");
             assert!(verify_total(&mut valid.as_bytes(), &mut &mut [][..]).is_err());
             let mut reply = Vec::new();
-            assert!(verify_reader(&mut valid.repeat(2).as_bytes(), &mut reply).is_err());
+            assert!(verify_reader(
+                &mut valid.repeat(2).as_bytes(),
+                &mut reply,
+                &observation(1, &a)
+            )
+            .is_err());
             assert_eq!(reply, b"ok total\n");
         }
 
@@ -685,7 +932,7 @@ mod native {
             for total in [&a, &b] {
                 let mut reply = Vec::new();
                 let report = format!("{frames}{total}\n");
-                let result = verify_reader(&mut report.as_bytes(), &mut reply);
+                let result = verify_reader(&mut report.as_bytes(), &mut reply, &observation(1, &a));
                 assert_eq!(reply, b"ok total\nok\nok 0\n");
                 if total == &a {
                     assert_eq!(result, Ok((1, a.clone())));
@@ -892,6 +1139,28 @@ mod native {
         }
 
         #[test]
+        fn duplicate_members_precede_set_difference_without_reading_the_next_frame() {
+            for (request, kind, remaining) in [
+                (
+                    "required\t41\t41\npresent\t42\n",
+                    "required",
+                    "present\t42\n",
+                ),
+                ("required\t41\npresent\t42\t42\nnext\n", "present", "next\n"),
+                ("required\t41\npresent\t41\t41\nnext\n", "present", "next\n"),
+            ] {
+                let mut input = request.as_bytes();
+                let mut reply = Vec::new();
+                assert_eq!(
+                    exchange(&mut input, &mut reply),
+                    Err((1, format!("Invalid {kind} resource names")))
+                );
+                assert_eq!(input, remaining.as_bytes());
+                assert!(reply.is_empty());
+            }
+        }
+
+        #[test]
         fn failed_reply_never_authorizes_the_reader() {
             let mut closed = &mut [][..];
             let result = exchange(&mut b"required\npresent\n".as_slice(), &mut closed);
@@ -966,26 +1235,25 @@ mod native {
         fn only_the_canonical_verified_summary_binds_the_requested_digest() {
             let digest = "ab".repeat(32);
             let report = format!("payloads\t0\t{digest}\n");
-            assert_eq!(observed_digest(&report, 0), Some(digest.as_str()));
-            assert_eq!(observed_digest(&report, 1), None);
-            assert_eq!(observed_digest(report.trim_end(), 0), None);
+            let observed = payload_report(&report).unwrap();
+            assert_eq!(observed.count, 0);
+            assert_eq!(observed.total, digest.as_bytes());
+            assert!(payload_report(report.trim_end()).is_none());
             assert!(same_digest(digest.as_bytes(), digest.as_bytes()));
             assert!(!same_digest(digest.as_bytes(), "ba".repeat(32).as_bytes()));
             assert!(!same_digest(
                 digest.to_uppercase().as_bytes(),
                 digest.to_uppercase().as_bytes()
             ));
-            assert!(observed_digest(&format!("{report}{report}"), 0).is_none());
-            assert!(observed_digest(
-                &format!("resources verify: entries=0 totalSha256={digest}\n"),
-                0
-            )
+            assert!(payload_report(&format!("{report}{report}")).is_none());
+            assert!(payload_report(&format!(
+                "resources verify: entries=0 totalSha256={digest}\n"
+            ),)
             .is_none());
-            assert!(observed_digest(
-                &format!("resources pack: entries=0 totalSha256={digest}"),
-                0
-            )
-            .is_none());
+            assert!(
+                payload_report(&format!("resources pack: entries=0 totalSha256={digest}"),)
+                    .is_none()
+            );
         }
     }
 }
