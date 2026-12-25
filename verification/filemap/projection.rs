@@ -91,7 +91,13 @@ pub(super) fn run(root: &Path, check: bool) -> Result<Action, String> {
     if matches!(decision, Action::Write) {
         let parent = root.join("Generated");
         fs::create_dir_all(&parent).map_err(|e| failure(&parent, e))?;
-        if !publication::publish(&parent, prior.as_ref(), &first).map_err(|e| failure(&path, e))? {
+        if !publication::publish(
+            &parent,
+            prior.as_ref().map(|old| (old, current.as_slice())),
+            &first,
+        )
+        .map_err(|e| failure(&path, e))?
+        {
             // Another writer won. Accept an identical projection only after a locked read.
             let (_, latest) = snapshot(&path).map_err(|e| failure(&path, e))?;
             if crate::bytes::same(&latest, &first) {

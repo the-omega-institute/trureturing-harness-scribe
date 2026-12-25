@@ -25,6 +25,21 @@ pub(crate) enum Commit {
     Replace,
 }
 
+// Check the live parent in both cases. An absent destination has no previous
+// bytes or access policy to preserve, and still needs no-replace publication.
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    result == (bound && staged && (!replacing || (prior && access))),
+))]
+pub(crate) fn publication_intact(
+    bound: bool,
+    staged: bool,
+    replacing: bool,
+    prior: bool,
+    access: bool,
+) -> bool {
+    bound && staged && (!replacing || (prior && access))
+}
+
 // A missing destination can only be installed with no-replace semantics.
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
     (result == Commit::Create) == (size == expected && stage_links == 1 && !existing),
