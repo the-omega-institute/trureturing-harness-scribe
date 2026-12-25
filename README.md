@@ -25,7 +25,11 @@ The source installation builds the locked Rust command with Cargo 1.95.0. It req
 
 A current projection exits 0 and leaves the file untouched. A stale or missing projection in check mode exits 1. Invalid arguments, manifest rejections and output failures exit 2. Inspect the first diagnostic, correct the input and rerun the same command. After an interrupted write, regenerate and run `--check`. To roll back, restore the previous component selection with its matching checksum and prerequisites, then verify the same manifest. No manifest conversion is required.
 
-Verus checks the production byte comparison and action, line endings, role name syntax, projection field and mode rules, node formatting, link lines and the three dependency edges. The proofs take parsed fields and joined lists as inputs. Filesystem operations, TOML parsing, glob evaluation, schema traversal, ordering, header formatting and diagnostic mapping remain outside the proofs. Unmapped TOML syntax errors retain the native parser detail.
+On Linux and macOS the reader needs search permission on `Meta/` and read permission on the named documents. It opens them relative to one directory handle without listing the directory. Neither `Meta/` nor a document may be a symbolic link. Documents must be regular files.
+
+Syntax errors take precedence over duplicate definitions. The command uses recovered parser spans only for diagnostics on rejected inputs. Unmapped errors can retain native parser wording and positions.
+
+Verus checks the production byte comparison and action, line endings, role name syntax, projection field and mode rules, node formatting, link lines and the three dependency edges. Given the parser's error classifications, it also checks that duplicate diagnostics are eligible exactly when all reported errors are duplicate definitions. Filesystem operations, TOML parsing and classification, glob evaluation, schema traversal, ordering, header formatting and diagnostic text remain outside the proofs.
 
 ```sh
 rustup run 1.95.0 cargo test --locked -j2 --manifest-path verification/filemap/Cargo.toml

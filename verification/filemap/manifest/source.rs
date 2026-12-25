@@ -85,14 +85,26 @@ fn document(root: &Path, parent: &OwnedFd, name: &str) -> Result<Table> {
 
 pub(super) fn read(root: &Path) -> Result<Vec<(String, Table)>> {
     let meta = root.join("Meta");
+    // Only look up named files. Reading the directory would require permission to list it.
+    #[cfg(target_os = "linux")]
+    let access = OFlags::PATH;
+    #[cfg(target_os = "macos")]
+    let access = OFlags::from_bits_retain(libc::O_SEARCH as _);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let access = OFlags::RDONLY;
     let parent = open(
         &meta,
-        OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::RDONLY,
+        OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | access,
         Mode::empty(),
     )
     .map_err(|error| {
         if meta.is_symlink() {
             format!("non-regular repository entry {ROOT}: repository entry has a symlink ancestor")
+        } else if error == Errno::ACCESS {
+            format!(
+                "Access to the path '{}' is denied.",
+                root.join(ROOT).display()
+            )
         } else if matches!(error, Errno::NOENT | Errno::NOTDIR) {
             format!(
                 "Could not find a part of the path '{}'.",

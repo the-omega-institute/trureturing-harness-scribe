@@ -11,6 +11,26 @@ pub(crate) enum Action {
     Write,
 }
 
+// Duplicate-key validation is observable only for syntactically complete input.
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    result == (forall|i: int| 0 <= i < duplicates.len() ==> #[trigger] duplicates[i]),
+))]
+pub(crate) fn validation_only(duplicates: &[bool]) -> bool {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= duplicates.len(),
+            forall|j: int| 0 <= j < i ==> #[trigger] duplicates[j],
+        decreases duplicates.len() - i,
+    ))]
+    while i < duplicates.len() {
+        if !duplicates[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
     (result == Action::Unstable) == (first@ != second@),
     (result == Action::Current) == (first@ == second@ && first@ == current@),

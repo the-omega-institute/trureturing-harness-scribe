@@ -242,6 +242,37 @@ fn entry(table: &Table, at: &str) -> Result<Entry> {
     })
 }
 
+// The original diagnostic interpolates the decoded object, not TOML source.
+fn selector_display(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Boolean(true) => "True".into(),
+        Value::Boolean(false) => "False".into(),
+        Value::Array(_) => "Tomlyn.Model.TomlArray".into(),
+        Value::Table(_) => "Tomlyn.Model.TomlTable".into(),
+        Value::Float(v) if v.is_infinite() => if v.is_sign_negative() {
+            "-Infinity"
+        } else {
+            "Infinity"
+        }
+        .into(),
+        Value::Float(v) => {
+            // General double format uses a signed exponent with at least two digits.
+            if v.is_finite() && *v != 0.0 && !(1e-4..1e17).contains(&v.abs()) {
+                let scientific = format!("{v:E}");
+                if let Some((mantissa, exponent)) = scientific.split_once('E') {
+                    if let Ok(exponent) = exponent.parse::<i32>() {
+                        return format!("{mantissa}E{exponent:+03}");
+                    }
+                }
+            }
+            v.to_string()
+        }
+        Value::Integer(v) => v.to_string(),
+        Value::Datetime(v) => v.to_string(),
+    }
+}
+
 fn selectors(table: &Table, key: &str, valid: impl Fn(&str) -> bool) -> Result<()> {
     let values = table[key]
         .as_array()
@@ -253,12 +284,7 @@ fn selectors(table: &Table, key: &str, valid: impl Fn(&str) -> bool) -> Result<(
             .as_str()
             .is_some_and(|s| valid(s) && seen.insert(s.to_ascii_lowercase()))
         {
-            let text = match value {
-                Value::String(s) => s.clone(),
-                Value::Boolean(true) => "True".into(),
-                Value::Boolean(false) => "False".into(),
-                _ => value.to_string(),
-            };
+            let text = selector_display(value);
             return Err(invalid(
                 ROOT,
                 format!("invalid, duplicate, or case-colliding {key} value: {text}"),

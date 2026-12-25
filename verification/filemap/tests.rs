@@ -4,7 +4,7 @@ use crate::{
 };
 use std::{
     fs,
-    os::unix::fs::symlink,
+    os::unix::fs::{symlink, PermissionsExt},
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
@@ -259,6 +259,133 @@ fn reject_syntax_errors_at_the_original_source_position() {
     );
     repo.reject("x=1\nx=2\n", ": invalid TOML: Meta/FILEMAP.toml(2,1) : error : The key `x` is already defined at (1,1) with `x=1` and cannot be redefined\n");
     repo.reject("files = [\n", ": invalid TOML: Meta/FILEMAP.toml(2,1) : error : Unexpected token `<eof>` for a value\nMeta/FILEMAP.toml(1,1) : error : Unexpected token `<eof>` (token: `Eof`). Expecting a closing `]` for an array\n");
+}
+
+#[test]
+fn syntax_precedes_duplicate_validation_and_tracks_array_tokens() {
+    let repo = Repo::new();
+    repo.set(manifest(DATA));
+    assert_eq!(repo.emit(false), Ok(Action::Write));
+    let saved = repo.read();
+    for (input, diagnostics) in [
+        ("v=2\nv=3\nname=  \n", "(3,8) : error : Unexpected token end-of-line found while expecting a value\n"),
+        ("items=[10 20]\n", "(1,11) : error : Missing a `,` (token: comma) to separate items in an array\n"),
+        ("k=\nl=\n", "(1,3) : error : Unexpected token end-of-line found while expecting a value\nMeta/FILEMAP.toml(2,3) : error : Unexpected token end-of-line found while expecting a value\n"),
+        ("[config]\n'a'=1 # first\na=3\n", "(3,1) : error : The key `config.a` is already defined at (2,1) with `'a'=1 # first` and cannot be redefined\n"),
+        ("items=[{id=2,id=3}]\n", "(1,14) : error : The key `items.[0].id` is already defined at (1,9) with `id=2` and cannot be redefined\n"),
+        ("k=1\t# hi\nk=2\n", "(2,1) : error : The key `k` is already defined at (1,1) with `k=1\\t# hi` and cannot be redefined\n"),
+        ("z=\"\\uD900\"\n", "(1,5) : error : Invalid Unicode scalar value [D900]\n"),
+        ("o=0009\n", "(1,4) : error : Multiple leading 0 are not allowed\nMeta/FILEMAP.toml(1,3) : error : Unexpected leading zero (`0`) for integer `0009`\n"),
+        ("a={ k=1 z=2 }\n", concat!(
+            "(1,9) : error : Unexpected token `Invalid` while parsing inline table. Expecting a bare key or string instead of `z`\n",
+            "Meta/FILEMAP.toml(1,9) : error : Unexpected token found `z` while expecting token `newline`\n",
+            "Meta/FILEMAP.toml(1,10) : error : Unexpected token [=] found\n",
+            "Meta/FILEMAP.toml(1,13) : error : Expecting `=` after a key instead of }\n"
+        )),
+    ] {
+        let expected = format!(": invalid TOML: Meta/FILEMAP.toml{diagnostics}");
+        repo.reject(input, &expected);
+        assert_eq!(repo.emit(true).unwrap_err(), format!("Invalid FILEMAP at Meta/FILEMAP.toml{expected}."));
+        assert_eq!(repo.read(), saved);
+    }
+}
+
+#[test]
+fn integer_range_errors_keep_their_schema_location() {
+    let repo = Repo::new();
+    repo.reject(
+        manifest(DATA).replace("schema_version=6", "schema_version=9223372036854775900"),
+        ": root schema_version must be 2, 3, 4, 5 or 6",
+    );
+    repo.reject(
+        manifest(DATA).replace("count=0", "count=0x8000000000000000"),
+        ":residence_policy: known_violation_count must be a non-negative 32-bit integer",
+    );
+    repo.reject(
+        "key=0x12345678901234567\n",
+        ": invalid TOML: Meta/FILEMAP.toml(1,5) : error : Invalid size of hexadecimal integer. Expecting less than or equal 16 hexadecimal digits\n",
+    );
+}
+
+#[test]
+fn selector_diagnostics_use_the_original_value_display() {
+    let repo = Repo::new();
+    for (value, display) in [
+        ("[42]", "Tomlyn.Model.TomlArray"),
+        ("{nested='value'}", "Tomlyn.Model.TomlTable"),
+        ("3.0", "3"),
+        ("-0.0", "-0"),
+        ("1.0e-8", "1E-08"),
+        ("-inf", "-Infinity"),
+        ("nan", "NaN"),
+    ] {
+        repo.reject(
+            manifest(DATA).replace("\"result\"", value),
+            &format!(": invalid, duplicate, or case-colliding selectors value: {display}"),
+        );
+    }
+}
+
+#[test]
+fn named_documents_need_search_but_no_directory_listing() {
+    let repo = Repo::new();
+    let meta = repo.0.join("Meta");
+    let source = meta.join("FILEMAP.toml");
+    let fragment = meta.join("FILEMAP.x.toml");
+    repo.set(format!(
+        "schema_version=6\ninclude=['FILEMAP.x.toml']\n{POLICY}"
+    ));
+    fs::write(&fragment, format!("schema_version=6\nfiles=[{DATA}]\n")).unwrap();
+    fs::set_permissions(&meta, fs::Permissions::from_mode(0o100)).unwrap();
+    let missing = repo.emit(true);
+    let written = repo.emit(false);
+    let current = repo.emit(true);
+    fs::set_permissions(&meta, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(missing, Ok(Action::Stale));
+    assert_eq!(written, Ok(Action::Write));
+    assert_eq!(current, Ok(Action::Current));
+
+    let output = repo.read();
+    let denied = format!("Access to the path '{}' is denied.", source.display());
+    for (path, mode, message) in [
+        (&meta, 0o400, denied.as_str()),
+        (&source, 0o000, denied.as_str()),
+        (&fragment, 0o000, "Invalid FILEMAP at Meta/FILEMAP.x.toml: included file is unavailable in this snapshot."),
+    ] {
+        let original = fs::metadata(path).unwrap().permissions();
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        // A privileged runner can still read mode 000 files and traverse mode 400 directories.
+        let document = if path == &meta { &source } else { path };
+        let inaccessible = fs::read(document).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied);
+        let check = repo.emit(true);
+        let write = repo.emit(false);
+        fs::set_permissions(path, original).unwrap();
+        if inaccessible {
+            assert_eq!(check.unwrap_err(), message);
+            assert_eq!(write.unwrap_err(), message);
+        } else {
+            assert_eq!(check, Ok(Action::Current));
+            assert_eq!(write, Ok(Action::Current));
+        }
+        assert_eq!(repo.read(), output);
+        assert_eq!(repo.emit(true), Ok(Action::Current));
+    }
+}
+
+#[test]
+fn search_handles_never_follow_document_links() {
+    let repo = Repo::new();
+    let meta = repo.0.join("Meta");
+    repo.set(manifest(DATA));
+    fs::rename(meta.join("FILEMAP.toml"), meta.join("plain")).unwrap();
+    symlink("plain", meta.join("FILEMAP.toml")).unwrap();
+    for check in [true, false] {
+        assert_eq!(
+            repo.emit(check).unwrap_err(),
+            "Invalid FILEMAP at Meta/FILEMAP.toml: FILEMAP sources must be regular files."
+        );
+    }
+    assert!(!repo.0.join(OUTPUT).exists());
 }
 
 #[test]
