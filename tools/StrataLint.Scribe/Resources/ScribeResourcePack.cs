@@ -93,10 +93,35 @@ public sealed class ScribeResourcePack
     /// <summary>Reads a pack without taking ownership of the caller's stream.</summary>
     public static ScribeResourcePack Open(Stream stream) => Open(stream, null);
 
-    internal static ScribeResourcePack OpenForFetch(string path, TextReader input, TextWriter output)
+    internal static ScribeResourcePack OpenForFetch(string path, TextReader input, TextWriter output, bool entryDigests)
     {
+        // A reply must include its LF. ReadLine also accepts an interrupted final line.
+        string Reply(string kind)
+        {
+            var line = new StringBuilder();
+            while (line.Length < 32)
+            {
+                var c = input.Read();
+                if (c < 0) break;
+                if (c == '\n') return line.ToString();
+                line.Append((char)c);
+            }
+            throw new InvalidOperationException($"Invalid fetch {kind} response.");
+        }
+
+        bool CheckDigest(int index, string declared, string observed)
+        {
+            var slot = index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            output.Write($"digest\t{slot}\t{declared}\t{observed}\n");
+            output.Flush();
+            var decision = Reply("digest");
+            if (decision == $"ok {slot}") return true;
+            if (decision == $"mismatch {slot}") return false;
+            throw new InvalidOperationException("Invalid fetch digest response.");
+        }
+
         using var file = File.OpenRead(path);
-        return Open(file, null, (manifest, paths) =>
+        var pack = Open(file, null, (manifest, paths) =>
         {
             // Keep ordinal identities and both enumeration orders. Even tabs,
             // line breaks and an empty archive name occupy exactly one field.
@@ -106,10 +131,11 @@ public sealed class ScribeResourcePack
             output.Write("present" + string.Concat(paths.Select(Encode)) + "\n");
             output.Flush();
 
-            // The fetch process closes its reply pipe before awaiting the summary.
-            var response = input.ReadToEnd();
-            if (response == "ok\n") return;
-            if (response.EndsWith('\n') && response[..^1].Split(' ') is [var kind, var value]
+            var response = Reply("membership");
+            if (!entryDigests && input.Read() != -1)
+                throw new InvalidOperationException("Invalid fetch membership response.");
+            if (response == "ok") return;
+            if (response.Split(' ') is [var kind, var value]
                 && int.TryParse(value, System.Globalization.NumberStyles.None,
                     System.Globalization.CultureInfo.InvariantCulture, out var index))
             {
@@ -119,7 +145,10 @@ public sealed class ScribeResourcePack
                     throw Unexpected(paths.ElementAt(index));
             }
             throw new InvalidOperationException("Invalid fetch membership response.");
-        });
+        }, entryDigests ? CheckDigest : null);
+        if (entryDigests && input.Read() != -1)
+            throw new InvalidOperationException("Invalid fetch digest response.");
+        return pack;
     }
 
     private static ScribeResourcePackException Missing(string path) =>
@@ -138,7 +167,8 @@ public sealed class ScribeResourcePack
     }
 
     internal static ScribeResourcePack Open(Stream stream, NativeArtifactManifest? verifier,
-        Action<ScribeResourcePackManifest, IReadOnlyCollection<string>>? checkMembers = null)
+        Action<ScribeResourcePackManifest, IReadOnlyCollection<string>>? checkMembers = null,
+        Func<int, string, string, bool>? checkDigest = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
         try
@@ -159,7 +189,11 @@ public sealed class ScribeResourcePack
             foreach (var entry in manifest.Entries)
             {
                 var bytes = ReadEntry(physical[entry.Path]);
-                if (!string.Equals(Digest(bytes), entry.Sha256, StringComparison.Ordinal))
+                var observed = Digest(bytes);
+                var matches = checkDigest is null
+                    ? string.Equals(observed, entry.Sha256, StringComparison.Ordinal)
+                    : checkDigest(resources.Count, entry.Sha256, observed);
+                if (!matches)
                     throw Error(ScribeResourcePackErrorCode.EntryDigestMismatch, $"Resource digest differs: {entry.Path}.");
                 totalBytes = checked(totalBytes + bytes.LongLength);
                 resources.Add(entry.Gid, bytes);
