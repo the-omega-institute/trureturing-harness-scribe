@@ -93,7 +93,8 @@ public sealed class ScribeResourcePack
     /// <summary>Reads a pack without taking ownership of the caller's stream.</summary>
     public static ScribeResourcePack Open(Stream stream) => Open(stream, null);
 
-    internal static ScribeResourcePack OpenForFetch(string path, TextReader input, TextWriter output, bool entryDigests)
+    internal static ScribeResourcePack OpenForFetch(string path, TextReader input, TextWriter output,
+        bool entryDigests, bool manifestTotal)
     {
         // A reply must include its LF. ReadLine also accepts an interrupted final line.
         string Reply(string kind)
@@ -106,7 +107,20 @@ public sealed class ScribeResourcePack
                 if (c == '\n') return line.ToString();
                 line.Append((char)c);
             }
-            throw new InvalidOperationException($"Invalid fetch {kind} response.");
+            // Keep a failed pipe read distinct from the codec's JSON errors.
+            throw new IOException($"Invalid fetch {kind} response.");
+        }
+
+        bool CheckTotal(string declared, string observed)
+        {
+            output.Write($"total\t{declared}\t{observed}\n");
+            output.Flush();
+            return Reply("total") switch
+            {
+                "ok total" => true,
+                "mismatch total" => false,
+                _ => throw new IOException("Invalid fetch total response."),
+            };
         }
 
         bool CheckDigest(int index, string declared, string observed)
@@ -145,7 +159,7 @@ public sealed class ScribeResourcePack
                     throw Unexpected(paths.ElementAt(index));
             }
             throw new InvalidOperationException("Invalid fetch membership response.");
-        }, entryDigests ? CheckDigest : null);
+        }, entryDigests ? CheckDigest : null, manifestTotal ? CheckTotal : null);
         if (entryDigests && input.Read() != -1)
             throw new InvalidOperationException("Invalid fetch digest response.");
         return pack;
@@ -168,7 +182,8 @@ public sealed class ScribeResourcePack
 
     internal static ScribeResourcePack Open(Stream stream, NativeArtifactManifest? verifier,
         Action<ScribeResourcePackManifest, IReadOnlyCollection<string>>? checkMembers = null,
-        Func<int, string, string, bool>? checkDigest = null)
+        Func<int, string, string, bool>? checkDigest = null,
+        Func<string, string, bool>? checkTotal = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
         try
@@ -177,7 +192,7 @@ public sealed class ScribeResourcePack
             RequireUnique(zip.Entries.Select(item => item.FullName), ScribeResourcePackErrorCode.DuplicatePath);
             var manifestEntry = zip.GetEntry("manifest.json")
                 ?? throw Error(ScribeResourcePackErrorCode.MissingManifest, "The archive has no manifest.json.");
-            var manifest = ScribeResourcePackManifestCodec.Decode(ReadEntry(manifestEntry));
+            var manifest = ScribeResourcePackManifestCodec.Decode(ReadEntry(manifestEntry), checkTotal);
             var physical = zip.Entries.Where(item => item.FullName != "manifest.json")
                 .ToDictionary(item => item.FullName, StringComparer.Ordinal);
             if (verifier is not null)

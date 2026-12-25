@@ -3,7 +3,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Match either a resource SHA-256 or the independently requested manifest digest.
+/// Compare payload, ordered manifest and independently requested SHA-256 digests.
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
     result == (requested.len() == 64 && actual.len() == 64 &&
         forall|i: int| 0 <= i < 64 ==> (#[trigger] requested[i]) == actual[i] &&
@@ -315,32 +315,69 @@ mod native {
         Ok(count)
     }
 
+    // The paired reader computes SHA-256 over the canonical entry array.
+    // Reject a different total before it can report a missing ZIP member.
+    fn verify_total(input: &mut impl BufRead, reply: &mut impl Write) -> Result<String, Failure> {
+        let invalid = || (1, "Invalid fetch total frame".to_owned());
+        let mut frame = String::new();
+        // "total", two tabs, two hex SHA-256 values and LF.
+        input.take(136).read_line(&mut frame).map_err(io)?;
+        let (declared, observed) = frame
+            .strip_prefix("total\t")
+            .and_then(|s| s.strip_suffix('\n'))
+            .and_then(|s| s.split_once('\t'))
+            .ok_or_else(invalid)?;
+        if !same_digest(declared.as_bytes(), observed.as_bytes()) {
+            if !same_digest(declared.as_bytes(), declared.as_bytes())
+                || !same_digest(observed.as_bytes(), observed.as_bytes())
+            {
+                return Err(invalid());
+            }
+            writeln!(reply, "mismatch total").map_err(io)?;
+            return Err((1, "Pack reader ignored a rejected total".into()));
+        }
+        writeln!(reply, "ok total").map_err(io)?;
+        Ok(observed.to_owned())
+    }
+
+    fn verify_reader(
+        input: &mut impl BufRead,
+        mut reply: impl Write,
+    ) -> Result<(usize, String), Failure> {
+        let accepted = verify_total(input, &mut reply).and_then(|total| {
+            let count = exchange(input, &mut reply)?
+                .ok_or((2, "Pack reader ignored a rejected member list".into()))?;
+            verify_entries(input, &mut reply, count)?;
+            Ok((count, total))
+        });
+        // Close the reply pipe and drain the reader on every path.
+        drop(reply);
+        let mut summary = Vec::new();
+        input.read_to_end(&mut summary).map_err(io)?;
+        let (count, total) = accepted?;
+        let summary = std::str::from_utf8(&summary).map_err(|e| (1, e.to_string()))?;
+        if observed_digest(summary, count) != Some(total.as_str()) {
+            return Err((1, "Missing verified manifest digest".into()));
+        }
+        Ok((count, total))
+    }
+
     fn verify(dll: &str, requested: &str, path: &Path) -> Result<String, Failure> {
         let mut child = Command::new("dotnet")
             .args([dll, "resources", "--fetch-reader", "--pack"])
             .arg(path)
-            .arg("--entry-digests")
+            .args(["--entry-digests", "--manifest-total"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(io)?;
         let mut stdout = BufReader::new(child.stdout.take().expect("piped stdout"));
-        let mut stdin = child.stdin.take().expect("piped stdin");
+        let stdin = child.stdin.take().expect("piped stdin");
         // Drain stderr while exchanging names and digests, including long diagnostics
         // before the first frame. Close stdin on every path and reap the reader.
         let (output, response) = std::thread::scope(|scope| {
-            let exchange_thread = scope.spawn(move || {
-                let accepted = exchange(&mut stdout, &mut stdin).and_then(|count| {
-                    let count =
-                        count.ok_or((2, "Pack reader ignored a rejected member list".into()))?;
-                    verify_entries(&mut stdout, &mut stdin, count)
-                });
-                drop(stdin);
-                let mut summary = Vec::new();
-                stdout.read_to_end(&mut summary).map_err(io)?;
-                Ok::<_, Failure>((accepted?, summary))
-            });
+            let exchange_thread = scope.spawn(move || verify_reader(&mut stdout, stdin));
             (child.wait_with_output(), exchange_thread.join())
         });
         let output = output.map_err(io)?;
@@ -354,11 +391,8 @@ mod native {
                 String::from_utf8_lossy(&output.stderr).into_owned(),
             ));
         }
-        let (count, summary) =
+        let (count, actual) =
             response.map_err(|_| (1, "Pack reader exchange failed".to_owned()))??;
-        let summary = std::str::from_utf8(&summary).map_err(|e| (1, e.to_string()))?;
-        let actual = observed_digest(summary, count)
-            .ok_or((1, "Missing verified manifest digest".into()))?;
         if !same_digest(requested.as_bytes(), actual.as_bytes()) {
             return Err((
                 1,
@@ -566,6 +600,61 @@ mod native {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn total_rejection_precedes_membership_and_cannot_be_overridden_by_a_summary() {
+            let a = "a".repeat(64);
+            let b = "b".repeat(64);
+            let frames = format!("total\t{a}\t{b}\nrequired\t41\npresent\npayloads\t1\t{a}\n");
+            let mut reply = Vec::new();
+            assert!(verify_reader(&mut frames.as_bytes(), &mut reply).is_err());
+            assert_eq!(reply, b"mismatch total\n");
+        }
+
+        #[test]
+        fn only_a_complete_total_pair_can_authorize_membership() {
+            let a = "a".repeat(64);
+            for frame in [
+                String::new(),
+                format!("total\t{a}\t{a}"),
+                format!("total\t{a}\t{a}\r\n"),
+                format!("total\t{a}\t{a}\textra\n"),
+                format!("total\t{a}\t{a}{a}\n"),
+                format!("total\t{a}\t{}\n", a.to_uppercase()),
+                format!("total\t{}\t{a}\n", &a[..63]),
+                format!("digest\t0\t{a}\t{a}\n"),
+                "required\npresent\n".to_owned(),
+            ] {
+                let mut reply = Vec::new();
+                assert!(verify_total(&mut frame.as_bytes(), &mut reply).is_err());
+                assert!(reply.is_empty());
+            }
+            let valid = format!("total\t{a}\t{a}\n");
+            assert!(verify_total(&mut valid.as_bytes(), &mut &mut [][..]).is_err());
+            let mut reply = Vec::new();
+            assert!(verify_reader(&mut valid.repeat(2).as_bytes(), &mut reply).is_err());
+            assert_eq!(reply, b"ok total\n");
+        }
+
+        #[test]
+        fn final_payload_report_must_repeat_the_verified_total() {
+            let a = "a".repeat(64);
+            let b = "b".repeat(64);
+            let frames = format!(
+                "total\t{a}\t{a}\nrequired\t41\npresent\t41\ndigest\t0\t{b}\t{b}\npayloads\t1\t"
+            );
+            for total in [&a, &b] {
+                let mut reply = Vec::new();
+                let report = format!("{frames}{total}\n");
+                let result = verify_reader(&mut report.as_bytes(), &mut reply);
+                assert_eq!(reply, b"ok total\nok\nok 0\n");
+                if total == &a {
+                    assert_eq!(result, Ok((1, a.clone())));
+                } else {
+                    assert!(result.is_err());
+                }
+            }
+        }
 
         #[test]
         fn entry_digest_rejection_stops_before_reading_the_next_payload() {

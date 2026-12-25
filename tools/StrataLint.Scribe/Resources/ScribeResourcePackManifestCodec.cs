@@ -28,7 +28,7 @@ internal static class ScribeResourcePackManifestCodec
             ["sha256"] = entry.Sha256,
         }).ToArray());
 
-    internal static ScribeResourcePackManifest Decode(byte[] bytes)
+    internal static ScribeResourcePackManifest Decode(byte[] bytes, Func<string, string, bool>? checkTotal = null)
     {
         try
         {
@@ -61,7 +61,8 @@ internal static class ScribeResourcePackManifestCodec
                 previous = entry.Path;
             }
             var total = String(root, "totalSha256");
-            if (!IsDigest(total) || total != ScribeResourcePack.Digest(EncodeEntries(entries)))
+            checkTotal ??= StringComparer.Ordinal.Equals;
+            if (!IsDigest(total) || !checkTotal(total, ScribeResourcePack.Digest(EncodeEntries(entries))))
                 throw Error(ScribeResourcePackErrorCode.TotalDigestMismatch, "Ordered entry list digest differs.");
             return new ScribeResourcePackManifest(schema, version, count, entries, total);
         }

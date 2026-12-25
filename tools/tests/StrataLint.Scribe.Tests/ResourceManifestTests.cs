@@ -8,6 +8,97 @@ namespace StrataLint.Scribe.Tests;
 public sealed class ResourceManifestTests
 {
     [Theory]
+    [InlineData(1, 2, "InvalidManifest: Entry count does not match the entry list.")]
+    [InlineData(0, 1, "TotalDigestMismatch: Ordered entry list digest differs.")]
+    public void InvalidManifestFieldsFailBeforeTheTotalExchange(int count, int status, string message)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "malformed.zip");
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                using var entry = zip.CreateEntry("manifest.json").Open();
+                JsonSerializer.Serialize(entry, new { schema = ScribeResourcePack.SchemaName,
+                    version = ScribeResourcePack.SemanticVersion, entryCount = count,
+                    entries = Array.Empty<object>(), totalSha256 = "bad\trequired\npresent\n" });
+            }
+            var output = new StringWriter();
+            var error = new StringWriter();
+            Assert.Equal(status, ScribeCli.Run(["resources", "--fetch-reader", "--pack", path,
+                "--entry-digests", "--manifest-total"], dir.FullName, output, error, new StringReader("")));
+            Assert.Empty(output.ToString());
+            Assert.Equal(message + Environment.NewLine, error.ToString());
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("ok total\nok\n", 0, "")]
+    [InlineData("mismatch total\n", 1, "TotalDigestMismatch: Ordered entry list digest differs.")]
+    [InlineData("", 2, "Invalid fetch total response.")]
+    [InlineData("ok total", 2, "Invalid fetch total response.")]
+    [InlineData("ok\n", 2, "Invalid fetch total response.")]
+    [InlineData("ok total\nok total\n", 2, "Invalid fetch membership response.")]
+    public void FetchWaitsForTheOrderedTotalBeforeMembership(string reply, int status, string message)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "empty.zip");
+            var total = ScribeResourcePack.Write(path, []).TotalSha256;
+            var output = new StringWriter();
+            var error = new StringWriter();
+            Assert.Equal(status, ScribeCli.Run(["resources", "--fetch-reader", "--pack", path,
+                "--entry-digests", "--manifest-total"], dir.FullName, output, error, new StringReader(reply)));
+            var frames = $"total\t{total}\t{total}\n";
+            if (reply.StartsWith("ok total\n", StringComparison.Ordinal)) frames += "required\npresent\n";
+            if (status == 0) frames += $"payloads\t0\t{total}\n";
+            Assert.Equal(frames, output.ToString());
+            Assert.Equal(status == 0 ? "" : message + Environment.NewLine, error.ToString());
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void FetchSendsTheCanonicalHashAndStandaloneVerifyStillRejectsTheWrongTotal()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "missing.zip");
+            const string gid = "D5/S0/Test/A";
+            const string name = gid + ".scribe.json";
+            var sha256 = new string('a', 64);
+            var declared = new string('0', 64);
+            var canonical = JsonSerializer.SerializeToUtf8Bytes(new[] { new { path = name, gid, sha256 } });
+            var observed = Convert.ToHexStringLower(SHA256.HashData(canonical));
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                using var entry = zip.CreateEntry("manifest.json").Open();
+                JsonSerializer.Serialize(entry, new { schema = ScribeResourcePack.SchemaName,
+                    version = ScribeResourcePack.SemanticVersion, entryCount = 1,
+                    entries = new[] { new { sha256, gid, path = name } }, totalSha256 = declared });
+            }
+            var output = new StringWriter();
+            var error = new StringWriter();
+            // A mocked acceptance of a wrong total must reach the next decision.
+            Assert.Equal(2, ScribeCli.Run(["resources", "--fetch-reader", "--pack", path,
+                "--entry-digests", "--manifest-total"], dir.FullName, output, error,
+                new StringReader("ok total\nmissing 0\n")));
+            Assert.Equal($"total\t{declared}\t{observed}\nrequired\t{Convert.ToHexString(Encoding.UTF8.GetBytes(name))}\npresent\n",
+                output.ToString());
+            Assert.Equal($"MissingEntry: Missing resource: {name}.{Environment.NewLine}", error.ToString());
+            output.GetStringBuilder().Clear();
+            error.GetStringBuilder().Clear();
+            Assert.Equal(1, ScribeCli.Run(["resources", "verify", "--pack", path], dir.FullName, output, error));
+            Assert.Empty(output.ToString());
+            Assert.Equal("TotalDigestMismatch: Ordered entry list digest differs." + Environment.NewLine, error.ToString());
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Theory]
     [InlineData("ok\nmismatch 0\n", 1, "EntryDigestMismatch: Resource digest differs: D5/S0/Test/A.scribe.json.")]
     [InlineData("ok\n", 2, "Invalid fetch digest response.")]
     [InlineData("ok\nok 1\n", 2, "Invalid fetch digest response.")]
