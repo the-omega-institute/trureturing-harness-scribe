@@ -30,6 +30,25 @@ fn same_digest(requested: &[u8], actual: &[u8]) -> bool {
     true
 }
 
+/// Only a successful install paired with this request's verified summary
+/// can succeed. A failing transport can preserve a verifier's rejection.
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    (result == 0) == (installed && rejection == 0 && requested.len() == 64 && observed.len() == 64 &&
+        forall|i: int| 0 <= i < 64 ==> (#[trigger] requested[i]) == observed[i] &&
+            ((48 <= requested[i] <= 57) || (97 <= requested[i] <= 102))),
+    !installed && rejection != 0 ==> result == rejection,
+    !installed && rejection == 0 ==> result == 1,
+))]
+fn fetch_status(installed: bool, requested: &[u8], observed: &[u8], rejection: u8) -> u8 {
+    if !installed && rejection != 0 {
+        rejection
+    } else if installed && rejection == 0 && same_digest(requested, observed) {
+        0
+    } else {
+        1
+    }
+}
+
 enum Membership {
     Complete,
     Missing(usize),
@@ -105,11 +124,12 @@ fn membership(count: usize, archive: &[usize]) -> Membership {
 
 #[cfg(not(verus_keep_ghost))]
 mod native {
-    use super::{membership, same_digest, Membership};
+    use super::{fetch_status, membership, same_digest, Membership};
     use std::{
         collections::{HashMap, HashSet},
         env, fs,
         io::{BufRead, BufReader, Read, Write},
+        os::{fd::AsRawFd, unix::process::CommandExt},
         path::{Path, PathBuf},
         process::{Command, ExitCode, Stdio},
     };
@@ -307,6 +327,82 @@ mod native {
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
     }
 
+    fn checked_report<'a>(installed: bool, digest: &str, record: &'a str) -> Result<&'a str, u8> {
+        let observed = record
+            .strip_prefix("resources verify: entries=")
+            .and_then(|line| line.strip_suffix('\n'))
+            .and_then(|line| line.split_once(" totalSha256="))
+            .filter(|(count, _)| {
+                count
+                    .parse::<usize>()
+                    .is_ok_and(|n| n.to_string() == *count)
+            })
+            .map_or("", |(_, sha)| sha);
+        let rejection = record
+            .parse::<u8>()
+            .ok()
+            .filter(|n| n.to_string() == record)
+            .unwrap_or(0);
+        match fetch_status(installed, digest.as_bytes(), observed.as_bytes(), rejection) {
+            0 => Ok(record),
+            error => Err(error),
+        }
+    }
+
+    unsafe extern "C" {
+        fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+    }
+
+    // The transport captures verifier stdout and stderr. Inherit a separate
+    // write end in this child tree only. The parent's copy stays CLOEXEC.
+    fn report_path(writer: &std::io::PipeWriter) -> String {
+        format!("/dev/fd/{}", writer.as_raw_fd())
+    }
+
+    fn download(mut command: Command, writer: &std::io::PipeWriter) -> std::io::Result<bool> {
+        const F_SETFD: i32 = 2; // Linux and macOS
+        let fd = writer.as_raw_fd();
+        command.arg(report_path(writer)).stdout(Stdio::null());
+        // SAFETY: the writer stays live through spawn. Only the forked child
+        // clears close-on-exec, using async-signal-safe fcntl without allocation.
+        unsafe {
+            command.pre_exec(move || {
+                if fcntl(fd, F_SETFD, 0) == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        Ok(command.status()?.success())
+    }
+
+    fn collect_report(
+        run: impl FnOnce(&std::io::PipeWriter) -> std::io::Result<bool>,
+    ) -> std::io::Result<(bool, String)> {
+        let (reader, writer) = std::io::pipe()?;
+        let installed = run(&writer)?;
+        drop(writer);
+        // The pinned transport waits for one verifier. Its canonical summary
+        // or u8 fits in 128 bytes, below PIPE_BUF. Require EOF after the reply.
+        // A descendant left behind on interruption must not stall the parent.
+        const F_SETFL: i32 = 4;
+        #[cfg(target_os = "linux")]
+        const O_NONBLOCK: i32 = 0o4000;
+        #[cfg(target_os = "macos")]
+        const O_NONBLOCK: i32 = 4;
+        // SAFETY: this is the live, privately owned read end of the pipe.
+        if unsafe { fcntl(reader.as_raw_fd(), F_SETFL, O_NONBLOCK) } == -1 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut record = String::new();
+        const MAX_REPORT: u64 = 128;
+        reader.take(MAX_REPORT + 1).read_to_string(&mut record)?;
+        if record.len() as u64 > MAX_REPORT {
+            return Err(std::io::Error::other("Oversized verifier response"));
+        }
+        Ok((installed, record))
+    }
+
     fn fetch(dll: &str, digest: &str, args: &[String]) -> Result<(), Failure> {
         if !same_digest(digest.as_bytes(), digest.as_bytes()) {
             return Err((
@@ -358,9 +454,8 @@ mod native {
         } else {
             fs::create_dir_all(&directory).map_err(io)?;
             let executable = env::current_exe().map_err(io)?;
-            // The caller's private scratch directory holds the callback and its status.
-            let status_path = executable.with_file_name("pack-verifier-status");
-            let result = Command::new("chrono-distribution")
+            let mut command = Command::new("chrono-distribution");
+            command
                 .args([
                     "fetch-published",
                     "--repository",
@@ -374,20 +469,12 @@ mod native {
                 .arg(&pack)
                 .arg("--")
                 .arg(&executable)
-                .args(["verify", dll, digest])
-                .arg(&status_path)
-                .stdout(std::process::Stdio::null())
-                .status()
-                .map_err(io)?;
-            if !result.success() {
-                let code = match fs::read_to_string(&status_path) {
-                    Ok(record) => record.parse::<u8>().unwrap_or(1),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => 1,
-                    Err(e) => return Err(io(e)),
-                };
-                return Err((code, format!("FetchFailed: {prefix}-{digest}")));
-            }
-            print!("{}", fs::read_to_string(&status_path).map_err(io)?);
+                .args(["verify", dll, digest]);
+            let (installed, record) =
+                collect_report(|writer| download(command, writer)).map_err(io)?;
+            let report = checked_report(installed, digest, &record)
+                .map_err(|code| (code, format!("FetchFailed: {prefix}-{digest}")))?;
+            print!("{report}");
         }
         let directory = directory.canonicalize().map_err(io)?;
         println!(
@@ -427,6 +514,108 @@ mod native {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn overlapping_fetches_only_return_their_own_reports() {
+            let digest = "a".repeat(64);
+            let other = "b".repeat(64);
+            let first = format!("resources verify: entries=0 totalSha256={digest}\n");
+            let second = format!("resources verify: entries=1 totalSha256={other}\n");
+            for (a, b) in [(&*first, "2"), ("2", &*second), (&*first, &*second)] {
+                // Both cold fetches start. B finishes between A's callback and
+                // A's transport return, the ordering that lost A's old status.
+                let (ok_a, report_a) = collect_report(|writer_a| {
+                    let (ok_b, report_b) = collect_report(|writer_b| {
+                        fs::write(report_path(writer_a), a)?;
+                        fs::write(report_path(writer_b), b)?;
+                        Ok(b == second)
+                    })?;
+                    assert_eq!(
+                        checked_report(ok_b, &other, &report_b),
+                        if ok_b { Ok(b) } else { Err(2) }
+                    );
+                    Ok(a == first)
+                })
+                .unwrap();
+                assert_eq!(
+                    checked_report(ok_a, &digest, &report_a),
+                    if ok_a { Ok(a) } else { Err(2) }
+                );
+            }
+        }
+
+        #[test]
+        fn interrupted_writer_cannot_block_or_supply_a_later_fetch() {
+            let mut orphan = None;
+            let result = collect_report(|mut writer| {
+                orphan = Some(writer.try_clone()?);
+                writer.write_all(b"2")?;
+                Ok(false)
+            });
+            assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+            let mut orphan = orphan.unwrap();
+            assert_eq!(
+                orphan.write(b"2").unwrap_err().kind(),
+                std::io::ErrorKind::BrokenPipe
+            );
+            let (_, missing) = collect_report(|_| Ok(false)).unwrap();
+            assert_eq!(checked_report(false, "", &missing), Err(1));
+            let digest = "a".repeat(64);
+            let summary = format!("resources verify: entries=0 totalSha256={digest}\n");
+            let (installed, retry) = collect_report(|mut writer| {
+                writer.write_all(summary.as_bytes())?;
+                Ok(true)
+            })
+            .unwrap();
+            assert_eq!(
+                checked_report(installed, &digest, &retry),
+                Ok(summary.as_str())
+            );
+        }
+
+        #[test]
+        fn malformed_or_oversized_pipe_payloads_are_not_reports() {
+            for payload in [vec![0xff], vec![b'0'; 129]] {
+                assert!(collect_report(|writer| {
+                    fs::write(report_path(writer), &payload)?;
+                    Ok(true)
+                })
+                .is_err());
+            }
+        }
+
+        #[test]
+        fn a_success_requires_one_complete_matching_verifier_reply() {
+            let digest = "a".repeat(64);
+            let summary = format!(
+                "resources verify: entries={} totalSha256={digest}\n",
+                usize::MAX
+            );
+            assert_eq!(
+                checked_report(true, &digest, &summary),
+                Ok(summary.as_str())
+            );
+            assert_eq!(checked_report(false, &digest, &summary), Err(1));
+            assert_eq!(checked_report(true, &"b".repeat(64), &summary), Err(1));
+            for record in [
+                "",
+                "0",
+                "2",
+                "1",
+                summary.trim_end(),
+                &format!("{summary}{summary}"),
+                &format!("{summary}\0"),
+                &summary.replace("entries=", "entries=0"),
+            ] {
+                assert_eq!(checked_report(true, &digest, record), Err(1));
+            }
+            for code in 1..=u8::MAX {
+                assert_eq!(checked_report(false, &digest, &code.to_string()), Err(code));
+            }
+            for record in ["", "0", "+2", "02", "256", "2\n"] {
+                assert_eq!(checked_report(false, &digest, record), Err(1));
+            }
+        }
 
         #[test]
         fn membership_agrees_with_ordered_set_difference() {
