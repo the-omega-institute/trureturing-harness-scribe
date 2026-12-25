@@ -63,18 +63,25 @@ verus! {
     spec fn agrees(left: &Observation, right: &Observation) -> bool {
         left.count == right.count && matching_digest(left.total, right.total)
     }
+
+    spec fn reported(reader: &Observation, summary: Option<&Observation>) -> bool {
+        match summary {
+            Some(report) => agrees(reader, report),
+            None => false,
+        }
+    }
 }
 
 // The payload report must match the required names, physical members,
 // acknowledged digests and verified total before reconciling structure.
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
     (result == Agreement::BadSummary) ==
-        (present != reader.count || digests != reader.count || !agrees(reader, summary)),
+        (present != reader.count || digests != reader.count || !reported(reader, summary)),
     (result == Agreement::InconsistentStructure) ==
-        (present == reader.count && digests == reader.count && agrees(reader, summary)
+        (present == reader.count && digests == reader.count && reported(reader, summary)
             && !agrees(structure, reader)),
     (result == Agreement::Accepted) ==
-        (present == reader.count && digests == reader.count && agrees(reader, summary)
+        (present == reader.count && digests == reader.count && reported(reader, summary)
             && agrees(structure, reader)),
 ))]
 fn reconcile(
@@ -82,8 +89,11 @@ fn reconcile(
     reader: &Observation,
     present: usize,
     digests: usize,
-    summary: &Observation,
+    summary: Option<&Observation>,
 ) -> Agreement {
+    let Some(summary) = summary else {
+        return Agreement::BadSummary;
+    };
     if present != reader.count
         || digests != reader.count
         || summary.count != reader.count
@@ -158,19 +168,26 @@ enum Membership {
     Extra(usize),
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    spec fn ordered_difference(count: usize, archive: Seq<usize>, result: Membership) -> bool {
+        match result {
+            Membership::Missing(i) => i < count && !archive.contains(i)
+                && forall|j: usize| j < i ==> archive.contains(j),
+            Membership::Extra(i) => i < archive.len() && archive[i as int] >= count
+                && (forall|j: int| 0 <= j < i ==> archive[j] < count)
+                && (forall|j: usize| j < count ==> archive.contains(j)),
+            Membership::Complete =>
+                (forall|j: usize| j < count ==> archive.contains(j))
+                && (forall|j: int| 0 <= j < archive.len() ==> archive[j] < count),
+        }
+    }
+}
+
 /// Manifest identities are 0..count, in declaration order. An archive path
-/// outside the manifest gets the sentinel count. Both lists are unique.
+/// outside the manifest gets the sentinel count.
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
-    match result {
-        Membership::Missing(i) => i < count && !archive@.contains(i)
-            && forall|j: usize| j < i ==> archive@.contains(j),
-        Membership::Extra(i) => i < archive.len() && archive@[i as int] >= count
-            && (forall|j: int| 0 <= j < i ==> archive@[j] < count)
-            && (forall|j: usize| j < count ==> archive@.contains(j)),
-        Membership::Complete =>
-            (forall|j: usize| j < count ==> archive@.contains(j))
-            && (forall|j: int| 0 <= j < archive.len() ==> archive@[j] < count),
-    },
+    ordered_difference(count, archive@, result),
 ))]
 fn membership(count: usize, archive: &[usize]) -> Membership {
     let mut seen = Vec::<bool>::new();
@@ -225,10 +242,31 @@ fn membership(count: usize, archive: &[usize]) -> Membership {
     Membership::Complete
 }
 
+// Check physical identity before set difference. Distinct extras share the
+// manifest sentinel but retain separate IDs in the physical sequence.
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires physical.len() == archive.len(),
+    ensures match result {
+        Err(i) => i < physical.len() && !structure::fresh(physical@, i as int)
+            && forall|j: int| 0 <= j < i ==> #[trigger] structure::fresh(physical@, j),
+        Ok(decision) => ordered_difference(count, archive@, decision)
+            && forall|j: int| 0 <= j < physical.len() ==> #[trigger] structure::fresh(physical@, j),
+    },
+))]
+fn member_decision(
+    count: usize,
+    physical: &[usize],
+    archive: &[usize],
+) -> Result<Membership, usize> {
+    structure::unique_ids(physical)?;
+    Ok(membership(count, archive))
+}
+
 #[cfg(not(verus_keep_ghost))]
 mod native {
+    use super::structure::{unique_ids, wire::slots};
     use super::{
-        digest_pair, entry_pair, fetch_status, membership, reconcile, same_digest, Agreement,
+        digest_pair, entry_pair, fetch_status, member_decision, reconcile, same_digest, Agreement,
         DigestPair, Membership, Observation,
     };
     use std::{
@@ -346,9 +384,6 @@ mod native {
             }
             result.push(name);
         }
-        if super::structure::wire::first_duplicate(result.iter().copied()) < result.len() {
-            return Err(invalid());
-        }
         Ok(result)
     }
 
@@ -362,8 +397,11 @@ mod native {
         let mut present = String::new();
         input.read_line(&mut required).map_err(io)?;
         let expected = names(&required, "required")?;
+        unique_ids(&slots(expected.iter().copied()))
+            .map_err(|_| (1, "Invalid required resource names".into()))?;
         input.read_line(&mut present).map_err(io)?;
         let actual = names(&present, "present")?;
+        let physical = slots(actual.iter().copied());
         let ids: HashMap<_, _> = expected
             .iter()
             .enumerate()
@@ -373,7 +411,8 @@ mod native {
             .iter()
             .map(|name| ids.get(name).copied().unwrap_or(ids.len()))
             .collect();
-        let decision = membership(ids.len(), &archive);
+        let decision = member_decision(ids.len(), &physical, &archive)
+            .map_err(|_| (1, "Invalid present resource names".into()))?;
         match decision {
             Membership::Complete => writeln!(reply, "ok"),
             Membership::Missing(i) => writeln!(reply, "missing {i}"),
@@ -460,14 +499,13 @@ mod native {
         input.read_to_end(&mut summary).map_err(io)?;
         let (count, present, digests, total) = accepted?;
         let summary = std::str::from_utf8(&summary).map_err(|e| (1, e.to_string()))?;
-        let missing = || (1, "Missing verified manifest digest".into());
-        let report = payload_report(summary).ok_or_else(missing)?;
+        let report = payload_report(summary);
         let reader = Observation {
             count,
             total: total.as_bytes(),
         };
-        match reconcile(structure, &reader, present, digests, &report) {
-            Agreement::BadSummary => Err(missing()),
+        match reconcile(structure, &reader, present, digests, report.as_ref()) {
+            Agreement::BadSummary => Err((1, "Missing verified manifest digest".into())),
             Agreement::InconsistentStructure => {
                 Err((1, "Inconsistent fetch manifest observations".into()))
             }
@@ -728,6 +766,7 @@ mod native {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::membership;
 
         fn observation(count: usize, total: &str) -> Observation<'_> {
             Observation {
@@ -742,22 +781,26 @@ mod native {
             let a = "a".repeat(64);
             let b = "b".repeat(64);
             let good = observation(1, &a);
-            assert_eq!(reconcile(&good, &good, 1, 1, &good), Accepted);
-            assert_eq!(reconcile(&good, &good, 0, 1, &good), BadSummary);
-            assert_eq!(reconcile(&good, &good, 1, 0, &good), BadSummary);
+            assert_eq!(reconcile(&good, &good, 1, 1, Some(&good)), Accepted);
+            assert_eq!(reconcile(&good, &good, 0, 1, Some(&good)), BadSummary);
+            assert_eq!(reconcile(&good, &good, 1, 0, Some(&good)), BadSummary);
             for other in [
                 observation(0, &a),
                 observation(1, &b),
                 observation(usize::MAX, &a),
             ] {
-                assert_eq!(reconcile(&other, &good, 1, 1, &good), InconsistentStructure);
-                assert_eq!(reconcile(&good, &good, 1, 1, &other), BadSummary);
+                assert_eq!(reconcile(&other, &good, 1, 1, None), BadSummary);
+                assert_eq!(
+                    reconcile(&other, &good, 1, 1, Some(&good)),
+                    InconsistentStructure
+                );
+                assert_eq!(reconcile(&good, &good, 1, 1, Some(&other)), BadSummary);
                 let n = other.count;
-                assert_eq!(reconcile(&good, &other, n, n, &good), BadSummary);
+                assert_eq!(reconcile(&good, &other, n, n, Some(&good)), BadSummary);
             }
             let upper = a.to_uppercase();
             let bad = observation(1, &upper);
-            assert_eq!(reconcile(&bad, &bad, 1, 1, &bad), BadSummary);
+            assert_eq!(reconcile(&bad, &bad, 1, 1, Some(&bad)), BadSummary);
         }
 
         #[test]
@@ -1092,6 +1135,28 @@ mod native {
                 let decision = exchange(&mut request.as_bytes(), &mut reply).unwrap();
                 assert_eq!(reply, response.as_bytes(), "{request}");
                 assert_eq!(decision.is_some(), response == "ok\n", "{request}");
+            }
+        }
+
+        #[test]
+        fn duplicate_members_precede_set_difference_without_reading_the_next_frame() {
+            for (request, kind, remaining) in [
+                (
+                    "required\t41\t41\npresent\t42\n",
+                    "required",
+                    "present\t42\n",
+                ),
+                ("required\t41\npresent\t42\t42\nnext\n", "present", "next\n"),
+                ("required\t41\npresent\t41\t41\nnext\n", "present", "next\n"),
+            ] {
+                let mut input = request.as_bytes();
+                let mut reply = Vec::new();
+                assert_eq!(
+                    exchange(&mut input, &mut reply),
+                    Err((1, format!("Invalid {kind} resource names")))
+                );
+                assert_eq!(input, remaining.as_bytes());
+                assert!(reply.is_empty());
             }
         }
 

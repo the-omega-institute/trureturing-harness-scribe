@@ -134,7 +134,7 @@ fn canonical_path(gid: &[u8], path: &[u8]) -> bool {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    spec fn fresh(ids: Seq<usize>, i: int) -> bool
+    pub(super) open spec fn fresh(ids: Seq<usize>, i: int) -> bool
         recommends 0 <= i < ids.len()
     {
         ids[i] < ids.len() && !(exists|j: int| 0 <= j < i && ids[j] == ids[i])
@@ -173,6 +173,78 @@ fn repeated(ids: &[usize]) -> usize {
         i += 1;
     }
     i
+}
+
+// Interpret the sentinel here, before any archive or member-list reply.
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    match result {
+        Ok(()) => forall|i: int| 0 <= i < ids.len() ==> #[trigger] fresh(ids@, i),
+        Err(i) => i < ids.len() && !fresh(ids@, i as int)
+            && forall|j: int| 0 <= j < i ==> #[trigger] fresh(ids@, j),
+    },
+))]
+pub(super) fn unique_ids(ids: &[usize]) -> Result<(), usize> {
+    let duplicate = repeated(ids);
+    if duplicate < ids.len() {
+        Err(duplicate)
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg_attr(test, derive(Debug, PartialEq))]
+enum Archive {
+    Duplicate(usize),
+    MissingManifest,
+    Accepted,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    spec fn unique_so_far(names: Seq<String>, i: int) -> bool
+        recommends 0 <= i < names.len()
+    {
+        !(exists|j: int| 0 <= j < i && (#[trigger] names[j])@ == names[i]@)
+    }
+}
+
+// The wire interns equal decoded strings to equal in-range IDs. Given that
+// representation, prove the first fault against the original ordered names.
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires
+        ids.len() == names.len(),
+        forall|i: int| 0 <= i < ids.len() ==> ids@[i] < ids.len(),
+        forall|i: int, j: int| 0 <= i < j < ids.len() ==>
+            ((#[trigger] ids@[i]) == (#[trigger] ids@[j])) == (names@[i]@ == names@[j]@),
+    ensures
+        forall|i: usize| (result == Archive::Duplicate(i)) ==
+            (i < names.len() && !(#[trigger] unique_so_far(names@, i as int))
+                && forall|j: int| 0 <= j < i ==> #[trigger] unique_so_far(names@, j)),
+        (result == Archive::MissingManifest) ==
+            ((forall|j: int| 0 <= j < names.len() ==> #[trigger] unique_so_far(names@, j))
+                && !(exists|j: int| named(names@, j, "manifest.json".spec_bytes()))),
+        (result == Archive::Accepted) ==
+            ((forall|j: int| 0 <= j < names.len() ==> #[trigger] unique_so_far(names@, j))
+                && (exists|j: int| named(names@, j, "manifest.json".spec_bytes()))),
+))]
+fn archive_decision(names: &[String], ids: &[usize]) -> Archive {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int| 0 <= i < names.len() implies
+            (#[trigger] unique_so_far(names@, i)) == fresh(ids@, i) by {
+            assert forall|j: int| #![trigger ids@[j]] #![trigger names@[j]] 0 <= j < i implies
+                (ids@[j] == ids@[i]) == (names@[j]@ == names@[i]@) by {}
+        }
+    }
+    if let Err(i) = unique_ids(ids) {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(!unique_so_far(names@, i as int)); }
+        Archive::Duplicate(i)
+    } else if !has_manifest(names) {
+        Archive::MissingManifest
+    } else {
+        Archive::Accepted
+    }
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -308,6 +380,7 @@ fn classify(row: &DecodedRow, previous: Option<&[u16]>) -> Row {
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
 enum Fault {
+    InvalidFrame,
     Count,
     Gid(usize),
     Path(usize),
@@ -319,24 +392,40 @@ enum Fault {
 // Retain the row error category when returning the offending index.
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
     match result {
-        Fault::Count => count != rows.len() || gids.len() != rows.len() || paths.len() != rows.len(),
-        Fault::Gid(i) => count == rows.len() && gids.len() == rows.len() && paths.len() == rows.len()
+        Fault::InvalidFrame => words != 4 * fields || fields != rows.len(),
+        Fault::Count => words == 4 * fields && fields == rows.len()
+            && (count != rows.len() || gids.len() != rows.len() || paths.len() != rows.len()),
+        Fault::Gid(i) => words == 4 * fields && fields == rows.len()
+            && count == rows.len() && gids.len() == rows.len() && paths.len() == rows.len()
             && i < gids.len() && !fresh(gids@, i as int)
             && forall|j: int| 0 <= j < i ==> #[trigger] fresh(gids@, j),
-        Fault::Path(i) => count == rows.len() && gids.len() == rows.len() && paths.len() == rows.len()
+        Fault::Path(i) => words == 4 * fields && fields == rows.len()
+            && count == rows.len() && gids.len() == rows.len() && paths.len() == rows.len()
             && (forall|j: int| 0 <= j < gids.len() ==> #[trigger] fresh(gids@, j))
             && i < paths.len() && !fresh(paths@, i as int)
             && forall|j: int| 0 <= j < i ==> #[trigger] fresh(paths@, j),
-        Fault::Row(i, code) => count == rows.len() && gids.len() == rows.len() && paths.len() == rows.len()
+        Fault::Row(i, code) => words == 4 * fields && fields == rows.len()
+            && count == rows.len() && gids.len() == rows.len() && paths.len() == rows.len()
             && (forall|j: int| 0 <= j < gids.len() ==> #[trigger] fresh(gids@, j) && #[trigger] fresh(paths@, j))
             && i < rows.len() && rows@[i as int] != Row::Valid && code == rows@[i as int]
             && forall|j: int| 0 <= j < i ==> (#[trigger] rows@[j]) == Row::Valid,
-        Fault::None => count == rows.len() && gids.len() == rows.len() && paths.len() == rows.len()
+        Fault::None => words == 4 * fields && fields == rows.len()
+            && count == rows.len() && gids.len() == rows.len() && paths.len() == rows.len()
             && forall|j: int| 0 <= j < rows.len() ==> #[trigger] fresh(gids@, j)
                 && #[trigger] fresh(paths@, j) && rows@[j] == Row::Valid,
     },
 ))]
-fn first_fault(count: i32, gids: &[usize], paths: &[usize], rows: &[Row]) -> Fault {
+fn first_fault(
+    words: usize,
+    fields: usize,
+    count: i32,
+    gids: &[usize],
+    paths: &[usize],
+    rows: &[Row],
+) -> Fault {
+    if !complete_rows(words, fields) || fields != rows.len() {
+        return Fault::InvalidFrame;
+    }
     if count < 0
         || count as usize != rows.len()
         || gids.len() != rows.len()
@@ -344,17 +433,15 @@ fn first_fault(count: i32, gids: &[usize], paths: &[usize], rows: &[Row]) -> Fau
     {
         return Fault::Count;
     }
-    let g = repeated(gids);
-    if g < gids.len() {
+    if let Err(g) = unique_ids(gids) {
         return Fault::Gid(g);
     }
-    let p = repeated(paths);
-    if p < paths.len() {
+    if let Err(p) = unique_ids(paths) {
         return Fault::Path(p);
     }
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant i <= rows.len(),
+        invariant i <= rows.len(), words == 4 * fields, fields == rows.len(),
             count == rows.len(), gids.len() == rows.len(), paths.len() == rows.len(),
             forall|j: int| 0 <= j < gids.len() ==> #[trigger] fresh(gids@, j),
             forall|j: int| 0 <= j < paths.len() ==> #[trigger] fresh(paths@, j),
@@ -373,8 +460,8 @@ fn first_fault(count: i32, gids: &[usize], paths: &[usize], rows: &[Row]) -> Fau
 #[cfg(not(verus_keep_ghost))]
 pub(super) mod wire {
     use super::{
-        classify, complete_rows, entry_fields, first_fault, has_manifest, repeated, root_fields,
-        supported_schema, supported_version, DecodedRow, Fault, Row,
+        archive_decision, classify, entry_fields, first_fault, root_fields, supported_schema,
+        supported_version, Archive, DecodedRow, Fault, Row,
     };
     use crate::same_digest;
     use std::{
@@ -420,16 +507,12 @@ pub(super) mod wire {
     }
 
     // Equal names share an in-range ID. Keep the original enumeration order.
-    fn slots<'a>(values: impl Iterator<Item = &'a str>) -> Vec<usize> {
+    pub(crate) fn slots<'a>(values: impl Iterator<Item = &'a str>) -> Vec<usize> {
         let mut first = HashMap::new();
         values
             .enumerate()
             .map(|(i, key)| *first.entry(key).or_insert(i))
             .collect()
-    }
-
-    pub(crate) fn first_duplicate<'a>(names: impl Iterator<Item = &'a str>) -> usize {
-        repeated(&slots(names))
     }
 
     fn decode_names(names: &[&str]) -> Result<Vec<String>, Failure> {
@@ -457,22 +540,20 @@ pub(super) mod wire {
             return Err(invalid());
         };
         let names = decode_names(names)?;
-        let duplicate = first_duplicate(names.iter().map(String::as_str));
-        if duplicate < names.len() {
-            return Err(reject(reply, &format!("path {duplicate}")));
+        let ids = slots(names.iter().map(String::as_str));
+        match archive_decision(&names, &ids) {
+            Archive::Duplicate(i) => Err(reject(reply, &format!("path {i}"))),
+            Archive::MissingManifest => Err(reject(reply, "missing")),
+            Archive::Accepted => decide(reply, "archive", true),
         }
-        if !has_manifest(&names) {
-            return Err(reject(reply, "missing"));
-        }
-        decide(reply, "archive", true)
     }
 
     fn rows(count: &str, data: &[&str], observed: usize) -> Result<Fault, Failure> {
         let declared = count.parse::<i32>().map_err(|_| invalid())?;
-        if declared.to_string() != count || !complete_rows(data.len(), observed) {
+        if declared.to_string() != count {
             return Err(invalid());
         }
-        let mut status = Vec::with_capacity(observed);
+        let mut status = Vec::with_capacity(data.len() / 4);
         let mut previous = Vec::new();
         let mut units = Vec::new();
         for row in data.chunks_exact(4) {
@@ -511,7 +592,10 @@ pub(super) mod wire {
         // Strict encoding is injective, so the wire keys preserve ordinal identity.
         let gids = slots(data.chunks_exact(4).map(|row| row[1]));
         let paths = slots(data.chunks_exact(4).map(|row| row[2]));
-        Ok(first_fault(declared, &gids, &paths, &status))
+        match first_fault(data.len(), observed, declared, &gids, &paths, &status) {
+            Fault::InvalidFrame => Err(invalid()),
+            decision => Ok(decision),
+        }
     }
 
     pub(crate) fn verify(
@@ -552,7 +636,7 @@ pub(super) mod wire {
                         Fault::Row(i, Row::InvalidGid) => format!("invalid {i}"),
                         Fault::Row(i, Row::NonModule) => format!("module {i}"),
                         Fault::Row(i, Row::Inconsistent) => format!("row {i}"),
-                        Fault::Row(_, Row::Valid) => return Err(invalid()),
+                        Fault::InvalidFrame | Fault::Row(_, Row::Valid) => return Err(invalid()),
                     };
                     return Err(reject(reply, &reason));
                 }
@@ -575,6 +659,7 @@ pub(super) mod wire {
 
     #[cfg(test)]
     mod tests {
+        use super::super::repeated;
         use super::*;
 
         #[test]
@@ -597,25 +682,54 @@ pub(super) mod wire {
         }
 
         #[test]
+        fn duplicate_archive_names_win_even_without_a_manifest() {
+            for n in 0..=5 {
+                for mut code in 0..5usize.pow(n) {
+                    let names: Vec<_> = (0..n)
+                        .map(|_| {
+                            let name = ["", "Ω", "a", "manifest.json", "Manifest.json"][code % 5];
+                            code /= 5;
+                            name.to_owned()
+                        })
+                        .collect();
+                    let expected = match (0..names.len()).find(|&i| names[..i].contains(&names[i]))
+                    {
+                        Some(i) => Archive::Duplicate(i),
+                        None if names.iter().any(|s| s == "manifest.json") => Archive::Accepted,
+                        None => Archive::MissingManifest,
+                    };
+                    let ids = slots(names.iter().map(String::as_str));
+                    assert_eq!(archive_decision(&names, &ids), expected, "{names:?}");
+                }
+            }
+        }
+
+        #[test]
         fn phase_order_beats_earlier_row_positions() {
             let unique = [0, 1, 2];
             let gids = [0, 1, 1];
             let paths = [0, 0, 2];
             let bad = [Row::NonModule, Row::InvalidGid, Row::Inconsistent];
-            for n in [i32::MIN, -1, 0, 2, 4, i32::MAX] {
-                assert_eq!(first_fault(n, &gids, &paths, &bad), Fault::Count);
+            for (words, fields) in [(12, 2), (11, 3), (8, 2), (0, usize::MAX)] {
+                assert_eq!(
+                    first_fault(words, fields, -1, &gids, &paths, &bad),
+                    Fault::InvalidFrame
+                );
             }
-            assert_eq!(first_fault(3, &gids, &paths, &bad), Fault::Gid(2));
-            assert_eq!(first_fault(3, &unique, &paths, &bad), Fault::Path(1));
+            for n in [i32::MIN, -1, 0, 2, 4, i32::MAX] {
+                assert_eq!(first_fault(12, 3, n, &gids, &paths, &bad), Fault::Count);
+            }
+            assert_eq!(first_fault(12, 3, 3, &gids, &paths, &bad), Fault::Gid(2));
+            assert_eq!(first_fault(12, 3, 3, &unique, &paths, &bad), Fault::Path(1));
             assert_eq!(
-                first_fault(3, &unique, &unique, &bad),
+                first_fault(12, 3, 3, &unique, &unique, &bad),
                 Fault::Row(0, Row::NonModule)
             );
             assert_eq!(
-                first_fault(3, &unique, &unique, &[Row::Valid; 3]),
+                first_fault(12, 3, 3, &unique, &unique, &[Row::Valid; 3]),
                 Fault::None
             );
-            assert_eq!(first_fault(0, &[], &[], &[]), Fault::None);
+            assert_eq!(first_fault(0, 0, 0, &[], &[], &[]), Fault::None);
         }
 
         fn hex(s: &str) -> String {
