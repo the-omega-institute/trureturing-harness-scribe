@@ -190,8 +190,12 @@ internal sealed record ReportProducerScope(string Schema, string Registration, s
         return files.ToArray();
     }
 
-    private static JsonElement NativeManifest(RepositorySnapshot snapshot) =>
-        JsonSerializer.Deserialize<JsonElement>(snapshot.Files[RepoPath.CreateKnown(InputManifest)].Text, Options);
+    private static JsonElement NativeManifest(RepositorySnapshot snapshot)
+    {
+        if (!snapshot.TryGetFile(InputManifest, out var file))
+            throw new InvalidDataException($"missing report input manifest: {InputManifest}");
+        return JsonSerializer.Deserialize<JsonElement>(file.Text, Options);
+    }
 
     private static JsonElement ScopeElement(JsonElement manifest, string scope)
     {
