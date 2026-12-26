@@ -11,22 +11,6 @@ internal sealed record PullRequestLeanPlan(ImmutableArray<string> Targets, Immut
 
 internal static class PullRequestLeanChecks
 {
-    private const string Inspector = "tools/lean-inspector/";
-    private const string Interface = "tools/lean-inspector-interface/";
-
-    private static RepositorySnapshot Sources(string root)
-    {
-        var raw = GitRepositorySnapshotReader.ReadCurrentBatch(root,
-            inventory => RetiredToolsInventory.LeanBodies("check", null, inventory),
-            pathspecs: ["D5", "Reg", "src", "Trureturing.lean", Inspector, Interface, "Golden/Frozen/state",
-                ReportProducerScope.InputManifest, ":(glob)Meta/*"]);
-        return SnapshotDecoder.Decode(raw) switch
-        {
-            SnapshotDecodeOutcome.Decoded accepted => accepted.Snapshot,
-            SnapshotDecodeOutcome.InfrastructureFailure failure => throw new InvalidDataException(failure.Message),
-        };
-    }
-
     internal static int Plan(string root, string manifest, TextWriter output, string? baseRevision = null)
     {
         var selection = RetiredToolsInventory.AffectedPaths(manifest, baseRevision is not null);
@@ -270,42 +254,5 @@ internal static class PullRequestLeanChecks
             if (reply[i + 1] == 1) targets.Add(names[i]);
             if (reply[i + 1] == 2) programs.Add(names[i]);
         }
-    }
-
-    internal static ImmutableArray<RuleFinding> ProofFindings(LeanAxiomReport report) =>
-        RepositoryRules.Sorry(report).AddRange(RepositoryRules.Axioms(report));
-
-    internal static int Check(string root, string? artifact, ImmutableArray<string> targets,
-        ImmutableArray<string> paths, TextWriter output, TextWriter error)
-    {
-        if (targets.IsEmpty)
-        {
-            if (artifact is not null)
-                throw new InvalidDataException("omit --report when the Lean target manifest is empty");
-            var selection = ScribeDefinitionSelector.Select(root, paths);
-            if (!selection.IsSuccess)
-                throw new InvalidDataException(selection.Failure);
-            if (!selection.Paths.IsEmpty)
-                throw new InvalidDataException("selected Scribe definitions require Lean targets");
-            return ScribeContentChecks.Run(root, paths, LeanAxiomReport.CreateScoped(new Dictionary<string, LeanFileReport>()), output, error);
-        }
-        if (artifact is null)
-            throw new InvalidDataException("nonempty Lean targets require --report");
-
-        var snapshot = Sources(root);
-        var scope = LeanReportScope.Create(snapshot, targets.Select(RepoPath.CreateKnown));
-        var report = RawLeanReportArtifact.ReadFileForScope(artifact, scope, validateMaterials: true);
-        var lean = LeanClosureValidator.Validate(scope.SourceSnapshot, report) switch
-        {
-            LeanValidationOutcome.Accepted accepted => accepted.Capability,
-            LeanValidationOutcome.InfrastructureFailure failure => throw new InvalidDataException(failure.Message),
-        };
-        var frozen = snapshot.Files.Values.Where(file => FrozenStatePath.TryToModulePath(file.Path.Value, out var owner)
-            && scope.Paths.Contains(owner));
-        var findings = RepositoryRules.FrozenStates(scope.SourceSnapshot, lean, frozen).AddRange(ProofFindings(report));
-        foreach (var finding in findings) error.WriteLine(finding.Path + ": " + finding.Message);
-        if (!findings.IsEmpty) return 1;
-        var emitted = ScribeEmitter.CheckPaths(root, paths, output, error, report);
-        return emitted != 0 ? emitted : ScribeContentChecks.Run(root, paths, report, output, error);
     }
 }

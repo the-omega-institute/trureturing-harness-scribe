@@ -7,7 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../StrataLint.Engine/StrataLint.Engine.csproj" />
-    <ProjectReference Include="../Trureturing.Truth/Trureturing.Truth.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" GeneratePathProperty="true" />
     <None Include="$(PkgMicrosoft_CodeAnalysis_BannedApiAnalyzers)/analyzers/dotnet/cs/Microsoft.CodeAnalysis.BannedApiAnalyzers.dll"
           Link="Scripting/Microsoft.CodeAnalysis.BannedApiAnalyzers.dll" CopyToOutputDirectory="PreserveNewest" />
@@ -19,7 +18,6 @@
     <EmbeddedResource Include="$(MSBuildProjectFullPath)" LogicalName="scribe-build-project.xml" ProducerSource="tools/StrataLint.Scribe/$(MSBuildProjectFile)" />
     <EmbeddedResource Include="packages.lock.json" LogicalName="scribe-packages.lock.json" ProducerSource="tools/StrataLint.Scribe/packages.lock.json" />
     <EmbeddedResource Include="Vendor/Katex/katex.min.js" LogicalName="katex.min.js" ProducerSource="tools/StrataLint.Scribe/Vendor/Katex/katex.min.js" />
-    <PackageReference Include="Jint" />
     <AdditionalFiles Include="../Architecture/BannedSymbols.txt" />
     <AdditionalFiles Include="../Architecture/BannedSymbols.Determinism.txt" />
     <AdditionalFiles Include="../Architecture/BannedSymbols.Guid.txt" />

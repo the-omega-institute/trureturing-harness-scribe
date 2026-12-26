@@ -190,31 +190,23 @@ pub(crate) fn module(path: &[u8]) -> Option<Vec<u8>> {
 
 /// `changed` is membership in the full change set, before filtering import seeds.
 #[cfg_attr(verus_keep_ghost, verus_spec(read => ensures
-    read == (path@ == "lean-report-inputs.json".spec_bytes() ||
-        if check {
-            report(path@) || program(path@) || frozen(path@)
-        } else {
-            (imports && (report(path@) || program(path@)))
-            || (archive && path@ == ".config/mise/conf.d/compiled-judge-runtime.toml".spec_bytes())
-            || (changed && frozen(path@))
-            || at(path@, "Meta/".spec_bytes(), false)
-            || at(path@, "Golden/Projection/".spec_bytes(), false)
-        }),
+    read == (path@ == "lean-report-inputs.json".spec_bytes()
+        || (imports && (report(path@) || program(path@)))
+        || (archive && path@ == ".config/mise/conf.d/compiled-judge-runtime.toml".spec_bytes())
+        || (changed && frozen(path@))
+        || at(path@, "Meta/".spec_bytes(), false)
+        || at(path@, "Golden/Projection/".spec_bytes(), false)),
 ))]
-pub(crate) fn body(path: &[u8], check: bool, imports: bool, archive: bool, changed: bool) -> bool {
+pub(crate) fn body(path: &[u8], imports: bool, archive: bool, changed: bool) -> bool {
     let profile = ".config/mise/conf.d/compiled-judge-runtime.toml".as_bytes();
     let code = classify(path);
     let source = 1 <= code && code <= 5;
     same(path, "lean-report-inputs.json".as_bytes())
-        || if check {
-            source || code == 6
-        } else {
-            (imports && source)
-                || (archive && same(path, profile))
-                || (changed && code == 6)
-                || path_matches(path, "Meta/".as_bytes(), false)
-                || path_matches(path, "Golden/Projection/".as_bytes(), false)
-        }
+        || (imports && source)
+        || (archive && same(path, profile))
+        || (changed && code == 6)
+        || path_matches(path, "Meta/".as_bytes(), false)
+        || path_matches(path, "Golden/Projection/".as_bytes(), false)
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -276,33 +268,31 @@ mod tests {
 
     #[test]
     fn snapshot_bodies() {
-        for bits in 0..16 {
-            let (check, imports, archive, changed) =
-                (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
+        for bits in 0..8 {
+            let (imports, archive, changed) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
             for (path, expected) in [
-                ("Reg/A.lean", check || imports),
-                ("D5/A.lean", check || imports),
-                ("src/.lean", check || imports),
-                ("tools/lean-inspector/X.lean", check || imports),
-                ("tools/lean-inspector-interface/X.lean", check || imports),
+                ("Trureturing.lean", imports),
+                ("Reg/A.lean", imports),
+                ("D5/A.lean", imports),
+                ("src/.lean", imports),
+                ("tools/lean-inspector/X.lean", imports),
+                ("tools/lean-inspector-interface/X.lean", imports),
                 ("src/lakefile.lean", false),
-                ("Golden/Frozen/state/x", check || changed),
+                ("Golden/Frozen/state/x", changed),
+                ("Golden/Frozen/states/x", false),
                 ("lean-report-inputs.json", true),
                 ("lean-report-inputs.json.bak", false),
-                (
-                    ".config/mise/conf.d/compiled-judge-runtime.toml",
-                    !check && archive,
-                ),
+                (".config/mise/conf.d/compiled-judge-runtime.toml", archive),
                 (".config/mise/conf.d/compiled-judge-runtime.toml.bak", false),
-                ("Meta/X", !check),
-                ("Golden/Projection/a/b", !check),
+                ("Meta/X", true),
+                ("Golden/Projection/a/b", true),
                 ("xMeta/", false),
                 ("Golden/Projections/a", false),
             ] {
                 assert_eq!(
-                    body(path.as_bytes(), check, imports, archive, changed),
+                    body(path.as_bytes(), imports, archive, changed),
                     expected,
-                    "{path} {bits:04b}"
+                    "{path} {bits:03b}"
                 );
             }
         }

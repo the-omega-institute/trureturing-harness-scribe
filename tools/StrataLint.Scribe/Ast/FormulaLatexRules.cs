@@ -178,8 +178,7 @@ internal static class FormulaLatexRules
             Formula.Power => ScriptMarks.Superscript,
             Formula.Subscript or Formula.Sequence => ScriptMarks.Subscript,
 
-            // A node whose tail is decided by a sub-expression is left to the
-            // emission-time check in LatexWriter, which reads the finished bytes.
+            // Only structurally known suffixes contribute a script mark.
             _ => ScriptMarks.None,
         };
 

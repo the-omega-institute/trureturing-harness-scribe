@@ -1605,13 +1605,6 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Scribe/Emission/ScribeContentChecks.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Scribe/Emission/ScribeDefinitionSelection.cs",
       "owner": "scribe",
       "surface": "product",
@@ -1619,28 +1612,7 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Scribe/Emission/ScribeEmitter.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Scribe/Emission/ScribeLeanInputs.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Library/LibraryNoteCatalog.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Problems/ProblemCandidateCatalog.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -1696,28 +1668,7 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Scribe/Reporting/DescribeReport.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Scribe/Resources/HistoricalCompilerDocuments.resx",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Resources/ScribeResourceCodec.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Resources/ScribeResourceDescribeCodec.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -1787,77 +1738,7 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Scribe/Verification/DeclarationCatalog.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Verification/DescribeContentGovernance.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Verification/DescribeRepositoryValidator.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Scribe/Verification/DocumentGraphAssembler.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Verification/KatexParser.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Verification/LeanReferenceResolver.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Verification/MarkdownFormulaScope.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Verification/MarkdownMath.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Verification/ReceiptFreeDocumentCatalog.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Writers/CanonicalMarkdownWriter.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Writers/LatexWriter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",

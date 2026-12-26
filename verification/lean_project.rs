@@ -100,10 +100,10 @@ macro_rules! pin {
         "64a670f3a9fdcf1387a668a168bea56fe18b9812cb68319dc077fd8c8bf0d2c0"
     };
     (READER_PROJECT) => {
-        "e459a0609bc34d745b212536746111a89d26563a66cc33b5990c829c65e5c700"
+        "316c555fd29c7f9e621c40662f3e65d4dc57d253cb869990ef960fffaf28f1c6"
     };
     (READER_LOCK) => {
-        "cf201b08fcc56bf636494269052c6d037af4cb79fa8e194a61500bfade1ef1c1"
+        "0a484c939d146b6ed17b9e350d9ded013de3affc8862ef437c35d3b34209e642"
     };
 }
 

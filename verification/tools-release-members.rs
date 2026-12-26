@@ -380,17 +380,13 @@ fn definition_facts(mut input: &[u8], guard: bool) -> Result<Vec<u8>, &'static s
 // can still change the set of bodies required by the remaining sources.
 #[cfg_attr(verus_keep_ghost, verifier::external)]
 fn read_bodies(mut input: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
-    let (check, archive) = match mode {
-        "check" => (true, false),
-        "current" => (false, false),
-        "archive" => (false, true),
+    let archive = match mode {
+        "current" => false,
+        "archive" => true,
         _ => return Err("unknown snapshot mode"),
     };
     let n = word(&mut input)?;
     let paths = word(&mut input)?;
-    if check && n != 0 {
-        return Err("scoped content checks take no change list");
-    }
     let mut changes = std::collections::HashSet::new();
     let mut imports = false;
     for _ in 0..n {
@@ -403,7 +399,7 @@ fn read_bodies(mut input: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
     let mut reply = Vec::new();
     for _ in 0..paths {
         let path = path_field(&mut input)?;
-        let selected = modules::body(path, check, imports, archive, changes.contains(path));
+        let selected = modules::body(path, imports, archive, changes.contains(path));
         reply.push(u8::from(selected));
     }
     if !input.is_empty() {
@@ -773,13 +769,16 @@ mod tests {
         }
         let empty = request(&[]);
         assert_eq!(
-            read_bodies(&empty, "check").unwrap(),
-            [1, 1, 0, 0, 0, 1, 1, 0]
-        );
-        assert_eq!(
             read_bodies(&empty, "current").unwrap(),
             [0, 0, 0, 1, 1, 1, 0, 0]
         );
+        assert_eq!(
+            read_bodies(&empty, "archive").unwrap(),
+            [0, 0, 1, 1, 1, 1, 0, 0]
+        );
+        for mode in ["check", "", "Current", "archive ", "other"] {
+            assert!(read_bodies(&empty, mode).is_err(), "{mode:?}");
+        }
         let mut deleted = request(&["D5/Gone.lean"]);
         assert_eq!(
             read_bodies(&deleted, "current").unwrap(),
@@ -789,7 +788,6 @@ mod tests {
             read_bodies(&deleted, "archive").unwrap(),
             [1, 0, 1, 1, 1, 1, 1, 0]
         );
-        assert!(read_bodies(&deleted, "check").is_err());
         assert!(read_bodies(&request(&["dup", "dup"]), "current").is_err());
         assert_eq!(
             read_bodies(&request(&["Golden/Frozen/state/M.lean.json"]), "current").unwrap(),
