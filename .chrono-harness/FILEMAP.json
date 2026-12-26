@@ -392,13 +392,6 @@
       "edges": []
     },
     {
-      "path": ".github/workflows/verify-truth-release.yml",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": ".gitignore",
       "owner": "host",
       "surface": "product",
@@ -481,20 +474,6 @@
       "edges": []
     },
     {
-      "path": "actions/verify-truth/action.yml",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "actions/verify-truth/verify.py",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "bin/trureturing-scribe",
       "owner": "host",
       "surface": "product",
@@ -526,13 +505,6 @@
     },
     {
       "path": "tests/truth_publication.py",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tests/truth_verify.py",
       "owner": "host",
       "surface": "product",
       "cost": "unmeasured",
@@ -2499,13 +2471,6 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Scribe/Writers/CanonicalDagWriter.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Scribe/Writers/CanonicalMarkdownWriter.cs",
       "owner": "scribe",
       "surface": "product",
@@ -2562,13 +2527,6 @@
       "edges": []
     },
     {
-      "path": "tools/Trureturing.Truth/Release/TruthReleaseCompositionValidator.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/Trureturing.Truth/Release/TruthReleaseManifest.cs",
       "owner": "scribe",
       "surface": "product",
@@ -2584,34 +2542,6 @@
     },
     {
       "path": "tools/Trureturing.Truth/Release/TruthReleasePublication.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/TruthReleasePublicationVerification.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/TruthReleaseRawLeanReportValidator.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/TruthReleaseVerification.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/VerifiedTruthRelease.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -2704,27 +2634,6 @@
     {
       "path": "tools/Trureturing.Truth/packages.lock.json",
       "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Truth.Verify/Program.cs",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Truth.Verify/Truth.Verify.csproj",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Truth.Verify/packages.lock.json",
-      "owner": "host",
       "surface": "product",
       "cost": "unmeasured",
       "edges": []
@@ -2828,41 +2737,6 @@
       "edges": []
     },
     {
-      "path": "tools/truth-export/src/verify/main.rs",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/truth-export/src/verify/models.rs",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/truth-export/src/verify/report.rs",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/truth-export/tests/encoding/Generate.cs",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/truth-export/tests/encoding/packages.lock.json",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "verification/NativeArtifactManifest.cs",
       "owner": "host",
       "surface": "product",
@@ -2901,13 +2775,6 @@
           "to": "test:scoped-report-tests"
         }
       ]
-    },
-    {
-      "path": "verification/truth-binding.rs",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
     }
   ],
   "project_edges": [

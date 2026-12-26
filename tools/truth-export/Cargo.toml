@@ -3,11 +3,6 @@ name = "trureturing-truth-export"
 version = "0.1.0"
 edition = "2021"
 publish = false
-default-run = "trureturing-truth-export"
-
-[[bin]]
-name = "truth-verify"
-path = "src/verify/main.rs"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
