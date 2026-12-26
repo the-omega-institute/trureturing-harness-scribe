@@ -6,12 +6,16 @@ on:
       - Directory.Build.props
       - Directory.Packages.props
       - global.json
+      - verification/bytes.rs
       - verification/scoped_report.rs
+      - tools/StrataLint.Engine/Runtime/GitRepositorySnapshotReader.cs
+      - tools/StrataLint.Engine/Snapshot/RawLeanReportArtifact.cs
       - tools/StrataLint.Scribe/Emission/PullRequestLeanChecks.cs
       - tools/StrataLint.Scribe/Emission/ScopedReportInput.cs
       - tools/StrataLint.Scribe/Emission/ScribeCli.cs
       - tools/StrataLint.Scribe/StrataLint.Scribe.csproj
       - tools/tests/StrataLint.Scribe.Tests/ScopedReportInstallationTests.cs
+      - tools/tests/StrataLint.Scribe.Tests/SelectedEmissionTests.cs
       - tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj
   pull_request:
     paths: *inputs
@@ -123,7 +127,11 @@ jobs:
           name: scoped-installation
           path: ${{ runner.temp }}
       - run: rustup toolchain install 1.95.0 --profile minimal
-      - name: Exercise withdrawal, incompatible export and rollback in the installed candidate
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: scoped-library-${{ matrix.rid }}
+          path: ${{ runner.temp }}/reference
+      - name: Check installed bytes, nonempty CLI, withdrawal and recovery
         shell: bash
         run: |
           set -euo pipefail
@@ -141,7 +149,11 @@ jobs:
           test "$(dotnet msbuild "$project" -getProperty:NETCoreSdkRuntimeIdentifier)" = "$RID"
           dotnet restore "$project" --locked-mode
           dotnet restore "$tests" --locked-mode
+          (cd "$RUNNER_TEMP/reference" && shasum -a 256 -c "$RID.sha256")
           check_installation() {
+            if [[ "$1" == paired ]]; then
+              cmp "$RUNNER_TEMP/reference/$library" "libexec/$library"
+            fi
             dotnet build "$project" --no-restore -c Release
             dotnet build "$tests" --no-restore -c Release -p:BuildProjectReferences=false
             cmp "$cli/StrataLint.Scribe.dll" "$suite/StrataLint.Scribe.dll"
@@ -161,6 +173,10 @@ jobs:
           rustup run 1.95.0 rustc --edition=2021 --crate-type=cdylib --crate-name missing_export - \
             -o "libexec/$library" </dev/null
           check_installation missing-export
+          # Compile the unchanged routing entry alone, before the row comparison module.
+          sed '/^mod bytes;$/,$d' "$PWD/verification/scoped_report.rs" > "$RUNNER_TEMP/route_only.rs"
+          rustup run 1.95.0 rustc --edition=2021 --crate-type=cdylib "$RUNNER_TEMP/route_only.rs" -o "libexec/$library"
+          check_installation route-only
           mv "$RUNNER_TEMP/paired" "libexec/$library"
           check_installation paired
           printf 'bad!' | dd of="$cli/$library" conv=notrunc 2>/dev/null

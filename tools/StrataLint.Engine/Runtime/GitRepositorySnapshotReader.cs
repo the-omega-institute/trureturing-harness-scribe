@@ -12,6 +12,8 @@ internal static class GitRepositorySnapshotReader
     private const int MaximumGitOutputBytes = 64 * 1024 * 1024;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
+    internal static readonly AsyncLocal<Func<string, string, IReadOnlyList<string>, byte[]>?> ReadCommand = new();
+
     // readContents only projects regular bodies, never entries or link bytes.
     // FILEMAP policy bytes are retained for the same structural validation and
     // effective inventory as the full reader. pathspecs bound enumeration itself:
@@ -82,13 +84,21 @@ internal static class GitRepositorySnapshotReader
         Action<string, ReadOnlyMemory<byte>>? observeContentDigest)
     {
         var scopes = EnumerationScopes(pathspecs).ToArray();
-        var tracked = GitIndexRepositoryFiles.Read(root, scopes[0]);
+        Dictionary<string, GitIndexEntry> ReadIndex(IReadOnlyList<string> scope) => ReadCommand.Value is null
+            ? GitIndexRepositoryFiles.Read(root, scope)
+            : GitIndexRepositoryFiles.Read(scope, (arguments, _, _, read) =>
+            {
+                using var output = new MemoryStream(ReadCommand.Value("git", root, arguments));
+                return new StreamedProcessOutput<Dictionary<string, GitIndexEntry>>(0,
+                    read(output, CancellationToken.None).GetAwaiter().GetResult(), []);
+            });
+        var tracked = ReadIndex(scopes[0]);
         if (scopes.Length > 1)
         {
             for (var index = 1; index < scopes.Length; index++)
             {
                 var scope = scopes[index];
-                foreach (var (path, entry) in GitIndexRepositoryFiles.Read(root, scope))
+                foreach (var (path, entry) in ReadIndex(scope))
                 {
                     if (tracked.TryGetValue(path, out var previous) && previous.Mode != entry.Mode)
                         throw new InvalidOperationException($"git index mode changed during enumeration: {path}");
@@ -618,6 +628,7 @@ internal static class GitRepositorySnapshotReader
 
     private static byte[] Git(string root, params string[] arguments)
     {
+        if (ReadCommand.Value is { } read) return read("git", root, arguments);
         var result = GitRaw(root, arguments, MaximumGitOutputBytes, default);
         EnsureSuccess(result);
         return result.StandardOutput;
