@@ -6,6 +6,7 @@ use vstd::prelude::*;
 mod affected;
 mod bytes;
 mod closure;
+mod frozen;
 mod lean_paths;
 mod lean_project;
 mod projection;
@@ -242,12 +243,73 @@ fn word(input: &mut &[u8]) -> Result<usize, &'static str> {
 
 #[cfg_attr(verus_keep_ghost, verifier::external)]
 fn path_field<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], &'static str> {
-    let len = word(input)?;
-    let path = input.split_off(..len).ok_or("missing path bytes")?;
-    if path.is_empty() || path.contains(&0) || std::str::from_utf8(path).is_err() {
+    let path = text_field(input)?;
+    if path.contains(&0) {
         return Err("invalid path bytes");
     }
     Ok(path)
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn text_field<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], &'static str> {
+    let len = word(input)?;
+    let bytes = input.split_off(..len).ok_or("missing text bytes")?;
+    if bytes.is_empty() || std::str::from_utf8(bytes).is_err() {
+        return Err("invalid text bytes");
+    }
+    Ok(bytes)
+}
+
+// Raw bytes are opaque, including a present empty file. Only changed pairs
+// go through the canonical decoder before we receive their inventories.
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn frozen_file<'a>(input: &mut &'a [u8]) -> Result<Option<&'a [u8]>, &'static str> {
+    let len = word(input)?;
+    if len == u32::MAX as usize {
+        return Ok(None);
+    }
+    input
+        .split_off(..len)
+        .map(Some)
+        .ok_or("incomplete frozen file")
+}
+
+type Declarations<'a> = Vec<(&'a [u8], &'a [u8])>;
+
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn declarations<'a>(input: &mut &'a [u8]) -> Result<Declarations<'a>, &'static str> {
+    let mut entries = Vec::new();
+    for _ in 0..word(input)? {
+        entries.push((text_field(input)?, text_field(input)?));
+    }
+    Ok(entries)
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn frozen_reply(mut input: &[u8], operation: &str) -> Result<Vec<u8>, &'static str> {
+    let mut reply = Vec::new();
+    for _ in 0..word(&mut input)? {
+        let selected = match operation {
+            "lean-frozen-files" => {
+                let previous = frozen_file(&mut input)?;
+                let current = frozen_file(&mut input)?;
+                frozen::needs_records(previous, current)
+            }
+            "lean-frozen-records" => {
+                let before = text_field(&mut input)?;
+                let left = declarations(&mut input)?;
+                let after = text_field(&mut input)?;
+                let right = declarations(&mut input)?;
+                frozen::owner_only(before, after, &left, &right)
+            }
+            _ => return Err("unknown frozen operation"),
+        };
+        reply.push(u8::from(selected));
+    }
+    if !input.is_empty() {
+        return Err("trailing frozen input");
+    }
+    Ok(reply)
 }
 
 // Compare exact registration keys, including entries for deleted glob members.
@@ -291,16 +353,16 @@ fn run() -> Result<bool, String> {
     use std::io::{self, Read, Write};
 
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if matches!(args.as_slice(), [name] if matches!(name.as_str(), "lean-consumers" | "lean-projection"))
+    if matches!(args.as_slice(), [name] if matches!(name.as_str(), "lean-consumers" | "lean-projection" | "lean-frozen-files" | "lean-frozen-records"))
     {
         let mut input = Vec::new();
         io::stdin()
             .read_to_end(&mut input)
             .map_err(|e| e.to_string())?;
-        let reply = if args[0] == "lean-projection" {
-            vec![projection_reply(&input)?]
-        } else {
-            affected::plan(&input)?
+        let reply = match args[0].as_str() {
+            "lean-projection" => vec![projection_reply(&input)?],
+            "lean-consumers" => affected::plan(&input)?,
+            operation => frozen_reply(&input, operation)?,
         };
         write_reply(io::stdout().lock(), &reply).map_err(|e| e.to_string())?;
         return Ok(true);
@@ -404,6 +466,59 @@ fn main() {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frozen_batches_validate_all_pairs_and_preserve_order() {
+        fn field(out: &mut Vec<u8>, bytes: &[u8]) {
+            out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+            out.extend_from_slice(bytes);
+        }
+        fn record(out: &mut Vec<u8>, id: &[u8], name: &[u8], kind: &[u8]) {
+            field(out, id);
+            out.extend_from_slice(&1u32.to_le_bytes());
+            field(out, name);
+            field(out, kind);
+        }
+        fn check(op: &str, mut frame: Vec<u8>, want: &[u8]) {
+            assert_eq!(frozen_reply(&frame, op).unwrap(), want);
+            for end in 0..frame.len() {
+                assert!(frozen_reply(&frame[..end], op).is_err());
+            }
+            frame.push(0);
+            assert!(frozen_reply(&frame, op).is_err());
+        }
+
+        let mut files = 4u32.to_le_bytes().to_vec();
+        files.extend_from_slice(&u32::MAX.to_le_bytes());
+        field(&mut files, b"a");
+        field(&mut files, b"");
+        field(&mut files, b"a");
+        field(&mut files, &[0xff]);
+        field(&mut files, &[0xff]);
+        field(&mut files, b"b");
+        files.extend_from_slice(&u32::MAX.to_le_bytes());
+        check("lean-frozen-files", files, &[0, 1, 0, 0]);
+
+        let mut records = 4u32.to_le_bytes().to_vec();
+        for (id, name, kind) in [
+            ("id", "α", "def"),
+            ("iD", "α", "def"),
+            ("id", "β", "def"),
+            ("id", "α", "axiom"),
+        ] {
+            record(&mut records, b"id", "α".as_bytes(), b"def");
+            record(
+                &mut records,
+                id.as_bytes(),
+                name.as_bytes(),
+                kind.as_bytes(),
+            );
+        }
+        let mut invalid = records.clone();
+        *invalid.last_mut().unwrap() = 0xff;
+        assert!(frozen_reply(&invalid, "lean-frozen-records").is_err());
+        check("lean-frozen-records", records, &[1, 0, 0, 0]);
+    }
 
     #[test]
     fn projection_compares_complete_ordinal_keys_and_validates_the_entire_request() {

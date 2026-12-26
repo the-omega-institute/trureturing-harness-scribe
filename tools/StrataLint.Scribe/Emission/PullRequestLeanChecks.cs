@@ -108,24 +108,9 @@ internal static class PullRequestLeanChecks
             .Select(Module).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var targets = new HashSet<string>(StringComparer.Ordinal);
         var programs = new HashSet<string>(StringComparer.Ordinal);
+        AddFrozenSeeds(paths, snapshot, baseline, changed, targets);
         foreach (var path in paths)
         {
-            if (FrozenStatePath.IsUnderRoot(path))
-            {
-                if (FrozenStatePath.TryToModulePath(path, out var owner)
-                    && snapshot.Files.ContainsKey(owner) && Module(owner.Value) is { } module)
-                {
-                    // SL-008 still needs the owner's current report. Its consumers depend on Lean
-                    // sources and frozen identities, neither of which an annotation edit changes.
-                    if (LeanClosureValidator.IsReportLean(owner.Value)
-                        && AnnotationOnlyChange(path, snapshot, baseline))
-                        targets.Add(module);
-                    else
-                        changed.Add(module);
-                }
-                else if (snapshot.TryGetFile(path, out _))
-                    throw new InvalidDataException("invalid frozen state owner: " + path);
-            }
             if (path.StartsWith("D5/", StringComparison.Ordinal) && path.EndsWith(".lean", StringComparison.Ordinal)
                 && snapshot.TryGetFile("Reg/" + path, out var mirror))
                 targets.Add(LeanImportClosure.ModuleName(mirror.Path));
@@ -147,16 +132,107 @@ internal static class PullRequestLeanChecks
             selected.Paths, definitions);
     }
 
-    private static bool AnnotationOnlyChange(string path, RepositorySnapshot snapshot, RepositorySnapshot? baseline)
+    private static void AddFrozenSeeds(ImmutableArray<string> paths, RepositorySnapshot snapshot,
+        RepositorySnapshot? baseline, HashSet<string> changed, HashSet<string> targets)
     {
-        if (baseline is null || !baseline.TryGetFile(path, out var previous)
-            || !snapshot.TryGetFile(path, out var current) || !current.ContentWasRead
-            || current.RawBytes.AsSpan().SequenceEqual(previous.RawBytes.AsSpan()))
-            return false;
+        var rows = new List<(string Module, RepositoryFile? Before, RepositoryFile? After)>();
+        // Bound aggregate transport and decoded records without splitting a file pair.
+        const int batchBytes = 16 * 1024 * 1024;
+        long bytes = sizeof(int);
+        foreach (var path in paths)
+        {
+            if (!FrozenStatePath.IsUnderRoot(path)) continue;
+            snapshot.TryGetFile(path, out var current);
+            if (!FrozenStatePath.TryToModulePath(path, out var owner)
+                || !snapshot.Files.ContainsKey(owner) || Module(owner.Value) is not { } module)
+            {
+                if (current is null) continue;
+                // An earlier pair can have a malformed record. Decode that prefix first.
+                Flush();
+                throw new InvalidDataException("invalid frozen state owner: " + path);
+            }
 
-        var before = FrozenStateRecordLoader.Load(previous);
-        var after = FrozenStateRecordLoader.Load(current);
-        return before.StatementId == after.StatementId && before.HasInventory(after.Declarations);
+            RepositoryFile? previous = null;
+            if (LeanClosureValidator.IsReportLean(owner.Value))
+                baseline?.TryGetFile(path, out previous);
+            var after = current is { ContentWasRead: true } ? current : null;
+            long size = 2 * sizeof(int);
+            if (previous is not null && after is not null)
+                size += (long)previous.RawBytes.Length + after.RawBytes.Length;
+            if (bytes + size > batchBytes) Flush();
+            rows.Add((module, previous, after));
+            bytes += size;
+        }
+        Flush();
+
+        void Flush()
+        {
+            if (rows.Count == 0) return;
+            var decode = RetiredToolsInventory.FrozenSelection("lean-frozen-files", rows.Count, writer =>
+            {
+                foreach (var row in rows)
+                {
+                    // Preserve presence. Rust never compares bytes without both files.
+                    WriteFile(writer, row.Before, row.After is not null);
+                    WriteFile(writer, row.After, row.Before is not null);
+                }
+            });
+            var pairs = new List<(FrozenStateRecord Before, FrozenStateRecord After)>();
+            for (var i = 0; i < rows.Count; ++i)
+            {
+                if (decode[i] == 0) continue;
+                if (rows[i] is not { Before: { } before, After: { } after })
+                    throw new InvalidDataException("missing frozen file requested for decoding");
+                pairs.Add((FrozenStateRecordLoader.Load(before), FrozenStateRecordLoader.Load(after)));
+            }
+
+            var ownerOnly = RetiredToolsInventory.FrozenSelection("lean-frozen-records", pairs.Count, writer =>
+            {
+                foreach (var pair in pairs)
+                {
+                    WriteRecord(writer, pair.Before);
+                    WriteRecord(writer, pair.After);
+                }
+            });
+            var next = 0;
+            for (var i = 0; i < rows.Count; ++i)
+            {
+                // An explicit source seed stays in the graph even if the same owner has new annotations.
+                if (decode[i] == 1 && ownerOnly[next++] == 1) targets.Add(rows[i].Module);
+                else changed.Add(rows[i].Module);
+            }
+            rows.Clear();
+            bytes = sizeof(int);
+        }
+    }
+
+    private static void WriteFile(RetiredToolsInventory.FrozenFrame writer, RepositoryFile? file, bool includeBody)
+    {
+        if (file is null)
+        {
+            writer.Write(-1);
+            return;
+        }
+        writer.Write(includeBody ? file.RawBytes.Length : 0);
+        if (includeBody) writer.Write(file.RawBytes.AsMemory());
+    }
+
+    private static void WriteRecord(RetiredToolsInventory.FrozenFrame writer, FrozenStateRecord record)
+    {
+        void Text(string value)
+        {
+            var bytes = Encoding.UTF8.GetBytes(value);
+            writer.Write(bytes.Length);
+            writer.Write(bytes);
+        }
+
+        Text(record.StatementId.Value);
+        writer.Write(record.Declarations.Length);
+        foreach (var declaration in record.Declarations)
+        {
+            Text(declaration.DeclarationNameKey);
+            Text(declaration.Kind);
+        }
     }
 
     private static void AddAffectedModules(RepositorySnapshot snapshot, HashSet<string> changed,
