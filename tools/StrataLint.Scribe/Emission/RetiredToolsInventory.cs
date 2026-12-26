@@ -196,15 +196,14 @@ internal static class RetiredToolsInventory
         return result.MoveToImmutable();
     }
 
-    internal static Func<string, bool> LeanBodies(string mode, RawChangeSet? changes,
+    internal static Func<string, bool> LeanBodies(string mode, RawChangeSet changes,
         IReadOnlyList<string> inventory)
     {
         using var input = new MemoryStream();
         using var writer = new BinaryWriter(input, Encoding.UTF8, leaveOpen: true);
-        writer.Write(changes?.Paths.Length ?? 0);
+        writer.Write(changes.Paths.Length);
         writer.Write(inventory.Count);
-        if (changes is not null)
-            foreach (var path in changes.Paths) WritePath(writer, path.Value);
+        foreach (var path in changes.Paths) WritePath(writer, path.Value);
         foreach (var path in inventory) WritePath(writer, path);
         var reply = Run(AppContext.BaseDirectory, ["lean-bodies", mode],
             input.GetBuffer().AsMemory(0, (int)input.Length), Math.Max(4 * 1024 * 1024, inventory.Count));

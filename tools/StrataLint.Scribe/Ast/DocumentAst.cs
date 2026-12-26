@@ -161,24 +161,6 @@ public abstract record DocumentBlock
 
         internal DescribeKindSource KindSource { get; }
 
-        internal Describe Resolve(DeclarationCatalog catalog)
-        {
-            ArgumentNullException.ThrowIfNull(catalog);
-            var resolvedContent = ResolveBlocks(Content, catalog);
-            var resolvedKind = catalog.ResolveKind(this);
-            return new Describe(
-                Id,
-                resolvedKind,
-                Title,
-                Statement,
-                AssessedProvenance,
-                resolvedContent,
-                StatementFormula,
-                kindSource: KindSource,
-                statementSource: StatementSource,
-                openProblemResolutionClaim: OpenProblemResolutionClaim);
-        }
-
         public Heading Title { get; }
 
         public DescribeStatement Statement { get; }
@@ -311,15 +293,6 @@ public abstract record DocumentBlock
                 openProblemResolutionClaim);
         }
     }
-
-    internal static BlockSequence ResolveBlocks(BlockSequence content, DeclarationCatalog catalog) =>
-        BlockSequence.Create(content.Items.Select(block => block switch
-        {
-            Section section => new Section(section.Title, ResolveBlocks(section.Content, catalog)),
-            Describe describe => describe.Resolve(catalog),
-            _ => block,
-        }));
-
 }
 
 public sealed class ScribeDocument
@@ -361,9 +334,6 @@ public sealed class ScribeDocument
         RequireUniqueDescribeIds(content);
         return new ScribeDocument(header, title, content, edgeArray);
     }
-
-    internal ScribeDocument ResolveDeclarations(DeclarationCatalog catalog) =>
-        new(Header, Title, DocumentBlock.ResolveBlocks(Content, catalog), Edges);
 
     private static void RequireUniqueDescribeIds(BlockSequence content)
     {

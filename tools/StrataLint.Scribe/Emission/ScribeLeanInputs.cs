@@ -29,8 +29,7 @@ internal static class ScribeLeanInputs
         return results.ToImmutableDictionary(static result => result.RelativePath, static result =>
         {
             var document = result.Definition!.Document;
-            return DocumentGraphAssembler.Extract(document)
-                .OfType<DocumentEdge.TruthAnchor>()
+            return DocumentGraphAssembler.TruthAnchors(document)
                 .Select(static anchor => anchor.Target.Reference.Path.Value[..^5].Replace('/', '.'))
                 .Append(document.Header.Gid.Value.Replace('/', '.'))
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();

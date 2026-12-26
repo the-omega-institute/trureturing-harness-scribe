@@ -1,6 +1,3 @@
-using System.Collections.Immutable;
-using StrataLint.Engine;
-
 namespace StrataLint.Scribe;
 
 public static class ScribeCli
@@ -31,15 +28,6 @@ public static class ScribeCli
                     output.WriteLine(module);
                 return 0;
             }
-            if (arguments is ["content-check", "--scoped", "--report", var artifact, "--targets-from", var targets,
-                "--paths-from", var changedPaths] && !string.IsNullOrWhiteSpace(artifact)
-                && !string.IsNullOrWhiteSpace(targets) && !string.IsNullOrWhiteSpace(changedPaths))
-                return PullRequestLeanChecks.Check(FindRepositoryRoot(workingDirectory), artifact,
-                    ReadPaths(targets), ReadPaths(changedPaths), output, error);
-            if (arguments is ["content-check", "--scoped", "--targets-from", var emptyTargets,
-                "--paths-from", var paths] && !string.IsNullOrWhiteSpace(emptyTargets) && !string.IsNullOrWhiteSpace(paths))
-                return PullRequestLeanChecks.Check(FindRepositoryRoot(workingDirectory), null,
-                    ReadPaths(emptyTargets), ReadPaths(paths), output, error);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
             or ArgumentException or FormatException or InvalidOperationException or InvalidDataException)
@@ -55,11 +43,7 @@ public static class ScribeCli
     private const string Usage =
         "usage: dotnet run --project tools/StrataLint.Scribe -- "
         + "lean-inputs --paths-from <file> | lean-inputs --affected --paths-from <file> [--base <revision>] "
-        + "| lean-inputs --projection-affected --snapshot-from - "
-        + "| content-check --scoped [--report <file>] --targets-from <file> --paths-from <file>";
-
-    private static ImmutableArray<string> ReadPaths(string path) =>
-        MarkdownFormulaScope.ParsePaths(File.ReadAllText(path));
+        + "| lean-inputs --projection-affected --snapshot-from -";
 
     private static string FindRepositoryRoot(string workingDirectory)
     {
