@@ -3,7 +3,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+mod affected;
 mod bytes;
+mod closure;
 mod lean_paths;
 mod lean_project;
 mod release_paths;
@@ -246,6 +248,15 @@ fn run() -> Result<bool, String> {
     use std::io::{self, Read, Write};
 
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if matches!(args.as_slice(), [name] if name == "lean-consumers") {
+        let mut input = Vec::new();
+        io::stdin()
+            .read_to_end(&mut input)
+            .map_err(|e| e.to_string())?;
+        let reply = affected::plan(&input)?;
+        write_reply(io::stdout().lock(), &reply).map_err(|e| e.to_string())?;
+        return Ok(true);
+    }
     if matches!(
         args.first().map(String::as_str),
         Some("lean-paths" | "lean-affected")

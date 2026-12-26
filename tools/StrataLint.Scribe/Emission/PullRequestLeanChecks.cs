@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Text;
 using System.Text.Json;
 using StrataLint.Engine;
 
@@ -157,42 +159,70 @@ internal static class PullRequestLeanChecks
         return before.StatementId == after.StatementId && before.HasInventory(after.Declarations);
     }
 
-    internal static void AddAffectedModules(RepositorySnapshot snapshot, HashSet<string> changed,
+    private static void AddAffectedModules(RepositorySnapshot snapshot, HashSet<string> changed,
         HashSet<string> targets, HashSet<string> programs, bool includeInternal)
     {
-        var consumers = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        // Names never cross the process boundary. Seed IDs come first in the
+        // original order, followed by any additional sources and dependencies.
+        var ids = new Dictionary<string, int>(StringComparer.Ordinal);
+        var names = new List<string>();
+        int Id(string name)
+        {
+            if (ids.TryGetValue(name, out var id)) return id;
+            id = names.Count;
+            names.Add(name);
+            ids.Add(name, id);
+            return id;
+        }
+
+        using var input = new MemoryStream();
+        using var writer = new BinaryWriter(input, Encoding.UTF8, leaveOpen: true);
+        writer.Write(0); // ID count
+        writer.Write(changed.Count);
+        writer.Write(0); // source count
+        foreach (var seed in changed)
+        {
+            Id(seed);
+            writer.Write(snapshot.TryGetFile(FrozenStatePath.Root + seed.Replace('.', '/') + ".lean.json", out _));
+        }
+        var sources = 0;
         foreach (var file in snapshot.Files.Values)
         {
             if (!includeInternal && file.Path.Value.StartsWith("src/", StringComparison.Ordinal)) continue;
             if (Module(file.Path.Value) is not { } name) continue;
-            sources.Add(name, file.Path.Value);
-            IEnumerable<string> dependencies = LeanSourceCatalog.ParseFileImports(file);
-            if (RepositoryRules.TryHeader(file, out var header)
-                && UtilitySyntax.TryParse(header.Utility, out var utility, out _) && utility is not null)
-                dependencies = dependencies.Concat(UtilityDeclarationValidator.DeclarationReferences(utility)
-                    .Select(static reference => LeanImportClosure.ModuleName(reference.Path)));
-            foreach (var dependency in dependencies)
-            {
-                if (!consumers.TryGetValue(dependency, out var importers))
-                    consumers[dependency] = importers = new(StringComparer.Ordinal);
-                importers.Add(name);
-            }
+            ++sources;
+            writer.Write(Id(name));
+            var path = Encoding.UTF8.GetBytes(file.Path.Value);
+            writer.Write(path.Length);
+            writer.Write(path);
+
+            var imports = LeanSourceCatalog.ParseFileImports(file);
+            var references = RepositoryRules.TryHeader(file, out var header)
+                && UtilitySyntax.TryParse(header.Utility, out var utility, out _) && utility is not null
+                ? UtilityDeclarationValidator.DeclarationReferences(utility).ToArray() : [];
+            writer.Write(imports.Length + references.Length);
+            foreach (var dependency in imports) writer.Write(Id(dependency));
+            foreach (var reference in references) writer.Write(Id(LeanImportClosure.ModuleName(reference.Path)));
         }
 
-        var pending = new Queue<string>(changed);
-        while (pending.TryDequeue(out var name))
+        input.Position = 0;
+        writer.Write(names.Count);
+        input.Position = 8;
+        writer.Write(sources);
+        var reply = RetiredToolsInventory.AffectedModules(
+            input.GetBuffer().AsMemory(0, (int)input.Length), names.Count);
+        if (reply is [3, _, _, _, _])
         {
-            if (sources.TryGetValue(name, out var path))
-            {
-                if (LeanClosureValidator.IsReportLean(path)) targets.Add(name);
-                else programs.Add(name);
-            }
-            else if (snapshot.TryGetFile(FrozenStatePath.Root + name.Replace('.', '/') + ".lean.json", out _))
-                throw new InvalidDataException("frozen module is missing: " + name);
-            if (consumers.TryGetValue(name, out var importers))
-                foreach (var importer in importers)
-                    if (changed.Add(importer)) pending.Enqueue(importer);
+            var missing = BinaryPrimitives.ReadInt32LittleEndian(reply.AsSpan(1));
+            if (missing >= 0 && missing < changed.Count)
+                throw new InvalidDataException("frozen module is missing: " + names[missing]);
+        }
+        if (reply.Length != names.Count + 1 || reply[0] != 0 || reply.AsSpan(1).ContainsAnyExceptInRange((byte)0, (byte)2))
+            throw new InvalidDataException("invalid Lean import closure response");
+        for (var i = 0; i < names.Count; ++i)
+        {
+            if (reply[i + 1] == 1) targets.Add(names[i]);
+            if (reply[i + 1] == 2) programs.Add(names[i]);
         }
     }
 
