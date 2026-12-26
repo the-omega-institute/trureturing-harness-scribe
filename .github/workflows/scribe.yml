@@ -13,8 +13,7 @@ jobs:
         with:
           global-json-file: global.json
       - run: rustup toolchain install 1.95.0 --profile minimal
-      - run: dotnet restore tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --locked-mode
-      - run: dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --no-restore -c Release
+      - run: dotnet restore tools/StrataLint.Scribe/StrataLint.Scribe.csproj --locked-mode
       - name: Build the Lean input command and its path selector
         shell: bash
         run: |

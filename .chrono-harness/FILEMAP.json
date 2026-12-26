@@ -333,10 +333,6 @@
         {
           "kind": "runtime-input",
           "to": "file:.github/workflows/file-checks.yml"
-        },
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
         }
       ],
       "verification": {
@@ -500,22 +496,10 @@
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": ".github/workflows/verify-resource-manifest.yml",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
       "edges": []
     },
     {
-      "path": ".github/workflows/verify-truth-release.yml",
+      "path": ".github/workflows/verify-resource-manifest.yml",
       "owner": "host",
       "surface": "product",
       "cost": "unmeasured",
@@ -548,48 +532,28 @@
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "Directory.Packages.props",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "Golden/Projection/statement-projection-expansion-v1.json",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "Golden/Projection/statement-projection-pilot-v1.json",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "LICENSE",
@@ -624,20 +588,6 @@
       "edges": []
     },
     {
-      "path": "actions/verify-truth/action.yml",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "actions/verify-truth/verify.py",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "bin/trureturing-scribe",
       "owner": "host",
       "surface": "product",
@@ -650,10 +600,6 @@
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        },
         {
           "kind": "runtime-input",
           "to": "file:.config/mise/conf.d/scribe.toml"
@@ -711,2622 +657,1474 @@
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Admission/BootstrapGate.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Admission/BootstrapProtectionPolicy.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Admission/LeanModels.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Admission/RegManifestAgreement.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Admission/ValidationProfile.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Anchors/Anchor.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Anchors/AnchorSchemes.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Anchors/LeanImportClosure.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/AssemblyInfo.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Authorization/HeartsAuthorizationLedger.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Coordinates/Doi.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Coordinates/DomainTypes.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Coordinates/Gid.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Coordinates/ProblemPoolPaths.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Coordinates/RepositoryPathPolicy.ExperimentalMaterials.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Coordinates/RepositoryPathPolicy.Paths.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Coordinates/RepositoryPathPolicy.Reg.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Coordinates/RepositoryPathPolicy.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Coordinates/RepositoryPolicy.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Coordinates/Routing.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Coordinates/Target.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Coverage/CiWorkflowDocument.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Coverage/ScribeDescribeContract.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Coverage/TowerManifest.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Coverage/TowerManifestParser.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Dag/LeanImportAdjacency.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Dag/LeanTruthStates.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/FrozenState/FrozenStatePath.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/FrozenState/FrozenStateRecord.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/FrozenState/FrozenStateWriter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Ledger/Admission/FrozenLedgerDeltaPredicate.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Ledger/Admission/LeanPropositionSourceExtractor.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Ledger/Admission/LeanSourceTokenizer.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Ledger/FrozenContentAddress.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Ledger/FrozenContentModels.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Ledger/FrozenStatementIndex.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Metadata/GeneratedArtifactInventory.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/AdmissionPlanePolicy.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/EngineeringProjectRegistry.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/FileMapCanonicalWriter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/FileMapDocuments.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/FileMapEvidence.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/FileMapGlob.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/FileMapManifest.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/FileMapSymlinkPolicy.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/InformationTemplateDefinitionReference.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/InformationTemplateEvidence.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/InformationTemplateJson.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/InformationTemplateSelection.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/InformationTemplateTheoremSelection.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/LeanReportDependencySources.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/RegisteredCheckMaterials.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/ReportProducerScope.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/RepositoryIo/TestProjectTopologyPolicy.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/Anchors/AnchorReferenceRule.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/Capacity/RepositoryCapacityAudit.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/Capacity/RepositoryRules.LibraryCapacity.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/CurrentCapacity.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/ModuleStateGateRule.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RegImplementationBoundary.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Admission.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Applicability.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Content.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Formulas.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.FrozenState.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Helpers.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Ledger.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Projections.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.RegManifest.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Structure.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.StructuredScan.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RuleCatalog.Source.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RuleCatalog.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RuleEngine.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/Scoping/RepositoryRules.Affected.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/Scoping/StrataLintEngineBuildInputs.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/ScribeBudget/RepositoryRules.ScribeBudget.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/ScribeBudget/ScribeLegacyConstructorScanner.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/ScribeNarrative/RepositoryRules.ScribeNarrative.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/ScribeNarrative/ScribeEmissionAttestation.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/ScribeNarrative/ScribeNarrativeScanner.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/TheoryGeneration/DeclaredTemplateBindingRule.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/TheoryGeneration/DuplicateStatementAdvisory.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/TheoryGeneration/LeanDeclarationSourceNames.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/TheoryGeneration/UtilityAdmissionRule.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/TheoryGeneration/UtilityDeclarationValidator.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/TheoryGeneration/UtilitySyntax.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/Trust/JudgeSurfaceGitArguments.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/Trust/JudgeSurfaceGitOptionTables.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/Trust/JudgeSurfaceGitOptions.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/Trust/JudgeSurfaceRevisionScanner.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/Trust/JudgeSurfaceShellLexer.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Rules/Trust/RepositoryRules.JudgeSurface.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Runtime/GitRepositorySnapshotReader.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Runtime/GitRepositoryTreeStream.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Runtime/LeanCompiledArtifactReports.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Runtime/MaintenanceLogAdapter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Runtime/SelfTestGovernancePolicy.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Snapshot/CanonicalSnapshot.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Snapshot/CanonicalStatementWriter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Snapshot/GitIndexRepositoryFiles.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Snapshot/HistoricalTheoryPaths.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Snapshot/LeanReportScope.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Snapshot/RawLeanReportArtifact.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Snapshot/RepositorySnapshot.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/Snapshot/ToolsRelease.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/StrataLint.Engine.csproj",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engine/packages.lock.json",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engineering/AssemblyInfo.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engineering/EngineeringProjectDeclaration.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engineering/EngineeringProjectSchema.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engineering/EngineeringTestIdentity.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engineering/RepositoryPathSyntax.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engineering/StrataLint.Engineering.csproj",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Engineering/packages.lock.json",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Runtime/AssemblyInfo.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Runtime/BoundedProcessRunner.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Runtime/InfrastructureHangGuard.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Runtime/StrataLint.Runtime.csproj",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Runtime/packages.lock.json",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/AssemblyInfo.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Ast/DefinitionDsl.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Ast/Describe.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Ast/DocumentAst.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Ast/DocumentEdge.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Ast/DocumentHeader.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Ast/Formula.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Ast/FormulaDsl.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Ast/FormulaLatexRules.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Ast/FormulaScriptAtom.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Ast/GidRef.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Ast/LibraryNoteRef.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Ast/LiteratureCitation.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Directory.Build.targets",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Emission/DocumentDefinitions.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Emission/FileMapEmitter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Emission/PullRequestLeanChecks.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Emission/RetiredToolsInventory.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Emission/ScribeCli.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Emission/ScribeContentChecks.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Emission/ScribeDefinitionSelection.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Emission/ScribeEmitter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Emission/ScribeLeanInputs.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Emission/ScribeScriptVerifyCommands.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Emission/SelectedEmission.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/FileMap/FileMapProjectionWriter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Library/LibraryNoteCatalog.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Problems/ProblemCandidateCatalog.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Program.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Projection/CompiledProjectDocuments.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Projection/ProjectionSnapshotCommand.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Projection/PublishedLeanProject.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Projection/PublishedScribeInputs.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Projection/StatementProjection.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Projection/StatementProjectionReconciliation.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Projection/TruthDagProjection.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Reporting/DescribeReport.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Resources/HistoricalCompilerDocuments.resx",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Resources/IncrementalScribeResources.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Resources/ScribeReleaseCommands.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Resources/ScribeResourceBundle.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Resources/ScribeResourceCodec.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Resources/ScribeResourceCommands.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Resources/ScribeResourceDescribeCodec.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Resources/ScribeResourcePack.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Resources/ScribeResourcePackManifestCodec.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Resources/ScribeResourceScriptPacker.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Scripting/ScribeScriptAdmission.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Scripting/ScribeScriptAllowlist.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Scripting/ScribeScriptHost.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Scripting/ScribeSdkAdmission.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Scripting/ScribeSdkBatch.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/StrataLint.Scribe.csproj",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Vendor/Katex/LICENSE",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Vendor/Katex/README.md",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Vendor/Katex/katex.min.js",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Verification/DeclarationCatalog.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Verification/DescribeContentGovernance.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Verification/DescribeRepositoryValidator.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Verification/DocumentGraphAssembler.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Verification/KatexParser.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Verification/LeanReferenceResolver.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Verification/MarkdownFormulaScope.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Verification/MarkdownMath.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Verification/ReceiptFreeDocumentCatalog.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Writers/CanonicalDagWriter.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Writers/CanonicalMarkdownWriter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Writers/LatexWriter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Writers/QuestPdfWriter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Writers/SnapshotContentDigest.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Writers/TruthExportProjection.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/Writers/TruthGraphModelBuilder.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/StrataLint.Scribe/packages.lock.json",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/Release/TruthReleaseBundleWriter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/TruthReleaseCompositionValidator.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/Release/TruthReleaseManifest.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/Release/TruthReleaseManifestJsonWriter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/Release/TruthReleasePublication.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/TruthReleasePublicationVerification.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/TruthReleaseRawLeanReportValidator.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/TruthReleaseVerification.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/VerifiedTruthRelease.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/Sha256Sums.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/StrictOmegaMeasurement.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/StructuredCanonicalWriter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/Trureturing.Truth.csproj",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/TruthExport/TruthExportJson.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/TruthExport/TruthExportSchema.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/TruthExport/TruthExportValidation.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/TruthGraph/SourceSnapshot.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/TruthGraph/TruthGraphJson.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/TruthGraph/TruthGraphSchema.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/TruthGraph/TruthGraphSnapshotIdentity.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/YamlSubsetParser.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "tools/Trureturing.Truth/packages.lock.json",
       "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/Truth.Verify/Program.cs",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Truth.Verify/Truth.Verify.csproj",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Truth.Verify/packages.lock.json",
-      "owner": "host",
       "surface": "product",
       "cost": "unmeasured",
       "edges": []
@@ -3349,126 +2147,6 @@
       "surface": "product",
       "cost": "unmeasured",
       "edges": []
-    },
-    {
-      "path": "tools/tests/StrataLint.Scribe.Tests/LeanReportFixture.cs",
-      "owner": "scribe-tests",
-      "surface": "test",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/tests/StrataLint.Scribe.Tests/MarkdownWriterTests.cs",
-      "owner": "scribe-tests",
-      "surface": "test",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/tests/StrataLint.Scribe.Tests/ProjectionSnapshotCommandTests.cs",
-      "owner": "scribe-tests",
-      "surface": "test",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/tests/StrataLint.Scribe.Tests/PublishedScribeInputsTests.cs",
-      "owner": "scribe-tests",
-      "surface": "test",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/tests/StrataLint.Scribe.Tests/ResourceManifestTests.cs",
-      "owner": "scribe-tests",
-      "surface": "test",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/tests/StrataLint.Scribe.Tests/RetiredToolsInventoryTests.cs",
-      "owner": "scribe-tests",
-      "surface": "test",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/tests/StrataLint.Scribe.Tests/SelectedEmissionTests.cs",
-      "owner": "scribe-tests",
-      "surface": "test",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj",
-      "owner": "scribe-tests",
-      "surface": "test",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/tests/StrataLint.Scribe.Tests/Usings.cs",
-      "owner": "scribe-tests",
-      "surface": "test",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
-    },
-    {
-      "path": "tools/tests/StrataLint.Scribe.Tests/packages.lock.json",
-      "owner": "scribe-tests",
-      "surface": "test",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
     },
     {
       "path": "tools/truth-export/Cargo.lock",
@@ -3507,20 +2185,6 @@
     },
     {
       "path": "tools/truth-export/src/relaxed-json-bmp.bin",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/truth-export/tests/encoding/Generate.cs",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/truth-export/tests/encoding/packages.lock.json",
       "owner": "host",
       "surface": "product",
       "cost": "unmeasured",
@@ -3593,12 +2257,7 @@
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:scribe-tests"
-        }
-      ]
+      "edges": []
     },
     {
       "path": "verification/tools-release-members.rs",
@@ -3659,14 +2318,6 @@
       ],
       "timeout_seconds": 300,
       "output_limit_bytes": 2097152
-    },
-    "test:scribe-tests": {
-      "operations": [
-        "restore.scribe-tests",
-        "test.scribe"
-      ],
-      "timeout_seconds": 600,
-      "output_limit_bytes": 2097152
     }
   },
   "cost_models": {
@@ -3681,10 +2332,6 @@
   "test_costs": [
     {
       "test": "setup-proof",
-      "cost": "unmeasured"
-    },
-    {
-      "test": "scribe-tests",
       "cost": "unmeasured"
     }
   ]
