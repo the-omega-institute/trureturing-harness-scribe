@@ -99,6 +99,21 @@ internal static class RetiredToolsInventory
         };
     }
 
+    internal static byte[] FrozenSelection(string operation, int count, Action<BinaryWriter> write)
+    {
+        if (count == 0) return [];
+        using var input = new MemoryStream();
+        using var writer = new BinaryWriter(input, Encoding.UTF8, leaveOpen: true);
+        writer.Write(count);
+        write(writer);
+        var result = Run(AppContext.BaseDirectory, [operation],
+            input.GetBuffer().AsMemory(0, checked((int)input.Length)), Math.Max(4 * 1024 * 1024, count));
+        if (result is not { ExitCode: 0, StandardError.Length: 0, StandardOutput: var reply }
+            || reply.Length != count || reply.AsSpan().ContainsAnyExceptInRange((byte)0, (byte)1))
+            throw new InvalidDataException("invalid frozen selection response");
+        return reply;
+    }
+
     internal static byte[] AffectedModules(ReadOnlyMemory<byte> request, int count)
     {
         var limit = Math.Max(5, checked(count + 1));
@@ -212,6 +227,7 @@ internal static class RetiredToolsInventory
         {
             var operation = arguments switch
             {
+                ["lean-frozen-files" or "lean-frozen-records"] => "Frozen record selection",
                 ["lean-projection"] => "Lean projection selection",
                 ["lean-consumers"] => "Lean import closure",
                 ["lean-digest" or "lean-origin"] => "Lean project identity verifier",
