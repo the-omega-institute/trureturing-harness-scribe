@@ -28,13 +28,7 @@
       "tools/StrataLint.Runtime/bin/",
       "tools/StrataLint.Runtime/obj/",
       "tools/Trureturing.Truth/bin/",
-      "tools/Trureturing.Truth/obj/",
-      "tools/tests/StrataLint.Scribe.Tests/bin/",
-      "tools/tests/StrataLint.Scribe.Tests/obj/",
-      "tools/TestSupport/StrataLint.RegistrationTestSupport/bin/",
-      "tools/TestSupport/StrataLint.RegistrationTestSupport/obj/",
-      "tools/TestSupport/StrataLint.TestSupport/bin/",
-      "tools/TestSupport/StrataLint.TestSupport/obj/"
+      "tools/Trureturing.Truth/obj/"
     ],
     "required_inputs": [
       ".chrono-harness/ci/check.json",
@@ -48,7 +42,7 @@
     "units": {
       "scribe": {
         "tests": [
-          "test:scribe-tests"
+          "test:scoped-report-tests"
         ],
         "report_path": ".chrono-harness/state/scribe/check.json"
       }

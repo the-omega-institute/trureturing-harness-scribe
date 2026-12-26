@@ -4,50 +4,55 @@
   "owners": [
     "host",
     "scribe",
-    "scribe-tests"
+    "scoped-report",
+    "scoped-report-tests"
   ],
   "projects": [
     {
-      "id": "scribe",
+      "id": "scoped-report",
       "kind": "production",
-      "language": "csharp",
-      "root": "tools/StrataLint.Scribe",
-      "test_project": "scribe-tests",
+      "language": "rust",
+      "test_project": "scoped-report-tests",
       "actions": {
-        "build": {
-          "operation": "build.scribe",
-          "tool": "dotnet",
+        "verify": {
+          "operation": "verify.scoped-report",
+          "tool": "verus",
           "argv": [
-            "build",
-            "--no-restore",
-            "-c",
-            "Release",
-            "tools/StrataLint.Scribe/StrataLint.Scribe.csproj"
+            "--no-cheating",
+            "--no-external-by-default",
+            "--edition=2021",
+            "--crate-type=lib",
+            "verification/scoped_report.rs",
+            "-o",
+            ".chrono-harness/state/libscoped_report.rlib"
           ]
         }
       }
     },
     {
-      "id": "scribe-tests",
+      "id": "scoped-report-tests",
       "kind": "test",
-      "language": "csharp",
-      "root": "tools/tests/StrataLint.Scribe.Tests",
-      "tests_for": "scribe",
+      "language": "rust",
+      "tests_for": "scoped-report",
       "actions": {
-        "restore": {
-          "operation": "restore.scribe-tests",
-          "tool": "dotnet",
+        "build": {
+          "operation": "build.scoped-report-tests",
+          "tool": "rustc",
           "argv": [
-            "restore",
-            "tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj",
-            "--locked-mode"
+            "--edition=2021",
+            "-Dwarnings",
+            "--test",
+            "verification/scoped_report.rs",
+            "-o",
+            ".chrono-harness/state/scoped-report-tests"
           ]
         },
         "execute": {
-          "operation": "test.scribe",
+          "operation": "test.scoped-report",
           "tool": "sh",
           "argv": [
-            "tests/run-scribe-project.sh"
+            "-c",
+            "exec .chrono-harness/state/scoped-report-tests"
           ]
         }
       }

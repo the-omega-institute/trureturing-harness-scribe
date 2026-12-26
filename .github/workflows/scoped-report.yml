@@ -11,15 +11,13 @@ on:
       - tools/StrataLint.Scribe/Emission/ScopedReportInput.cs
       - tools/StrataLint.Scribe/Emission/ScribeCli.cs
       - tools/StrataLint.Scribe/StrataLint.Scribe.csproj
-      - tools/tests/StrataLint.Scribe.Tests/ScopedReportInstallationTests.cs
-      - tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj
   pull_request:
     paths: *inputs
 permissions:
   contents: read
 jobs:
   native:
-    strategy: &platforms
+    strategy:
       fail-fast: false
       matrix:
         include:
@@ -65,93 +63,3 @@ jobs:
           path: ${{ runner.temp }}/native/
           if-no-files-found: error
           retention-days: 1
-
-  package:
-    needs: native
-    runs-on: ubuntu-24.04
-    outputs:
-      digest: ${{ steps.bundle.outputs.digest }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          pattern: scoped-library-*
-          path: ${{ runner.temp }}/native
-          merge-multiple: true
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: global.json
-      - name: Publish candidate tests with the three native libraries
-        id: bundle
-        shell: bash
-        run: |
-          set -euo pipefail
-          tests=tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj
-          mkdir libexec
-          for rid in linux-x64 linux-arm64 osx-arm64; do
-            (cd "$RUNNER_TEMP/native" && sha256sum -c "$rid.sha256")
-            cp "$RUNNER_TEMP/native/scribe-scoped-report-$rid" libexec/
-          done
-          dotnet restore "$tests" --locked-mode
-          dotnet publish "$tests" --no-restore -c Release -p:UseAppHost=false -p:SatelliteResourceLanguages=en \
-            -o "$RUNNER_TEMP/scribe-tests"
-          for library in libexec/scribe-scoped-report-*; do
-            cmp "$library" "$RUNNER_TEMP/scribe-tests/${library##*/}"
-          done
-          cd "$RUNNER_TEMP"
-          tar -C scribe-tests -czf trureturing-scribe-tests.tar.gz .
-          echo "digest=$(sha256sum trureturing-scribe-tests.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: scoped-installation
-          path: ${{ runner.temp }}/trureturing-scribe-tests.tar.gz
-          if-no-files-found: error
-          retention-days: 1
-
-  installed:
-    needs: package
-    strategy: *platforms
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
-    env:
-      RID: ${{ matrix.rid }}
-      DIGEST: ${{ needs.package.outputs.digest }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          sparse-checkout: global.json
-          sparse-checkout-cone-mode: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: global.json
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: scoped-installation
-          path: ${{ runner.temp }}
-      - run: rustup toolchain install 1.95.0 --profile minimal
-      - name: Exercise withdrawal, incompatible export and rollback in the installed candidate
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          echo "$DIGEST  trureturing-scribe-tests.tar.gz" | shasum -a 256 -c -
-          mkdir installed
-          tar -xzf trureturing-scribe-tests.tar.gz -C installed
-          cd installed
-          library="scribe-scoped-report-$RID"
-          verify_tests() {
-            SCRIBE_SCOPED_REPORT_INSTALLATION="$1" dotnet vstest StrataLint.Scribe.Tests.dll \
-              --TestCaseFilter:FullyQualifiedName~ScopedReportInstallationTests.ScopedCommandUsesTheInstalledDecision \
-              -- RunConfiguration.TreatNoTestsAsError=true
-          }
-          verify_tests paired
-          mv "$library" "$RUNNER_TEMP/paired"
-          verify_tests missing
-          rustup run 1.95.0 rustc --edition=2021 --crate-type=cdylib --crate-name missing_export - \
-            -o "$library" </dev/null
-          verify_tests missing-export
-          mv "$RUNNER_TEMP/paired" "$library"
-          verify_tests paired

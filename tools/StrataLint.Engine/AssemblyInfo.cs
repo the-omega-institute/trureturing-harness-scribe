@@ -13,7 +13,6 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("StrataLint.Configuration.Tests")]
 [assembly: InternalsVisibleTo("StrataLint.RepositoryConfiguration.Tests")]
 [assembly: InternalsVisibleTo("StrataLint.Scribe")]
-[assembly: InternalsVisibleTo("StrataLint.Scribe.Tests")]
 [assembly: InternalsVisibleTo("StrataLint.Lean")]
 [assembly: InternalsVisibleTo("StrataLint.Lean.Tests")]
 
