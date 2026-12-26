@@ -504,6 +504,13 @@
       }
     },
     {
+      "path": "tests/truth_publication.py",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
       "path": "tools/Architecture/BannedSymbols.Determinism.txt",
       "owner": "host",
       "surface": "product",
