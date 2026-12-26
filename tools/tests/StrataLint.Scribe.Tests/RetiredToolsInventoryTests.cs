@@ -7,6 +7,62 @@ namespace StrataLint.Scribe.Tests;
 
 public sealed class RetiredToolsInventoryTests
 {
+    [Fact]
+    public void PinInputIsTransportedVerbatimAndDigestBytesStayInOrder()
+    {
+        byte[] original = [0, 0xef, 0xbb, 0xbf, 0xff, 0x5c, 0x75, 0x00, 0x7f, 0x80];
+        const string digest = "32cee32bc4dee184f0689b655e49ff797a061f2fa03afe19be24089e07134007";
+        var calls = 0;
+        Assert.Equal(digest, ToolsRelease.ReadDigest(original, (arguments, input) =>
+        {
+            ++calls;
+            Assert.Equal(new[] { "pin", "10" }, arguments);
+            Assert.Equal(original, input.ToArray());
+            return (0, Convert.FromHexString(digest), []);
+        }));
+        Assert.Equal(1, calls);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0)]
+    [InlineData(0, 31, 0)]
+    [InlineData(0, 33, 0)]
+    [InlineData(0, 32, 1)]
+    [InlineData(1, 32, 0)]
+    [InlineData(2, 32, 0)]
+    [InlineData(2, 0, 1)]
+    [InlineData(137, 0, 0)]
+    public void RejectsIncompleteOrFailedReplies(int status, int size, int errors)
+    {
+        var failure = Assert.Throws<InvalidDataException>(() =>
+            ToolsRelease.ReadDigest("body"u8.ToArray(), (_, _) => (status, new byte[size], new byte[errors])));
+        Assert.Equal("tools release reader failed for Meta/tools-release.json", failure.Message);
+    }
+
+    [Fact]
+    public void EmptyPinIsDifferentFromAnAbsentPin()
+    {
+        var refusal = Assert.Throws<InvalidDataException>(() => ToolsRelease.ReadDigest(
+            ReadOnlyMemory<byte>.Empty, (arguments, input) =>
+            {
+                Assert.Equal(new[] { "pin", "0" }, arguments);
+                Assert.True(input.IsEmpty);
+                return (1, [], []);
+            }));
+        Assert.Equal("invalid SHA-256 in Meta/tools-release.json", refusal.Message);
+        var temporary = Directory.CreateTempSubdirectory();
+        try
+        {
+            Assert.Null(ToolsRelease.Current(temporary.FullName));
+            var snapshot = RawRepositorySnapshot.Create([RawRepositoryEntry.FromText("README.md", "")]);
+            Assert.Same(snapshot, ToolsRelease.AtRevision(temporary.FullName, snapshot, _ => true, _ => true));
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("matching")]
     [InlineData("changed-mode")]

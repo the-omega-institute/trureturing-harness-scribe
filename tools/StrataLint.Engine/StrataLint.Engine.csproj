@@ -6,6 +6,8 @@
   <ItemGroup>
     <ProjectReference Include="../StrataLint.Engineering/StrataLint.Engineering.csproj" />
     <ProjectReference Include="../StrataLint.Runtime/StrataLint.Runtime.csproj" />
+    <None Include="../../libexec/tools-release-members-*" Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
 
     <ProjectReference Include="../Trureturing.Truth/Trureturing.Truth.csproj" />
     <PackageReference Include="Dunet" />

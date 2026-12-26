@@ -5,6 +5,7 @@ use vstd::prelude::*;
 
 mod bytes;
 mod lean_project;
+mod tools_pin;
 
 type Digest = (u128, u128);
 
@@ -170,10 +171,39 @@ fn read_coverage(input: impl std::io::Read) -> std::io::Result<Vec<u8>> {
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::external)]
+fn read_pin(input: &[u8]) -> Option<Vec<u8>> {
+    tools_pin::read(std::str::from_utf8(input).ok()?)
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::external)]
 fn run() -> Result<bool, String> {
     use std::io::{self, Read, Write};
 
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if let [mode, length] = args.as_slice() {
+        if mode == "pin" {
+            let size = length.parse::<u32>().map_err(|_| "invalid pin length")?;
+            // An empty BoundedProcessRunner request inherits stdin. Never read it.
+            let mut input = Vec::new();
+            if size != 0 {
+                io::stdin()
+                    .take(u64::from(size) + 1)
+                    .read_to_end(&mut input)
+                    .map_err(|e| e.to_string())?;
+            }
+            if input.len() != size as usize {
+                return Err("invalid pin length".into());
+            }
+            let Some(bytes) = read_pin(&input) else {
+                return Ok(false);
+            };
+            io::stdout()
+                .lock()
+                .write_all(&bytes)
+                .map_err(|e| e.to_string())?;
+            return Ok(true);
+        }
+    }
     if matches!(args.as_slice(), [name] if name == "lean-origin" || name == "lean-digest") {
         let mut input = Vec::new();
         io::stdin()

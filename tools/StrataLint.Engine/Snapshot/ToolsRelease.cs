@@ -1,9 +1,11 @@
+using StrataLint.Runtime;
 using System.Collections.Immutable;
+using System.ComponentModel;
 using System.Formats.Tar;
+using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text.Json;
 
 namespace StrataLint.Engine;
 
@@ -27,13 +29,43 @@ internal sealed class ToolsRelease
         return File.Exists(path) ? Read(root, File.ReadAllBytes(path)) : null;
     }
 
-    private static string ReadDigest(ReadOnlyMemory<byte> pin)
+    // Pin reads also serve ordinary snapshots. Resolve the bundled helper
+    // beside the caller without a dependency on the Scribe assembly.
+    private static (int ExitCode, byte[] Output, byte[] Error) RunPinReader(
+        IReadOnlyList<string> arguments, ReadOnlyMemory<byte> input)
     {
-        using var document = JsonDocument.Parse(pin);
-        var digest = document.RootElement.GetProperty("sha256").GetString();
-        if (!IsDigest(digest))
+        var platform = (OperatingSystem.IsLinux(), OperatingSystem.IsMacOS(), RuntimeInformation.ProcessArchitecture) switch
+        {
+            (true, _, Architecture.X64) => "linux-x86_64",
+            (true, _, Architecture.Arm64) => "linux-aarch64",
+            (_, true, Architecture.Arm64) => "macos-aarch64",
+            _ => null,
+        };
+        var executable = Path.Combine(AppContext.BaseDirectory, "tools-release-members-" + platform);
+        if (platform is null || !File.Exists(executable))
+            throw new InvalidDataException($"tools release reader unavailable for {PinPath}");
+        try
+        {
+            var result = BoundedProcessRunner.Run(executable, arguments, AppContext.BaseDirectory,
+                TimeSpan.FromSeconds(15), 4096, input);
+            return (result.ExitCode, result.StandardOutput, result.StandardError);
+        }
+        catch (Exception error) when (error is Win32Exception or TimeoutException)
+        {
+            throw new InvalidDataException($"tools release reader failed for {PinPath}: {error.Message}", error);
+        }
+    }
+
+    internal static string ReadDigest(ReadOnlyMemory<byte> pin,
+        Func<IReadOnlyList<string>, ReadOnlyMemory<byte>, (int ExitCode, byte[] Output, byte[] Error)>? run = null)
+    {
+        run ??= RunPinReader;
+        var result = run(["pin", pin.Length.ToString(CultureInfo.InvariantCulture)], pin);
+        if (result is { ExitCode: 1, Output.Length: 0, Error.Length: 0 })
             throw new InvalidDataException($"invalid SHA-256 in {PinPath}");
-        return digest!;
+        if (result is not { ExitCode: 0, Output.Length: 32, Error.Length: 0 })
+            throw new InvalidDataException($"tools release reader failed for {PinPath}");
+        return Convert.ToHexStringLower(result.Output);
     }
 
     private static bool IsDigest(string? digest) =>
@@ -109,8 +141,9 @@ internal sealed class ToolsRelease
                     && IsPlannerPathAbsent(archive))
                     return removed.Select(path => (path, RawChangeKind.Deleted));
             }
+            var release = ReadArchive(archive, digest, verifyCachedArchive: true);
+            previous = release.Expand(previous, IsTool, static _ => true, null);
         }
-        previous = AtRevision(root, previous, IsTool, static _ => true, verifyCachedArchive: true);
         return Changes(previous, GitRepositorySnapshotReader.ReadCurrent(root, pathspecs: ["tools"]));
     }
 
@@ -183,13 +216,18 @@ internal sealed class ToolsRelease
         var pin = snapshot.Entries.FirstOrDefault(entry => entry.Path == PinPath);
         if (pin is null) return snapshot;
         RequireNoTrackedTools(snapshot);
-        var release = Read(root, pin.Bytes.AsMemory(), verifyCachedArchive);
+        return Read(root, pin.Bytes.AsMemory(), verifyCachedArchive).Expand(snapshot, select, readContents, observeContentDigest);
+    }
+
+    private RawRepositorySnapshot Expand(RawRepositorySnapshot snapshot, Func<string, bool> select,
+        Func<string, bool> readContents, Action<string, ReadOnlyMemory<byte>>? observeContentDigest)
+    {
         var entries = snapshot.Entries.Where(entry => entry.Path != PinPath || select(entry.Path))
             .Select(entry => entry.Path == PinPath && !readContents(PinPath)
                 ? entry with { Bytes = [], ContentWasRead = false } : entry).ToList();
         var inventory = snapshot.PathInventory.IsDefault ? null : snapshot.PathInventory
             .Where(entry => entry.Path != PinPath || select(entry.Path)).ToList();
-        foreach (var (path, file) in release.Files.Where(pair => select(pair.Key)))
+        foreach (var (path, file) in Files.Where(pair => select(pair.Key)))
         {
             var read = readContents(path);
             entries.Add(new(path, read ? file.Bytes : [], ContentWasRead: read));

@@ -3572,6 +3572,10 @@
       "edges": [
         {
           "kind": "runtime-input",
+          "to": "file:tools/StrataLint.Engine/Snapshot/ToolsRelease.cs"
+        },
+        {
+          "kind": "runtime-input",
           "to": "file:tools/StrataLint.Scribe/Emission/RetiredToolsInventory.cs"
         },
         {
@@ -3586,6 +3590,18 @@
     },
     {
       "path": "verification/tools-release-members.tsv",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:verification/tools-release-members.rs"
+        }
+      ]
+    },
+    {
+      "path": "verification/tools_pin.rs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
