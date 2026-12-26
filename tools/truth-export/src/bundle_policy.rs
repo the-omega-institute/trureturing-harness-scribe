@@ -126,13 +126,18 @@ pub fn matches_source(
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (report@ == expected_report@ && graph@ == expected_graph@),
+    ok == (report@ == expected_report@ && graph@ == expected_graph@ &&
+           export@ == expected_export@),
 ))]
 pub fn matches_artifacts(
     report: &[u8],
     graph: &[u8],
+    export: &[u8],
     expected_report: &[u8],
     expected_graph: &[u8],
+    expected_export: &[u8],
 ) -> bool {
-    bytes::same(report, expected_report) && bytes::same(graph, expected_graph)
+    bytes::same(report, expected_report)
+        && bytes::same(graph, expected_graph)
+        && bytes::same(export, expected_export)
 }

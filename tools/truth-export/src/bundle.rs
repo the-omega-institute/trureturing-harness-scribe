@@ -46,6 +46,7 @@ struct Snapshot {
     producer_package_commit: String,
     truth_graph_sha256: String,
     raw_lean_report_sha256: String,
+    declarations_sha256: String,
 }
 
 fn validate(request: &Request) -> Result<()> {
@@ -136,10 +137,12 @@ pub fn write(dir: &Path, mut input: impl BufRead) -> Result<()> {
     if !bundle_policy::matches_artifacts(
         format!("sha256:{}", hashes["raw-lean-report.json"]).as_bytes(),
         format!("sha256:{}", hashes["truth-graph.v1.json"]).as_bytes(),
+        format!("sha256:{}", hashes["truth-export.v1.json"]).as_bytes(),
         snapshot.raw_lean_report_sha256.as_bytes(),
         snapshot.truth_graph_sha256.as_bytes(),
+        snapshot.declarations_sha256.as_bytes(),
     ) {
-        return Err("report or graph changed after validation".into());
+        return Err("report, graph or export changed after validation".into());
     }
     let sums: String = hashes
         .iter()
@@ -188,6 +191,7 @@ mod tests {
             "schema":"source-snapshot","source_repo":REPOSITORY,
             "source_commit":"a".repeat(40),"source_tree":"b".repeat(40),
             "producer_package_commit":"c".repeat(40),
+            "declarations_sha256":hash(b"e"),
             "truth_graph_sha256":hash(b"g"), "raw_lean_report_sha256":hash(b"r"),
         }));
         let header = json!({
@@ -262,13 +266,27 @@ mod tests {
             other["checks"] = checks;
             attempt(other, &data, false);
         }
-        for offset in [1, 4] {
+        // The four trailing bytes in input() are graph, export, index and report.
+        for offset in [1, 3, 4] {
             let mut broken = data.clone();
             broken[data.len() - offset] ^= 1;
             attempt(header.clone(), &broken, false);
         }
         attempt(header.clone(), &data[..data.len() - 1], false);
         attempt(header, &[data.as_slice(), b"!"].concat(), false);
+    }
+
+    #[test]
+    fn missing_export_digest_prevents_issuance_and_restoring_it_allows_retry() {
+        let (header, data) = input();
+        let (snapshot, tail) = data.split_at(data.len() - 4);
+        let mut value: Value = serde_json::from_slice(snapshot).unwrap();
+        value.as_object_mut().unwrap().remove("declarations_sha256");
+        let changed = canonical::bytes(&value);
+        let mut missing = header.clone();
+        missing["lengths"][0] = json!(changed.len());
+        attempt(missing, &[changed.as_slice(), tail].concat(), false);
+        attempt(header, &data, true);
     }
 
     #[test]
