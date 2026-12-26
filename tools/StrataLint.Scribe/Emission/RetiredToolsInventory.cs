@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
@@ -53,8 +54,44 @@ internal static class RetiredToolsInventory
         return result is null ? null : (result.ExitCode, result.StandardOutput, result.StandardError);
     }
 
+    internal static ImmutableArray<string> LeanPaths(string text,
+        Func<string[], ReadOnlyMemory<byte>, int, (int ExitCode, byte[] StandardOutput, byte[] StandardError)?>? invoke = null)
+    {
+        // Send raw UTF-16 units, including isolated surrogates. Even the empty
+        // manifest has a header so the child never inherits the caller's stdin.
+        var request = new byte[checked(4 + text.Length * 2)];
+        BinaryPrimitives.WriteInt32LittleEndian(request, text.Length);
+        for (var i = 0; i < text.Length; ++i)
+            BinaryPrimitives.WriteUInt16LittleEndian(request.AsSpan(4 + 2 * i), text[i]);
+
+        // Each nonempty range after the first needs a delimiter and a character.
+        var limit = (int)Math.Min(int.MaxValue, 4 + 8 * ((text.Length + 1L) / 2));
+        invoke ??= static (args, input, maximum) =>
+        {
+            var result = Run(AppContext.BaseDirectory, args, input, Math.Max(4 * 1024 * 1024, maximum));
+            return result is null ? null : (result.ExitCode, result.StandardOutput, result.StandardError);
+        };
+        if (invoke(["lean-paths"], request, limit) is not
+            { ExitCode: 0, StandardError.Length: 0, StandardOutput: var bytes })
+            throw new InvalidDataException("Lean path selection failed");
+        if (bytes.Length < 4 || bytes.Length > limit || (bytes.Length - 4) % 8 != 0
+            || BinaryPrimitives.ReadInt32LittleEndian(bytes) != (bytes.Length - 4) / 8)
+            throw new InvalidDataException("invalid Lean path response");
+
+        var paths = ImmutableArray.CreateBuilder<string>((bytes.Length - 4) / 8);
+        for (var offset = 4; offset < bytes.Length; offset += 8)
+        {
+            var start = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset));
+            var end = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset + 4));
+            if (start < 0 || end <= start || end > text.Length)
+                throw new InvalidDataException("invalid Lean path range");
+            paths.Add(text[start..end]);
+        }
+        return paths.MoveToImmutable();
+    }
+
     private static ProcessOutput? Run(string root, IReadOnlyList<string> arguments,
-        ReadOnlyMemory<byte> standardInput = default)
+        ReadOnlyMemory<byte> standardInput = default, int maximumOutputBytes = 4 * 1024 * 1024)
     {
         var platform = (OperatingSystem.IsLinux(), OperatingSystem.IsMacOS(), RuntimeInformation.ProcessArchitecture) switch
         {
@@ -69,12 +106,16 @@ internal static class RetiredToolsInventory
         try
         {
             return BoundedProcessRunner.Run(executable, arguments,
-                root, TimeSpan.FromSeconds(15), 4 * 1024 * 1024, standardInput);
+                root, TimeSpan.FromSeconds(15), maximumOutputBytes, standardInput);
         }
         catch (Exception exception) when (exception is Win32Exception or TimeoutException)
         {
-            var operation = arguments is ["lean-digest" or "lean-origin"]
-                ? "Lean project identity verifier" : "tools release inventory";
+            var operation = arguments switch
+            {
+                ["lean-digest" or "lean-origin"] => "Lean project identity verifier",
+                ["lean-paths"] => "Lean path selection",
+                _ => "tools release inventory",
+            };
             throw new InvalidDataException($"{operation} failed: {exception.Message}", exception);
         }
     }

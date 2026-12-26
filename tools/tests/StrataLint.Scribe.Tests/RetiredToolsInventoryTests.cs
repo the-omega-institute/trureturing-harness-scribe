@@ -8,6 +8,53 @@ namespace StrataLint.Scribe.Tests;
 public sealed class RetiredToolsInventoryTests
 {
     [Fact]
+    public void LeanPathsSendOriginalUnitsAndUseOnlyTheReturnedRanges()
+    {
+        var calls = 0;
+        var paths = RetiredToolsInventory.LeanPaths("\udfff\0A", (args, request, limit) =>
+        {
+            ++calls;
+            Assert.Equal(new[] { "lean-paths" }, args);
+            Assert.Equal(new byte[] { 3, 0, 0, 0, 255, 223, 0, 0, 65, 0 }, request.ToArray());
+            Assert.Equal(20, limit);
+            return (0, [2, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0], []);
+        });
+        Assert.Equal(1, calls);
+        Assert.Equal(new[] { "A", "\udfff" }, paths);
+        Assert.Empty(RetiredToolsInventory.LeanPaths("a", (_, _, _) => (0, [0, 0, 0, 0], [])));
+        Assert.Empty(RetiredToolsInventory.LeanPaths("", (_, request, _) =>
+        {
+            Assert.Equal(new byte[4], request.ToArray());
+            return (0, [0, 0, 0, 0], []);
+        }));
+    }
+
+    [Theory]
+    [InlineData(0, "", 0)]
+    [InlineData(0, "000000", 0)]
+    [InlineData(0, "0000000000", 0)]
+    [InlineData(0, "01000000", 0)]
+    [InlineData(0, "01000000FFFFFFFF01000000", 0)]
+    [InlineData(0, "010000000000000000000000", 0)]
+    [InlineData(0, "010000000100000000000000", 0)]
+    [InlineData(0, "010000000000000002000000", 0)]
+    [InlineData(0, "0200000000000000010000000000000001000000", 0)]
+    [InlineData(0, "010000000000000001000000", 1)]
+    [InlineData(1, "010000000000000001000000", 0)]
+    [InlineData(2, "00000000", 0)]
+    public void LeanPathsRejectMalformedOrFailedReplies(int exit, string hex, int errors)
+    {
+        Assert.Throws<InvalidDataException>(() => RetiredToolsInventory.LeanPaths("a",
+            (_, _, _) => (exit, Convert.FromHexString(hex), new byte[errors])));
+    }
+
+    [Fact]
+    public void MissingPathSelectorCannotFallBackToManagedSelection()
+    {
+        Assert.Throws<InvalidDataException>(() => RetiredToolsInventory.LeanPaths("", (_, _, _) => null));
+    }
+
+    [Fact]
     public void PinInputIsTransportedVerbatimAndDigestBytesStayInOrder()
     {
         byte[] original = [0, 0xef, 0xbb, 0xbf, 0xff, 0x5c, 0x75, 0x00, 0x7f, 0x80];

@@ -3546,6 +3546,18 @@
       ]
     },
     {
+      "path": "verification/lean_paths.rs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:verification/tools-release-members.rs"
+        }
+      ]
+    },
+    {
       "path": "verification/lean_project.rs",
       "owner": "scribe",
       "surface": "product",

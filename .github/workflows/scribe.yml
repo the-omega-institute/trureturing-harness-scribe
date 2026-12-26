@@ -15,21 +15,64 @@ jobs:
       - run: rustup toolchain install 1.95.0 --profile minimal
       - run: dotnet restore tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --locked-mode
       - run: dotnet test tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --no-restore -c Release
+      - name: Build the Lean input command and its path selector
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p libexec
+          rustup run 1.95.0 rustc --edition=2021 -O -C strip=symbols verification/tools-release-members.rs -o libexec/tools-release-members-linux-x86_64
+          dotnet build tools/StrataLint.Scribe/StrataLint.Scribe.csproj --no-restore -c Release
       - name: Read fork Lean inputs from the installed command
         shell: bash
         run: |
           set -euo pipefail
           consumer=$(mktemp -d)
-          git -C "$consumer" init -q
           cp global.json "$consumer/"
-          mkdir "$consumer/Blueprint"
+          mkdir "$consumer/Blueprint" "$consumer/bin"
           cd "$consumer"
-          status=0
-          printf 'README.md\0' | "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs --paths-from - > modules || status=$?
-          test "$status" -eq 2 && test ! -s modules
-          status=0
-          "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs --paths-from missing > modules || status=$?
-          test "$status" -eq 2 && test ! -s modules
+
+          # Only the prebuilt candidate runs. Mock repository discovery and SDK commands.
+          ln -s "$(command -v bash)" bin/bash
+          ln -s "$(command -v dirname)" bin/dirname
+          cat > bin/git <<'BASH'
+          #!/bin/bash
+          [[ $# == 2 && $1 == rev-parse && $2 == --show-toplevel ]] || exit 64
+          echo git >> calls
+          pwd -P
+          BASH
+          cat > bin/dotnet <<'BASH'
+          #!/bin/bash
+          project="$GITHUB_WORKSPACE/tools/StrataLint.Scribe"
+          case "$1" in
+            restore)
+              [[ $# == 3 && $2 == "$project/StrataLint.Scribe.csproj" && $3 == --locked-mode ]] || exit 64 ;;
+            build)
+              [[ $# == 5 && $2 == "$project/StrataLint.Scribe.csproj" && $3 == --no-restore && $4 == -c && $5 == Release ]] || exit 64 ;;
+            "$project/bin/Release/net10.0/StrataLint.Scribe.dll")
+              [[ $2 == lean-inputs ]] || exit 64
+              echo lean-inputs >> calls
+              shift
+              exec "$project/bin/Release/net10.0/StrataLint.Scribe" "$@" ;;
+            *) exit 64 ;;
+          esac
+          echo "$1" >> calls
+          BASH
+          chmod +x bin/git bin/dotnet
+
+          expect_refusal() {
+            local diagnostic=$1 status=0
+            shift
+            : > calls
+            PATH="$consumer/bin" "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs "$@" > modules 2> diagnostics || status=$?
+            test "$(<calls)" = $'git\nrestore\nbuild\nlean-inputs'
+            test "$status" -eq 2
+            test ! -s modules
+            printf '%s\n' "$diagnostic" | cmp - diagnostics
+            cat diagnostics
+          }
+          printf 'README.md\0' | expect_refusal 'Scribe Lean input scope is empty.' --paths-from -
+          expect_refusal "Could not find file '$consumer/missing'." --paths-from missing
+          printf ' \tMeta/tools-release.json  \0\0' | expect_refusal 'a tools release change requires a base commit' --affected --paths-from -
   planner-helpers:
     if: github.event_name == 'workflow_dispatch'
     strategy:
