@@ -36,14 +36,30 @@ internal static class PullRequestLeanChecks
         };
     }
 
-    internal static int Plan(string root, string manifest, TextWriter output, string? baseRevision = null)
-    {
-        var selection = RetiredToolsInventory.AffectedPaths(manifest, baseRevision is not null);
-        string? archive = null;
-        var changes = selection.SemanticChanges(() =>
-            ToolsRelease.PlannerChanges(root, baseRevision!,
+    internal static int Plan(string root, string manifest, TextWriter output, string? baseRevision = null) =>
+        Plan(root, RetiredToolsInventory.AffectedPaths(manifest, baseRevision is not null), output,
+            observe => ToolsRelease.PlannerChanges(root, baseRevision!,
                 (digest, hasCurrentTools) => RetiredToolsInventory.Read(root, digest, hasCurrentTools),
-                digest => archive = digest).Select(change => change.Path));
+                observe).Select(change => change.Path),
+            (changes, archive) => ReadSnapshots(root, baseRevision, changes, archive));
+
+    internal static int Plan(string root, AffectedSelection selection, TextWriter output,
+        Func<Action<string>, IEnumerable<string>> compareArchive,
+        Func<RawChangeSet, string?, (RepositorySnapshot Current, RepositorySnapshot? Baseline)> readSnapshots,
+        Func<RepositorySnapshot, PublishedLeanProject.Inputs?>? readLean = null,
+        Func<string, IReadOnlyList<string>, ReadOnlyMemory<byte>, bool>? decide = null)
+    {
+        string? archive = null;
+        var changes = selection.SemanticChanges(() => compareArchive(digest => archive = digest));
+        var (snapshot, baseline) = readSnapshots(changes, archive);
+        var plan = CreatePlan(root, snapshot, changes, archive, selection.Explicit, baseline, readLean, decide);
+        output.WriteLine(JsonSerializer.Serialize(plan, JsonSerializerOptions.Web));
+        return 0;
+    }
+
+    private static (RepositorySnapshot, RepositorySnapshot?) ReadSnapshots(string root, string? baseRevision,
+        RawChangeSet changes, string? archive)
+    {
         var frozenPaths = changes.Paths.Select(static path => path.Value)
             .Where(FrozenStatePath.IsUnderRoot).ToHashSet(StringComparer.Ordinal);
         var needImports = frozenPaths.Count > 0 || changes.Paths.Any(path => Module(path.Value) is not null);
@@ -56,9 +72,7 @@ internal static class PullRequestLeanChecks
         var snapshot = Decode(raw);
         var baseline = baseRevision is null || frozenPaths.Count == 0 ? null
             : Decode(GitRepositorySnapshotReader.ReadRevision(root, baseRevision, [.. frozenPaths]));
-        var plan = CreatePlan(root, snapshot, changes, archive, selection.Explicit, baseline);
-        output.WriteLine(JsonSerializer.Serialize(plan, JsonSerializerOptions.Web));
-        return 0;
+        return (snapshot, baseline);
     }
 
     private static RepositorySnapshot Decode(RawRepositorySnapshot raw) => SnapshotDecoder.Decode(raw) switch
@@ -68,7 +82,9 @@ internal static class PullRequestLeanChecks
         };
 
     internal static PullRequestLeanPlan CreatePlan(string root, RepositorySnapshot snapshot, RawChangeSet changes,
-        string? archive = null, ImmutableArray<string> explicitPaths = default, RepositorySnapshot? baseline = null)
+        string? archive = null, ImmutableArray<string> explicitPaths = default, RepositorySnapshot? baseline = null,
+        Func<RepositorySnapshot, PublishedLeanProject.Inputs?>? readLean = null,
+        Func<string, IReadOnlyList<string>, ReadOnlyMemory<byte>, bool>? decide = null)
     {
         ImmutableArray<string> paths = [.. changes.Paths.Select(path => path.Value)];
         var scribePaths = paths.ToHashSet(StringComparer.Ordinal);
@@ -81,9 +97,11 @@ internal static class PullRequestLeanChecks
                 throw new InvalidDataException("Blueprint markdown has no matching .scribe.cs source: " + stem + ".md");
             scribePaths.Add(stem + ".scribe.cs");
         }
-        var lean = PublishedLeanProject.Read(snapshot, Environment.GetEnvironmentVariable(PublishedLeanProject.EnvironmentKey));
+        readLean ??= static current => PublishedLeanProject.Read(current,
+            Environment.GetEnvironmentVariable(PublishedLeanProject.EnvironmentKey));
+        var lean = readLean(snapshot);
         // Only synthetic import seeds may be equivalent. Projection keeps the entire change set.
-        var retained = RetiredToolsInventory.UnchangedModules(root, archive, snapshot, lean, changes, explicitPaths);
+        var retained = RetiredToolsInventory.UnchangedModules(root, archive, snapshot, lean, changes, explicitPaths, decide);
         var changed = paths.Where(path => retained?.Contains(path) != true)
             .Select(Module).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var targets = new HashSet<string>(StringComparer.Ordinal);
