@@ -306,18 +306,6 @@
       "owner": "scribe",
       "kind": "build-output",
       "tracked": false
-    },
-    {
-      "path": "tools/Trureturing.Truth/bin/",
-      "owner": "scribe",
-      "kind": "build-output",
-      "tracked": false
-    },
-    {
-      "path": "tools/Trureturing.Truth/obj/",
-      "owner": "scribe",
-      "kind": "build-output",
-      "tracked": false
     }
   ]
 }

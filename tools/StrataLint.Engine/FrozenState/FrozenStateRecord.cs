@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Trureturing.Truth;
 
 namespace StrataLint.Engine;
 
@@ -16,6 +15,10 @@ internal sealed record FrozenDeclaration(
     [property: JsonPropertyName("strict_omega"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     StrictOmegaMeasurement? StrictOmega = null)
 {
+    // Declaration kinds emitted by the Lean inspector in the frozen inventory.
+    internal static bool IsKind(string kind) => kind is
+        "axiom" or "constructor" or "def" or "inductive" or "opaque" or "quotient" or "recursor" or "theorem";
+
     internal (string NameKey, string Kind) Identity => (DeclarationNameKey, Kind);
 }
 
@@ -66,7 +69,7 @@ internal sealed record FrozenStateRecord(StatementId StatementId, ImmutableArray
         foreach (var declaration in declarations)
         {
             if (!IsCanonicalNameKey(declaration.DeclarationNameKey)
-                || !TruthExportValidation.DeclarationKinds.Contains(declaration.Kind))
+                || !FrozenDeclaration.IsKind(declaration.Kind))
                 throw new FormatException("declarations must contain canonical declaration_name_key and report kind");
             if (declaration.Libraries is { } libraries)
                 ValidateSet(libraries, "libraries");

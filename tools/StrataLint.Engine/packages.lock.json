@@ -60,9 +60,6 @@
       },
       "stratalint.runtime": {
         "type": "Project"
-      },
-      "trureturing.truth": {
-        "type": "Project"
       }
     }
   }

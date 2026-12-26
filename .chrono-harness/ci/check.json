@@ -26,9 +26,7 @@
       "tools/StrataLint.Engineering/bin/",
       "tools/StrataLint.Engineering/obj/",
       "tools/StrataLint.Runtime/bin/",
-      "tools/StrataLint.Runtime/obj/",
-      "tools/Trureturing.Truth/bin/",
-      "tools/Trureturing.Truth/obj/"
+      "tools/StrataLint.Runtime/obj/"
     ],
     "required_inputs": [
       ".chrono-harness/ci/check.json",

@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 
-namespace Trureturing.Truth;
+namespace StrataLint.Engine;
 
 public static class YamlSubsetParser
 {
