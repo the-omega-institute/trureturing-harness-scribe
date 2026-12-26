@@ -17,6 +17,26 @@ The published `trureturing-scribe-tests.tar.gz` contains the framework-dependent
 
 The writer tests use the two projection fixture schemas in `Golden/Projection`. Production reads the selected host's fixtures. See the [Chrono Harness installation guide](.chrono-harness/USAGE.md) for repository maintenance tools.
 
+The Scribe DLL accepts `content-check --scoped [--report FILE] --targets-from FILE --paths-from FILE`. The two manifests are NUL-delimited. Use `-` for stdin. Supply a Report for nonempty targets. Empty targets require an omitted Report and a successful selection of zero definitions.
+
+Build the native input decision on each target platform before building a scoped content installation. The project copies the supplied libraries from `libexec` beside the DLL. The command loads only the library for its .NET runtime identifier. A missing or incompatible library stops scoped admission with exit 2. Other commands do not load it.
+
+```sh
+project=tools/StrataLint.Scribe/StrataLint.Scribe.csproj
+rid=$(dotnet msbuild "$project" -getProperty:NETCoreSdkRuntimeIdentifier)
+mkdir -p libexec
+rustup run 1.95.0 rustc --edition=2021 --crate-type=cdylib -C opt-level=2 -C strip=symbols \
+  verification/scoped_report.rs -o "libexec/scribe-scoped-report-$rid"
+dotnet restore "$project" --locked-mode
+dotnet build "$project" --no-restore -c Release
+```
+
+Verify the exported function with `verus --no-cheating --no-external-by-default --edition=2021 --crate-type=lib verification/scoped_report.rs`. Its contract relates all seven return codes to the parsed target count, Report presence and selector observations. The installation must supply the paired native library. Argument parsing, library loading, marshalling, file reads, selector results and dispatch to the existing readers remain trusted. Report authentication and document checks run separately.
+
+The [scoped Report workflow](.github/workflows/scoped-report.yml) verifies the export, runs the Rust tests and publishes the test assembly into a temporary candidate archive with the `linux-x64`, `linux-arm64` and `osx-arm64` libraries. Each runner checks the digest and runs the installed C# checks with its paired library, without it, with an incompatible export and after restoration. A regular test build without a library checks refusal only.
+
+This launcher does not expose `content-check`. The host selects a separate `scribe-content` source archive through `Meta/scribe-content/mise.toml`. Its launcher and registered Inspector reader belong to the content release line. The test archive cannot serve as that installation.
+
 The C# `resources verify-release --dir DIRECTORY` entry compiles its embedded `verification/resource-manifest.rs` with `rustup run 1.95.0 rustc`. Install the toolchain with `rustup toolchain install 1.95.0 --profile minimal`. The same production Rust function checks both the ZIP and the pack embedded in the DLL. It accepts exactly when the requested and observed lists agree in length, path identity and complete SHA-256, and each identity occurs once. An empty manifest with an empty archive is valid. C# reads the ZIP, resolves the carrier, hashes each resource and checks its document semantics. The Rust adapter interns path names in one shared table and sorts both lists while retaining duplicates. Verus verifies the decision over those observations.
 
 `tools/Truth.Verify` verifies an unpacked Truth release offline against the caller's SHA-256 identity for the exact SHA256SUMS bytes. Restore and build `tools/Truth.Verify/Truth.Verify.csproj` with the locked dependencies, then run `dotnet tools/Truth.Verify/bin/Release/net10.0/Truth.Verify.dll DIRECTORY sha256:HEX`. The managed reader checks both historical and scheduled manifest schemas, file containment, the source revision and the composition of the graph, export and Lean report. The native Rust verifier checks the five manifest file identities and their digests against SHA256SUMS and against the measured artifacts. Raw Lean report validation hashes a stream. The command reports the verified digest and exits 0 on success. Linux CI tests a published bundle and missing, duplicated and changed artifacts.

@@ -158,10 +158,13 @@ public sealed class ContentCheckCommandTests
     }
 
     [Theory]
-    [InlineData("", 0, "markdown: judged=0")]
-    [InlineData(Markdown, 1, "Double subscript")]
-    [InlineData(Path, 2, "selected Scribe definitions require Lean targets")]
-    public void ScopedCommandChecksEmptyTargetSelectionWithoutAReport(string selection, int expected, string message)
+    [InlineData("", 0, "markdown: judged=0", false, 0, 7)]
+    [InlineData(Markdown, 1, "Double subscript", false, 0, 7)]
+    [InlineData(Path, 2, "selected Scribe definitions require Lean targets", false, 1, 6)]
+    [InlineData("Golden/Projection/missing.json", 2, "projection manifest is missing: Golden/Projection/missing.json",
+        true, 0, 5)]
+    public void ScopedCommandChecksEmptyTargetSelectionWithoutAReport(string selection, int expected, string message,
+        bool failed, int count, int reply)
     {
         using var fixture = new Fixture();
         fixture.Write(Markdown, "$$u_{n}_{i}$$");
@@ -170,9 +173,17 @@ public sealed class ContentCheckCommandTests
         var output = new StringWriter();
         var error = new StringWriter();
 
+        var calls = 0;
         var exit = ScribeCli.Run(["content-check", "--scoped", "--targets-from", targets, "--paths-from", "-"],
-            fixture.Root.Path, output, error, new StringReader(selection));
+            fixture.Root.Path, output, error, new StringReader(selection),
+            reportInput: (size, present, ready, failure, paths) =>
+            {
+                Assert.Equal((0u, false, calls != 0, calls != 0 && failed, calls == 0 ? 0u : (uint)count),
+                    (size, present, ready, failure, paths));
+                return (ScopedReportInput.Route)(calls++ == 0 ? 4 : reply);
+            });
 
+        Assert.Equal(2, calls);
         Assert.Equal(expected, exit);
         Assert.Contains(message, output.ToString() + error, StringComparison.Ordinal);
     }
@@ -186,8 +197,59 @@ public sealed class ContentCheckCommandTests
         var error = new StringWriter();
 
         Assert.Equal(2, ScribeCli.Run(["content-check", "--scoped", "--targets-from", targets, "--paths-from", "-"],
-            fixture.Root.Path, TextWriter.Null, error, new StringReader("")));
+            fixture.Root.Path, TextWriter.Null, error, new StringReader(""),
+            reportInput: (size, present, ready, failure, paths) =>
+            {
+                Assert.Equal((1u, false, false, false, 0u), (size, present, ready, failure, paths));
+                return (ScopedReportInput.Route)2;
+            }));
         Assert.Contains("nonempty Lean targets require --report", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(1, "omit --report when the Lean target manifest is empty")]
+    [InlineData(0, "Invalid scoped Report decision.")]
+    [InlineData(7, "Invalid scoped Report decision.")]
+    public void ReportWithAnEmptyManifestDoesNotInspectTheReportOrSelection(int reply, string expected)
+    {
+        using var fixture = new Fixture();
+        var targets = fixture.Root.Resolve("targets");
+        File.WriteAllText(targets, " \0\n");
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var exit = ScribeCli.Run(["content-check", "--scoped", "--report", "missing.json",
+            "--targets-from", targets, "--paths-from", "-"], fixture.Root.Path, output, error,
+            new StringReader("Golden/Projection/missing.json"), reportInput: (size, present, ready, failure, paths) =>
+            {
+                Assert.Equal((0u, true, false, false, 0u), (size, present, ready, failure, paths));
+                return (ScopedReportInput.Route)reply;
+            });
+        Assert.Equal(2, exit);
+        Assert.Empty(output.ToString());
+        Assert.Equal(expected + Environment.NewLine, error.ToString());
+    }
+
+    [Fact]
+    public void ReadReportDoesNotRequestSelection()
+    {
+        var route = ScopedReportInput.Resolve(2, true, () => throw new InvalidOperationException("unexpected selection"),
+            (size, present, ready, failure, paths) =>
+            {
+                Assert.Equal((2u, true, false, false, 0u), (size, present, ready, failure, paths));
+                return (ScopedReportInput.Route)3;
+            });
+        Assert.Equal(ScopedReportInput.Route.ReadReport, route);
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void SelectionCannotAskForAnotherSelectionOrReadAReport(int reply)
+    {
+        var exception = Assert.Throws<InvalidDataException>(() =>
+            ScopedReportInput.Resolve(0, false, () => new([], null),
+                (_, _, ready, _, _) => (ScopedReportInput.Route)(ready ? reply : 4)));
+        Assert.Equal("Invalid scoped Report decision.", exception.Message);
     }
 
     private const string Path = "Blueprint/D5/S0/Synthetic/CurrentMarkdown.scribe.cs";
