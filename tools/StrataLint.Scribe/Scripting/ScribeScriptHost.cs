@@ -51,36 +51,10 @@ public static class ScribeScriptHost
     private const string BlueprintPrefix = "Blueprint/";
     private const string SourceSuffix = ".scribe.cs";
 
-    public static ScribeScriptResult Execute(string repositoryRoot, string relativePath)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
-        ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
-        return ExecuteCore(repositoryRoot, relativePath, ReferenceAssemblies(), AnalyzerReferences());
-    }
-
     private static ScribeScriptResult ExecuteCore(string repositoryRoot, string relativePath,
         ImmutableArray<MetadataReference> references, ImmutableArray<DiagnosticAnalyzer> analyzers)
-        => ExecutePrepared(repositoryRoot, relativePath, references, analyzers, ScriptParseOptions,
-            allowlistPath: null, entryTypeOverride: null);
-
-    internal static ScribeScriptResult ExecuteWithDefineConstants(string repositoryRoot, string relativePath,
-        string? constants) => ExecutePrepared(repositoryRoot, relativePath, ReferenceAssemblies(), AnalyzerReferences(),
-            ReadScriptParseOptions(constants), allowlistPath: null, entryTypeOverride: null);
-
-    internal static ScribeScriptResult ExecuteWithAllowlistPath(
-        string repositoryRoot, string relativePath, string allowlistPath) => ExecutePrepared(
-            repositoryRoot, relativePath, ReferenceAssemblies(), AnalyzerReferences(), ScriptParseOptions,
-            allowlistPath, entryTypeOverride: null);
-
-    internal static ScribeScriptResult ExecuteWithEntryType(
-        string repositoryRoot, string relativePath, string entryType) => ExecutePrepared(
-            repositoryRoot, relativePath, ReferenceAssemblies(), AnalyzerReferences(), ScriptParseOptions,
-            allowlistPath: null, entryType);
-
-    private static ScribeScriptResult ExecutePrepared(string repositoryRoot, string relativePath,
-        ImmutableArray<MetadataReference> references, ImmutableArray<DiagnosticAnalyzer> analyzers,
-        CSharpParseOptions? parseOptions, string? allowlistPath, string? entryTypeOverride)
     {
+        var parseOptions = ScriptParseOptions;
         var normalized = NormalizePath(relativePath);
         if (normalized is null)
         {
@@ -95,7 +69,7 @@ public static class ScribeScriptHost
         try
         {
             var compilation = Compile(root, normalized, [normalized], references, analyzers,
-                parseOptions, allowlistPath);
+                parseOptions);
             if (compilation.Failure is not null)
             {
                 return new(normalized, null, compilation.Failure);
@@ -109,7 +83,7 @@ public static class ScribeScriptHost
                 try
                 {
                     var assembly = loadContext.LoadFromStream(image);
-                    type = assembly.GetType(entryTypeOverride ?? compilation.EntryType!, throwOnError: true)!;
+                    type = assembly.GetType(compilation.EntryType!, throwOnError: true)!;
                 }
                 catch (Exception exception) when (exception is TypeLoadException or FileLoadException
                     or FileNotFoundException or BadImageFormatException)
@@ -184,8 +158,7 @@ public static class ScribeScriptHost
         ImmutableArray<string> sources,
         ImmutableArray<MetadataReference> references,
         ImmutableArray<DiagnosticAnalyzer> analyzers,
-        CSharpParseOptions parseOptions,
-        string? allowlistPath)
+        CSharpParseOptions parseOptions)
     {
         var compilation = CreateSourceCompilation(root, sources, references, parseOptions);
         var trees = compilation.SyntaxTrees;
@@ -221,7 +194,7 @@ public static class ScribeScriptHost
             return (null, null, MakeFailure(entry, entryTypes.Length == 0
                 ? ScribeScriptFailureCode.DefinitionMissing : ScribeScriptFailureCode.MultipleDefinitions,
                 $"entry source contains {entryTypes.Length} concrete document definitions"));
-        var allowlist = ScribeScriptAllowlist.Read(compilation, entry, allowlistPath);
+        var allowlist = ScribeScriptAllowlist.Read(compilation, entry);
         if (allowlist.Failure is not null)
             return (null, null, allowlist.Failure);
         var symbolFailure = ScribeScriptAdmission.Validate(compilation, sources, allowlist.Table!);

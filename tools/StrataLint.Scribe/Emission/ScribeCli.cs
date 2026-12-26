@@ -5,31 +5,11 @@ namespace StrataLint.Scribe;
 
 public static class ScribeCli
 {
-    public static ImmutableArray<string> ImplementedCommands { get; } =
-    [
-        "content-check",
-        "emit",
-        "emit-selected",
-        "filemap",
-        "lean-inputs",
-        "resources",
-        "resources release",
-        "resources verify-release",
-        "scripts",
-    ];
-
     public static int Run(
         IReadOnlyList<string> arguments,
         string workingDirectory,
         TextWriter output,
-        TextWriter error) => Run(arguments, workingDirectory, output, error, input: null);
-
-    internal static int Run(
-        IReadOnlyList<string> arguments,
-        string workingDirectory,
-        TextWriter output,
-        TextWriter error,
-        TextReader? input)
+        TextWriter error)
     {
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
@@ -40,22 +20,22 @@ public static class ScribeCli
         try
         {
             if (arguments is ["lean-inputs", "--projection-affected", "--snapshot-from", "-"])
-                return ProjectionSnapshotCommand.Run(input ?? Console.In, output);
+                return ProjectionSnapshotCommand.Run(Console.In, output);
             if (arguments is ["emit-selected"])
                 return SelectedEmission.Run(FindRepositoryRoot(workingDirectory), error);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var manifest, "--base", var revision])
-                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadPathText(manifest, input), output, revision);
+                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), File.ReadAllText(manifest), output, revision);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var changed])
-                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadPathText(changed, input), output);
+                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), File.ReadAllText(changed), output);
             if (arguments is ["content-check", "--scoped", "--report", var artifact, "--targets-from", var targets,
                 "--paths-from", var changedPaths] && !string.IsNullOrWhiteSpace(artifact)
                 && !string.IsNullOrWhiteSpace(targets) && !string.IsNullOrWhiteSpace(changedPaths))
                 return PullRequestLeanChecks.Check(FindRepositoryRoot(workingDirectory), artifact,
-                    ReadPaths(targets, input), ReadPaths(changedPaths, input), output, error);
+                    ReadPaths(targets), ReadPaths(changedPaths), output, error);
             if (arguments is ["content-check", "--scoped", "--targets-from", var emptyTargets,
                 "--paths-from", var paths] && !string.IsNullOrWhiteSpace(emptyTargets) && !string.IsNullOrWhiteSpace(paths))
                 return PullRequestLeanChecks.Check(FindRepositoryRoot(workingDirectory), null,
-                    ReadPaths(emptyTargets, input), ReadPaths(paths, input), output, error);
+                    ReadPaths(emptyTargets), ReadPaths(paths), output, error);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
             or ArgumentException or FormatException or InvalidOperationException or InvalidDataException)
@@ -68,13 +48,13 @@ public static class ScribeCli
             if (arguments.Count != 3 || arguments[1] != "--paths-from"
                 || string.IsNullOrWhiteSpace(arguments[2]))
             {
-                error.WriteLine("usage: lean-inputs --paths-from <file|->");
+                error.WriteLine("usage: lean-inputs --paths-from <file>");
                 return 2;
             }
             try
             {
                 foreach (var module in ScribeLeanInputs.Select(FindRepositoryRoot(workingDirectory),
-                    ReadLeanPaths(arguments[2], input)))
+                    RetiredToolsInventory.LeanPaths(File.ReadAllText(arguments[2]))))
                     output.WriteLine(module);
                 return 0;
             }
@@ -91,38 +71,14 @@ public static class ScribeCli
                 () => FindRepositoryRoot(workingDirectory), output, error);
         }
 
-        if (command == "scripts")
-        {
-            try
-            {
-                return ScribeScriptVerifyCommands.Run(
-                    arguments,
-                    FindRepositoryRoot(workingDirectory),
-                    input,
-                    output,
-                    error);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-                or ArgumentException or FormatException or InvalidOperationException)
-            {
-                error.WriteLine(exception.Message);
-                return 2;
-            }
-        }
-
-        if (command == "emit" && arguments.Count is >= 3 and <= 5
-            && arguments[1] == "--paths-from"
-            && !string.IsNullOrWhiteSpace(arguments[2])
-            && arguments.Skip(3).All(static option => option is "--check" or "--scoped")
-            && arguments.Skip(3).Distinct(StringComparer.Ordinal).Count() == arguments.Count - 3)
+        if (arguments is ["emit", "--paths-from", var sourceFile, "--scoped"]
+            && !string.IsNullOrWhiteSpace(sourceFile))
         {
             try
             {
                 var repositoryRoot = FindRepositoryRoot(workingDirectory);
-                var paths = ReadPaths(arguments[2], input);
-                ImmutableArray<string>? scopedInputs = arguments.Contains("--scoped")
-                    ? ScribeLeanInputs.Select(repositoryRoot, paths)
-                    : null;
+                var paths = ReadPaths(sourceFile);
+                var scopedInputs = ScribeLeanInputs.Select(repositoryRoot, paths);
                 if (paths.IsEmpty)
                 {
                     output.WriteLine("emitted: 0 changed blueprint(s)");
@@ -131,11 +87,11 @@ public static class ScribeCli
                 return ScribeEmitter.EmitPaths(
                     repositoryRoot,
                     paths,
-                    arguments.Contains("--check"),
+                    check: false,
                     output,
                     error,
                     () => LeanCompiledArtifactReports.ReadScopedRepositoryFiles(repositoryRoot,
-                        (scopedInputs ?? ScribeLeanInputs.Select(repositoryRoot, paths))
+                        scopedInputs
                             .Select(static module => module.Replace('.', '/') + ".lean")));
             }
             catch (Exception exception) when (
@@ -145,13 +101,6 @@ public static class ScribeCli
                 error.WriteLine(exception.Message);
                 return 2;
             }
-        }
-
-        if (command == "emit")
-        {
-            error.WriteLine(arguments.Count == 1 || (arguments.Count == 2 && arguments[1] == "--check")
-                ? "MissingPathsManifest: emit requires --paths-from <file|->" : Usage);
-            return 2;
         }
 
         if (arguments is not (["filemap"] or ["filemap", "--check"]))
@@ -174,27 +123,14 @@ public static class ScribeCli
 
     private const string Usage =
         "usage: dotnet run --project tools/StrataLint.Scribe -- "
-        + "emit-selected | filemap [--check] | lean-inputs [--affected] --paths-from <file|-> [--base <revision>] | emit --paths-from <file|-> [--scoped] [--check] "
+        + "emit-selected | filemap [--check] | lean-inputs [--affected] --paths-from <file> [--base <revision>] | emit --paths-from <file> --scoped "
         + "| content-check --scoped [--report <file>] --targets-from <file> --paths-from <file> "
         + "| resources pack --out <file> | resources verify --pack <file> "
         + "| resources release --out <directory> "
-        + "| resources verify-release --dir <directory> [--total-sha256 <digest>] "
-        + "| scripts verify [--paths-from <file|->]";
+        + "| resources verify-release --dir <directory> [--total-sha256 <digest>]";
 
-    /// <summary>
-    /// The paths to judge. `-` reads them from standard input, which keeps the change's
-    /// paths out of a temporary file the caller would then have to clean up.
-    /// </summary>
-    private static ImmutableArray<string> ReadPaths(string pathsFile, TextReader? input) =>
-        MarkdownFormulaScope.ParsePaths(ReadPathText(pathsFile, input));
-
-    private static ImmutableArray<string> ReadLeanPaths(string pathsFile, TextReader? input) =>
-        RetiredToolsInventory.LeanPaths(ReadPathText(pathsFile, input));
-
-    private static string ReadPathText(string pathsFile, TextReader? input) =>
-        string.Equals(pathsFile, "-", StringComparison.Ordinal)
-            ? (input ?? Console.In).ReadToEnd()
-            : File.ReadAllText(pathsFile);
+    private static ImmutableArray<string> ReadPaths(string path) =>
+        MarkdownFormulaScope.ParsePaths(File.ReadAllText(path));
 
     private static string FindRepositoryRoot(string workingDirectory)
     {

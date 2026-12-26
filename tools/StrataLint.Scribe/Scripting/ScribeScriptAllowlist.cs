@@ -15,9 +15,9 @@ internal sealed class ScribeScriptAllowlist
     private readonly Dictionary<(string Member, int Ordinal), HashSet<string>> typeArguments = new();
 
     internal static (ScribeScriptAllowlist? Table, ScribeScriptFailure? Failure) Read(
-        CSharpCompilation compilation, string entry, string? overridePath)
+        CSharpCompilation compilation, string entry)
     {
-        var path = overridePath ?? Path.Combine(AppContext.BaseDirectory, "Scripting", "ScribeScriptAllowlist.txt");
+        var path = Path.Combine(AppContext.BaseDirectory, "Scripting", "ScribeScriptAllowlist.txt");
         string[] lines;
         try { lines = File.ReadAllLines(path); }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

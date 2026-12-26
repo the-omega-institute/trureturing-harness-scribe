@@ -82,6 +82,111 @@ internal static class RetiredToolsInventory
         writer.Write(bytes);
     }
 
+    internal readonly record struct DefinitionRequest(byte Kind, string Path, string? Source = null);
+
+    private static ReadOnlySpan<byte> DefinitionReply(string operation, MemoryStream input, int limit)
+    {
+        var reply = Run(AppContext.BaseDirectory, ["lean-definitions", operation],
+            input.GetBuffer().AsMemory(0, (int)input.Length), Math.Max(4 * 1024 * 1024, limit));
+        if (reply is not { ExitCode: 0, StandardError.Length: 0, StandardOutput: var bytes }
+            || bytes.Length > limit)
+            throw new InvalidDataException("Scribe definition selection failed");
+        return bytes;
+    }
+
+    private static int ReadWord(ref ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length < sizeof(int)) throw new InvalidDataException("missing definition response field");
+        var value = BinaryPrimitives.ReadInt32LittleEndian(bytes);
+        bytes = bytes[sizeof(int)..];
+        return value;
+    }
+
+    private static string ReadDefinitionPath(ref ReadOnlySpan<byte> bytes)
+    {
+        var length = ReadWord(ref bytes);
+        if (length <= 0 || length > bytes.Length) throw new InvalidDataException("bad definition path length");
+        var path = StrictText.GetString(bytes[..length]);
+        bytes = bytes[length..];
+        if (Path.IsPathRooted(path) || path.Contains('\0') || path.Split('/').Contains(".."))
+            throw new InvalidDataException("invalid relative definition path");
+        return path;
+    }
+
+    internal static DefinitionRequest[] DefinitionRequests(string operation, IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0) return [];
+        using var input = new MemoryStream();
+        using var writer = new BinaryWriter(input, Encoding.UTF8, leaveOpen: true);
+        writer.Write(paths.Count);
+        foreach (var path in paths) WritePath(writer, path);
+        // Each input contributes at most two paths and fixed framing and suffix bytes.
+        var limit = checked((int)Math.Min(int.MaxValue, 2 * input.Length + 32L * paths.Count));
+        var bytes = DefinitionReply(operation, input, limit);
+        var requests = new DefinitionRequest[paths.Count];
+        for (int i = 0; i < requests.Length; ++i)
+        {
+            if (bytes.IsEmpty) throw new InvalidDataException("missing definition response");
+            var kind = bytes[0];
+            bytes = bytes[1..];
+            requests[i] = kind switch
+            {
+                0 => new(0, ""),
+                1 when operation != "pairs" => new(1, ReadDefinitionPath(ref bytes)),
+                2 when operation == "changes" => new(2, ReadDefinitionPath(ref bytes)),
+                3 when operation == "pairs" => new(3, ReadDefinitionPath(ref bytes), ReadDefinitionPath(ref bytes)),
+                _ => throw new InvalidDataException("invalid definition response")
+            };
+        }
+        if (!bytes.IsEmpty) throw new InvalidDataException("trailing definition response");
+        return requests;
+    }
+
+    internal static IEnumerable<string> PairedDefinitions(RepositorySnapshot snapshot, ImmutableArray<string> paths)
+    {
+        var pairs = DefinitionRequests("pairs", paths).Where(row => row.Kind == 3).ToArray();
+        if (pairs.Length == 0) return [];
+        using var input = new MemoryStream();
+        using var writer = new BinaryWriter(input, Encoding.UTF8, leaveOpen: true);
+        writer.Write(pairs.Length);
+        foreach (var pair in pairs)
+            writer.Write((byte)((snapshot.TryGetFile(pair.Source!, out _) ? 1 : 0)
+                | (snapshot.TryGetFile(pair.Path, out _) ? 2 : 0)));
+        var bytes = DefinitionReply("guard", input, sizeof(int));
+        var index = ReadWord(ref bytes);
+        if ((uint)index > pairs.Length) throw new InvalidDataException("invalid definition pair index");
+        if (index < pairs.Length)
+            throw new InvalidDataException("Blueprint markdown has no matching .scribe.cs source: " + pairs[index].Path);
+        return pairs.Select(pair => pair.Source!);
+    }
+
+    internal static ImmutableArray<string> PresentDefinitions(List<(string Path, bool Exists)> files)
+    {
+        if (files.Count == 0) return [];
+        using var input = new MemoryStream();
+        using var writer = new BinaryWriter(input, Encoding.UTF8, leaveOpen: true);
+        writer.Write(files.Count);
+        foreach (var file in files)
+        {
+            writer.Write(file.Exists);
+            WritePath(writer, file.Path);
+        }
+        var bytes = DefinitionReply("present", input, checked((files.Count + 1) * sizeof(int)));
+        var count = ReadWord(ref bytes);
+        if ((uint)count > files.Count || bytes.Length != count * sizeof(int))
+            throw new InvalidDataException("invalid definition count");
+        var result = ImmutableArray.CreateBuilder<string>(count);
+        for (int i = 0; i < count; ++i)
+        {
+            var index = ReadWord(ref bytes);
+            if ((uint)index >= files.Count || !files[index].Exists
+                || (i > 0 && string.CompareOrdinal(result[i - 1], files[index].Path) >= 0))
+                throw new InvalidDataException("invalid definition index");
+            result.Add(files[index].Path);
+        }
+        return result.MoveToImmutable();
+    }
+
     internal static Func<string, bool> LeanBodies(string mode, RawChangeSet? changes,
         IReadOnlyList<string> inventory)
     {
@@ -334,6 +439,7 @@ internal static class RetiredToolsInventory
             var operation = arguments switch
             {
                 ["lean-frozen-files" or "lean-frozen-records"] => "Frozen record selection",
+                ["lean-definitions", _] => "Scribe definition selection",
                 ["lean-bodies", _] or ["lean-modules"] => "Lean source selection",
                 ["lean-projection"] => "Lean projection selection",
                 ["lean-consumers"] => "Lean import closure",
