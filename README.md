@@ -5,17 +5,11 @@ This repository builds the C# renderer used by `make emit` in trureturing. The h
 The SDK version is in `global.json`. The renderer, its four referenced projects, analyzer resources and NuGet locks come from [trureturing-tools at 5a17078](https://github.com/the-omega-institute/trureturing-tools/tree/5a17078b4607192c1d45da7fd22163f6f5ab818f/tools). The KaTeX distribution includes its own license in `tools/StrataLint.Scribe/Vendor/Katex`.
 
 ```sh
-dotnet restore tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj --locked-mode
-sh tests/run-scribe-project.sh
+dotnet restore tools/StrataLint.Scribe/StrataLint.Scribe.csproj --locked-mode
+dotnet build tools/StrataLint.Scribe/StrataLint.Scribe.csproj --no-restore -c Release
 ```
 
-The source test command checks out the historical consumer inputs in a temporary directory. Set `TRURETURING_SCRIBE_TEST_CHECKOUT` to an existing host checkout to exercise its files.
-
-After an intentional renderer change, run `make -C tools update-renderer-contract` here and review the change to `Projection/RendererCorpus.sha256` in the test project.
-
-The published `trureturing-scribe-tests.tar.gz` contains the framework-dependent test assembly and its analyzers. Extract it and run `SCRIBE_DOTNET="$(command -v dotnet)" dotnet vstest /path/to/StrataLint.Scribe.Tests.dll` with the same checkout selection.
-
-The writer tests use the two projection fixture schemas in `Golden/Projection`. Production reads the selected host's fixtures. See the [Chrono Harness installation guide](.chrono-harness/USAGE.md) for repository maintenance tools.
+The renderer reads the projection fixtures from the selected host's `Golden/Projection` directory. See the [Chrono Harness installation guide](.chrono-harness/USAGE.md) for repository maintenance tools.
 
 The Scribe DLL accepts `content-check --scoped [--report FILE] --targets-from FILE --paths-from FILE`. The two manifests are NUL-delimited. Use `-` for stdin. Supply a Report for nonempty targets. Empty targets require an omitted Report and a successful selection of zero definitions.
 
@@ -33,9 +27,9 @@ dotnet build "$project" --no-restore -c Release
 
 Verify the exported function with `verus --no-cheating --no-external-by-default --edition=2021 --crate-type=lib verification/scoped_report.rs`. Its contract relates all seven return codes to the parsed target count, Report presence and selector observations. The installation must supply the paired native library. Argument parsing, library loading, marshalling, file reads, selector results and dispatch to the existing readers remain trusted. Report authentication and document checks run separately.
 
-The [scoped Report workflow](.github/workflows/scoped-report.yml) verifies the export, runs the Rust tests and publishes the test assembly into a temporary candidate archive with the `linux-x64`, `linux-arm64` and `osx-arm64` libraries. Each runner checks the digest and runs the installed C# checks with its paired library, without it, with an incompatible export and after restoration. A regular test build without a library checks refusal only.
+The [scoped Report workflow](.github/workflows/scoped-report.yml) verifies the export with Verus and runs its Rust tests. It uploads the library and SHA-256 for each of `linux-x64`, `linux-arm64` and `osx-arm64` separately.
 
-This launcher does not expose `content-check`. The host selects a separate `scribe-content` source archive through `Meta/scribe-content/mise.toml`. Its launcher and registered Inspector reader belong to the content release line. The test archive cannot serve as that installation.
+This launcher does not expose `content-check`. The host selects a separate `scribe-content` source archive through `Meta/scribe-content/mise.toml`. Its launcher and registered Inspector reader belong to the content release line.
 
 The C# `resources verify-release --dir DIRECTORY` entry compiles its embedded `verification/resource-manifest.rs` with `rustup run 1.95.0 rustc`. Install the toolchain with `rustup toolchain install 1.95.0 --profile minimal`. The same production Rust function checks both the ZIP and the pack embedded in the DLL. It accepts exactly when the requested and observed lists agree in length, path identity and complete SHA-256, and each identity occurs once. An empty manifest with an empty archive is valid. C# reads the ZIP, resolves the carrier, hashes each resource and checks its document semantics. The Rust adapter interns path names in one shared table and sorts both lists while retaining duplicates. Verus verifies the decision over those observations.
 

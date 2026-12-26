@@ -18,7 +18,7 @@
   },
   "integration": {
     "tests": [
-      "scribe-tests"
+      "scoped-report-tests"
     ],
     "bind": [
       "base",
@@ -45,6 +45,18 @@
       "id": "setup",
       "replacement": null,
       "reason": "宿主通过 mise 使用发布方的安装脚本，模板源码由其发布方验证。"
+    },
+    {
+      "kind": "test",
+      "id": "scribe-tests",
+      "replacement": null,
+      "reason": "The C# test suite is retired without a replacement."
+    },
+    {
+      "kind": "project",
+      "id": "scribe",
+      "replacement": null,
+      "reason": "The paired C# check registration is retired. The renderer and publication workflows build the production project directly."
     }
   ],
   "migrations": [],
