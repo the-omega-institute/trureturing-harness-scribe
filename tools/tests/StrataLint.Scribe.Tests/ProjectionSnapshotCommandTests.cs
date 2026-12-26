@@ -58,4 +58,20 @@ public sealed class ProjectionSnapshotCommandTests
         Assert.Empty(result.Output);
         Assert.Contains("Invalid projection snapshot", result.Error);
     }
+
+    [Theory]
+    [InlineData("""{"files":{}}""", "requires the report inputs")]
+    [InlineData("""{"files":{},"files":{}}""", "Invalid dependency snapshot")]
+    [InlineData("""{"files":{"lean-report-inputs.json":"!"}}""", "Invalid dependency snapshot")]
+    public void DependencySnapshotRejectsInvalidRequestsBeforeReadingAnyRuntime(string json, string diagnostic)
+    {
+        using var input = new StringReader(json);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var code = ScribeCli.Run(["content-check", "--dependency-sources", "--snapshot-from", "-"],
+            "unmaterialized-snapshot", output, error, input);
+        Assert.Equal(2, code);
+        Assert.Empty(output.ToString());
+        Assert.Contains(diagnostic, error.ToString());
+    }
 }

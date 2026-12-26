@@ -1,0 +1,184 @@
+name: Scoped Report admission
+on:
+  push:
+    paths: &inputs
+      - .github/workflows/scoped-report.yml
+      - Directory.Build.props
+      - Directory.Packages.props
+      - global.json
+      - verification/bytes.rs
+      - verification/scoped_report.rs
+      - tools/StrataLint.Engine/Runtime/GitRepositorySnapshotReader.cs
+      - tools/StrataLint.Engine/Snapshot/RawLeanReportArtifact.cs
+      - tools/StrataLint.Scribe/Emission/PullRequestLeanChecks.cs
+      - tools/StrataLint.Scribe/Emission/ScopedReportInput.cs
+      - tools/StrataLint.Scribe/Emission/ScribeCli.cs
+      - tools/StrataLint.Scribe/StrataLint.Scribe.csproj
+      - tools/tests/StrataLint.Scribe.Tests/ScopedReportInstallationTests.cs
+      - tools/tests/StrataLint.Scribe.Tests/SelectedEmissionTests.cs
+      - tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj
+  pull_request:
+    paths: *inputs
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy: &platforms
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            rid: linux-x64
+          - runner: ubuntu-24.04-arm
+            rid: linux-arm64
+          - runner: macos-26
+            rid: osx-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      RID: ${{ matrix.rid }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Verify the production entry with Verus
+        if: matrix.rid == 'linux-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL 'https://github.com/verus-lang/verus/releases/download/release/0.2026.04.24.f8e1704/verus-0.2026.04.24.f8e1704-x86-linux.zip' -o "$RUNNER_TEMP/verus.zip"
+          echo "36b3268ed3a70d948d0d7cb59a5397c54c52e519fc4a644311dadec02d240ce9  $RUNNER_TEMP/verus.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/verus.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/verus-x86-linux/verus" --no-cheating --no-external-by-default --edition=2021 --crate-type=lib verification/scoped_report.rs -o "$RUNNER_TEMP/libscoped_report.rlib"
+      - name: Test and build the native entry
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_file=verification/scoped_report.rs
+          rustup run 1.95.0 rustc --edition=2021 -Dwarnings --test "$source_file" -o "$RUNNER_TEMP/routes"
+          "$RUNNER_TEMP/routes"
+          mkdir -p "$RUNNER_TEMP/native"
+          rustup run 1.95.0 rustc --edition=2021 -Dwarnings --crate-type=cdylib -C opt-level=2 -C strip=symbols \
+            "$source_file" -o "$RUNNER_TEMP/native/scribe-scoped-report-$RID"
+          cd "$RUNNER_TEMP/native"
+          shasum -a 256 "scribe-scoped-report-$RID" > "$RID.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: scoped-library-${{ matrix.rid }}
+          path: ${{ runner.temp }}/native/
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    needs: native
+    runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.bundle.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: scoped-library-*
+          path: ${{ runner.temp }}/native
+          merge-multiple: true
+      - name: Assemble one source installation for all three platforms
+        id: bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          git archive --format=tar --prefix=trureturing-scribe/ "$GITHUB_SHA" | tar -xf - -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          mkdir trureturing-scribe/libexec
+          for rid in linux-x64 linux-arm64 osx-arm64; do
+            (cd native && sha256sum -c "$rid.sha256")
+            cp "native/scribe-scoped-report-$rid" trureturing-scribe/libexec/
+          done
+          tar -czf trureturing-scribe.tar.gz trureturing-scribe
+          echo "digest=$(sha256sum trureturing-scribe.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: scoped-installation
+          path: ${{ runner.temp }}/trureturing-scribe.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  installed:
+    needs: package
+    strategy: *platforms
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      RID: ${{ matrix.rid }}
+      DIGEST: ${{ needs.package.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: global.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: scoped-installation
+          path: ${{ runner.temp }}
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: scoped-library-${{ matrix.rid }}
+          path: ${{ runner.temp }}/reference
+      - name: Check installed bytes, nonempty CLI, withdrawal and recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          echo "$DIGEST  trureturing-scribe.tar.gz" | shasum -a 256 -c -
+          mkdir installed
+          tar -xzf trureturing-scribe.tar.gz -C installed --strip-components=1
+          cd installed
+          library="scribe-scoped-report-$RID"
+          test -x bin/trureturing-scribe
+          project=tools/StrataLint.Scribe/StrataLint.Scribe.csproj
+          tests=tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj
+          cli=tools/StrataLint.Scribe/bin/Release/net10.0
+          suite=tools/tests/StrataLint.Scribe.Tests/bin/Release/net10.0
+          test "$(dotnet msbuild "$project" -getProperty:NETCoreSdkRuntimeIdentifier)" = "$RID"
+          dotnet restore "$project" --locked-mode
+          dotnet restore "$tests" --locked-mode
+          (cd "$RUNNER_TEMP/reference" && shasum -a 256 -c "$RID.sha256")
+          check_installation() {
+            if [[ "$1" == paired ]]; then
+              cmp "$RUNNER_TEMP/reference/$library" "libexec/$library"
+            fi
+            dotnet build "$project" --no-restore -c Release
+            dotnet build "$tests" --no-restore -c Release -p:BuildProjectReferences=false
+            cmp "$cli/StrataLint.Scribe.dll" "$suite/StrataLint.Scribe.dll"
+            if [[ "$1" == missing ]]; then
+              test ! -e "$cli/$library"
+            else
+              cmp "libexec/$library" "$cli/$library"
+              cmp "$cli/$library" "$suite/$library"
+            fi
+            SCRIBE_SCOPED_REPORT_INSTALLATION="$1" dotnet test "$tests" --no-build -c Release \
+              --filter FullyQualifiedName~ScopedReportInstallationTests.ScopedCommandUsesTheInstalledDecision \
+              -- RunConfiguration.TreatNoTestsAsError=true
+          }
+          check_installation paired
+          mv "libexec/$library" "$RUNNER_TEMP/paired"
+          check_installation missing
+          rustup run 1.95.0 rustc --edition=2021 --crate-type=cdylib --crate-name missing_export - \
+            -o "libexec/$library" </dev/null
+          check_installation missing-export
+          # Compile the unchanged routing entry alone, before the row comparison module.
+          sed '/^mod bytes;$/,$d' "$PWD/verification/scoped_report.rs" > "$RUNNER_TEMP/route_only.rs"
+          rustup run 1.95.0 rustc --edition=2021 --crate-type=cdylib "$RUNNER_TEMP/route_only.rs" -o "libexec/$library"
+          check_installation route-only
+          mv "$RUNNER_TEMP/paired" "libexec/$library"
+          check_installation paired
+          printf 'bad!' | dd of="$cli/$library" conv=notrunc 2>/dev/null
+          touch -r "libexec/$library" "$cli/$library"
+          check_installation paired
