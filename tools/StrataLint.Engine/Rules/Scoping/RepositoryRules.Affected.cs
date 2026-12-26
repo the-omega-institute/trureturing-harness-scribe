@@ -1,5 +1,3 @@
-using Trureturing.Truth;
-
 namespace StrataLint.Engine;
 
 internal static partial class RepositoryRules

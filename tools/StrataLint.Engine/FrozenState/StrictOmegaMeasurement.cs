@@ -2,10 +2,10 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Trureturing.Truth;
+namespace StrataLint.Engine;
 
 /// <summary>Measured strict-backend dependencies and the corresponding official statement address.</summary>
-public sealed record StrictOmegaMeasurement(
+internal sealed record StrictOmegaMeasurement(
     [property: JsonPropertyName("declaration_name_key")] string DeclarationNameKey,
     [property: JsonPropertyName("kind")] string Kind,
     [property: JsonPropertyName("statement_type_address")] string StatementTypeAddress,
@@ -17,9 +17,12 @@ public sealed record StrictOmegaMeasurement(
     {
         if (string.IsNullOrEmpty(DeclarationNameKey) || DeclarationNameKey != declarationNameKey || Kind != kind)
             throw new FormatException("strict_omega declaration identity must match its official declaration");
-        TruthExportValidation.RequireKind(Kind);
-        TruthExportValidation.RequireSha256Id(StatementTypeAddress, "strict_omega statement_type_address");
-        TruthExportValidation.RequireSha256Id(OfficialStatementTypeAddress, "strict_omega official_statement_type_address");
+        if (!FrozenDeclaration.IsKind(Kind))
+            throw new FormatException("strict_omega declaration kind is unsupported");
+        if (StatementTypeAddress is not { Length: 71 } || !FrozenHashSyntax.IsSha256(StatementTypeAddress))
+            throw new FormatException("invalid strict_omega statement_type_address");
+        if (OfficialStatementTypeAddress is not { Length: 71 } || !FrozenHashSyntax.IsSha256(OfficialStatementTypeAddress))
+            throw new FormatException("invalid strict_omega official_statement_type_address");
         RequireSet(Libraries, "libraries");
         RequireSet(Axioms, "axioms");
         if (Axioms.Any(static axiom => axiom is not ("Classical.choice" or "Quot.sound" or "propext")))

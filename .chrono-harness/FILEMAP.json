@@ -763,6 +763,13 @@
       "edges": []
     },
     {
+      "path": "tools/StrataLint.Engine/FrozenState/StrictOmegaMeasurement.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
       "path": "tools/StrataLint.Engine/Ledger/Admission/FrozenLedgerDeltaPredicate.cs",
       "owner": "scribe",
       "surface": "product",
@@ -1309,7 +1316,21 @@
       "edges": []
     },
     {
+      "path": "tools/StrataLint.Engine/Snapshot/StructuredCanonicalWriter.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
       "path": "tools/StrataLint.Engine/Snapshot/ToolsRelease.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
+      "path": "tools/StrataLint.Engine/Snapshot/YamlSubsetParser.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -1618,13 +1639,6 @@
     },
     {
       "path": "tools/StrataLint.Scribe/Projection/StatementProjectionReconciliation.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Projection/TruthDagProjection.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -2492,147 +2506,7 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Scribe/Writers/SnapshotContentDigest.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Writers/TruthExportProjection.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Writers/TruthGraphModelBuilder.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Scribe/packages.lock.json",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/TruthReleaseBundleWriter.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/TruthReleaseManifest.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/TruthReleaseManifestJsonWriter.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/TruthReleasePublication.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/Sha256Sums.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/StrictOmegaMeasurement.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/StructuredCanonicalWriter.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/Trureturing.Truth.csproj",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/TruthExport/TruthExportJson.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/TruthExport/TruthExportSchema.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/TruthExport/TruthExportValidation.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/TruthGraph/SourceSnapshot.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/TruthGraph/TruthGraphJson.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/TruthGraph/TruthGraphSchema.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/TruthGraph/TruthGraphSnapshotIdentity.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/YamlSubsetParser.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/packages.lock.json",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",

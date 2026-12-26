@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using StrataLint.Engine;
 
 namespace StrataLint.Scribe;
@@ -335,9 +336,9 @@ public static class ScribeEmitter
             attestations.Add(new ScribeEmissionRecord(
                 gid,
                 definitionPath,
-                ("sha256:" + Trureturing.Truth.Sha256Sums.HashHex(source)),
+                ("sha256:" + Convert.ToHexStringLower(SHA256.HashData(source))),
                 definition.RelativePath.Value,
-                ("sha256:" + Trureturing.Truth.Sha256Sums.HashHex(bytes))));
+                ("sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes)))));
             CollectDescribeCapabilities(
                 gid,
                 definitionPath,

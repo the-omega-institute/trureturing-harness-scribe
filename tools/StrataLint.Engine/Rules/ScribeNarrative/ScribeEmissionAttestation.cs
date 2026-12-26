@@ -1,6 +1,6 @@
+using System.Security.Cryptography;
 using System.Collections.Immutable;
 using System.Text.Json;
-using Trureturing.Truth;
 
 namespace StrataLint.Engine;
 
@@ -119,7 +119,7 @@ internal sealed class VerifiedScribeEmissions
         var verified = Create(material.Records, material.References, material.Latex);
         foreach (var record in material.Records)
             if (!snapshot.TryGetFile(record.DefinitionPath, out var definition)
-                || ("sha256:" + Trureturing.Truth.Sha256Sums.HashHex(definition.RawBytes.AsSpan())) != record.DefinitionSha256)
+                || ("sha256:" + Convert.ToHexStringLower(SHA256.HashData(definition.RawBytes.AsSpan()))) != record.DefinitionSha256)
                 throw new InvalidDataException("Scribe definition material mismatch: " + record.DefinitionPath);
         if (material.Latex.Any(record => !material.Records.Any(emission => emission.DefinitionPath == record.DefinitionPath)))
             throw new InvalidDataException("Scribe LaTeX material has no emission source");
