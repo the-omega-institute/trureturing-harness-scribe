@@ -108,7 +108,7 @@ internal static class RetiredToolsInventory
         if (length <= 0 || length > bytes.Length) throw new InvalidDataException("bad definition path length");
         var path = StrictText.GetString(bytes[..length]);
         bytes = bytes[length..];
-        if (Path.IsPathRooted(path) || path.Contains('\0') || path.Split('/').Contains(".."))
+        if (Path.IsPathRooted(path) || path.Contains('\0') || path.Split('/').Any(segment => segment is "" or "." or ".."))
             throw new InvalidDataException("invalid relative definition path");
         return path;
     }

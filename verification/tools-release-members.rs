@@ -284,6 +284,9 @@ fn definition_requests(mut input: &[u8], mode: &str) -> Result<Vec<u8>, &'static
         let text = std::str::from_utf8(raw).map_err(|_| "invalid definition path")?;
         if mode == "pairs" {
             if let Some(md) = definitions::markdown(raw) {
+                if !definitions::unaliased(raw) {
+                    return Err("invalid Blueprint path");
+                }
                 output.push(3);
                 field(&mut output, &md)?;
                 field(
@@ -309,6 +312,9 @@ fn definition_requests(mut input: &[u8], mode: &str) -> Result<Vec<u8>, &'static
         };
         let path = path.as_bytes();
         let role = definitions::role(path);
+        if role != 0 && !definitions::unaliased(path) {
+            return Err("invalid definition path component");
+        }
         if mode == "projection" && role != 2 {
             output.push(0);
         } else if role == 3 {
@@ -685,6 +691,24 @@ mod tests {
             definition_requests(&records, "projection").unwrap(),
             expected
         );
+        for path in [
+            "D5//A.lean",
+            "D5/./A.lean",
+            "D5/../A.lean",
+            "D5/\0/A.lean",
+            r"D5\.\A.lean",
+        ] {
+            for mode in ["projection", "changes"] {
+                assert!(definition_requests(&frame(&["D5/A.lean", path]), mode).is_err());
+            }
+        }
+        assert!(definition_requests(&frame(&["Blueprint/D5//A.md"]), "pairs").is_err());
+        for path in ["D5/.valid/A.lean", "D5/.../A.lean", "D5/A.B.lean"] {
+            assert_eq!(
+                definition_requests(&frame(&[path]), "projection").unwrap()[0],
+                1
+            );
+        }
         let paths = frame(&[
             "Blueprint/A.md",
             "./Blueprint/A.md",

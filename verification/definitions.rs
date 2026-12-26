@@ -46,6 +46,53 @@ verus! {
     }
 }
 
+// A literal projection or change path must address the same key in a
+// filesystem checkout and a snapshot. Known roles have fixed roots and
+// nonempty suffixes, so only the segments between separators can alias.
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(crate) open spec fn distinct_at(p: Seq<u8>, i: int) -> bool {
+        &&& p[i] != 0
+        &&& p[i] == 47 ==> {
+            &&& i == 0 || p[i - 1] != 47
+            &&& i < 2 || p[i - 2] != 47 || p[i - 1] != 46
+            &&& i < 3 || p[i - 3] != 47 || p[i - 2] != 46 || p[i - 1] != 46
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
+    ok == (forall|i: int| 0 <= i < path.len() ==> #[trigger] distinct_at(path@, i)),
+))]
+pub(crate) fn unaliased(path: &[u8]) -> bool {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= path.len(),
+            forall|j: int| 0 <= j < i ==> #[trigger] distinct_at(path@, j),
+        decreases path.len() - i,
+    ))]
+    while i < path.len() {
+        if path[i] == 0
+            || (path[i] == 47
+                && ((i >= 1 && path[i - 1] == 47)
+                    || (i >= 2 && path[i - 2] == 47 && path[i - 1] == 46)
+                    || (i >= 3
+                        && path[i - 3] == 47
+                        && path[i - 2] == 46
+                        && path[i - 1] == 46)))
+        {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!distinct_at(path@, i as int)); }
+            return false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(distinct_at(path@, i as int)); }
+        i += 1;
+    }
+    true
+}
+
 /// 1 = definition, 2 = Lean, 3 = projection, 4 = Markdown, 0 = unrelated.
 #[cfg_attr(verus_keep_ghost, verus_spec(code => ensures classified(path@, code)))]
 pub(crate) fn role(path: &[u8]) -> u8 {
