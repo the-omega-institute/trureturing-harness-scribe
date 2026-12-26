@@ -73,6 +73,32 @@ internal static class RetiredToolsInventory
     internal delegate (int ExitCode, byte[] StandardOutput, byte[] StandardError)? PathRequest(
         string[] arguments, ReadOnlyMemory<byte> input, int limit);
 
+    internal static bool ProjectionRequired(ImmutableArray<RepoPath> changes, IReadOnlySet<string> registered)
+    {
+        using var input = new MemoryStream();
+        using var writer = new BinaryWriter(input, Encoding.UTF8, leaveOpen: true);
+        var utf8 = new UTF8Encoding(false, true);
+        void PathField(string path)
+        {
+            var bytes = utf8.GetBytes(path);
+            writer.Write(bytes.Length);
+            writer.Write(bytes);
+        }
+
+        writer.Write(registered.Count);
+        writer.Write(changes.Length);
+        foreach (var path in registered) PathField(path);
+        foreach (var path in changes) PathField(path.Value);
+        var reply = Run(AppContext.BaseDirectory, ["lean-projection"],
+            input.GetBuffer().AsMemory(0, (int)input.Length));
+        return reply switch
+        {
+            { ExitCode: 0, StandardError.Length: 0, StandardOutput: [0] } => false,
+            { ExitCode: 0, StandardError.Length: 0, StandardOutput: [1] } => true,
+            _ => throw new InvalidDataException("Lean projection selection failed"),
+        };
+    }
+
     internal static byte[] AffectedModules(ReadOnlyMemory<byte> request, int count)
     {
         var limit = Math.Max(5, checked(count + 1));
@@ -186,6 +212,7 @@ internal static class RetiredToolsInventory
         {
             var operation = arguments switch
             {
+                ["lean-projection"] => "Lean projection selection",
                 ["lean-consumers"] => "Lean import closure",
                 ["lean-digest" or "lean-origin"] => "Lean project identity verifier",
                 ["lean-paths"] or ["lean-affected", _] => "Lean path selection",

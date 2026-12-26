@@ -1,6 +1,6 @@
 //! Selection of reverse dependents. Only an existing source can be the
 //! consumer of an import. An absent seed can still have consumers.
-use crate::bytes::same;
+use crate::{bytes::same, path_field, word};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
@@ -14,7 +14,7 @@ use Kind::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    spec fn at(path: Seq<u8>, name: Seq<u8>, end: bool) -> bool {
+    pub(crate) open spec fn at(path: Seq<u8>, name: Seq<u8>, end: bool) -> bool {
         name.len() <= path.len() &&
         forall|i: int| 0 <= i < name.len() ==>
             path[if end { path.len() - name.len() + i } else { i }] == #[trigger] name[i]
@@ -35,7 +35,7 @@ verus! {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures ok == at(path@, name@, end)))]
-fn path_matches(path: &[u8], name: &[u8], end: bool) -> bool {
+pub(crate) fn path_matches(path: &[u8], name: &[u8], end: bool) -> bool {
     if path.len() < name.len() {
         return false;
     }
@@ -180,15 +180,6 @@ fn select(sources: &[Kind], frozen: &[u8], order: &[usize]) -> Selection {
     Selection::Complete(reply)
 }
 
-#[cfg_attr(verus_keep_ghost, verifier::external)]
-fn word(input: &mut &[u8]) -> Result<usize, &'static str> {
-    let (raw, rest) = input
-        .split_first_chunk::<4>()
-        .ok_or("missing graph field")?;
-    *input = rest;
-    Ok(u32::from_le_bytes(*raw) as usize)
-}
-
 // Every vertex is either a seed, a source or an observed dependency.
 // Check counts against actual bytes before allocating from untrusted lengths.
 #[cfg_attr(verus_keep_ghost, verifier::external)]
@@ -209,8 +200,7 @@ pub(crate) fn plan(mut input: &[u8]) -> Result<Vec<u8>, &'static str> {
     let mut sources = vec![Absent; count];
     for _ in 0..rows {
         let id = word(&mut input)?;
-        let length = word(&mut input)?;
-        let path = input.split_off(..length).ok_or("missing source path")?;
+        let path = path_field(&mut input)?;
         let slot = sources.get_mut(id).ok_or("unknown source ID")?;
         if !matches!(slot, Absent) {
             return Err("duplicate Lean module");
@@ -311,6 +301,10 @@ mod tests {
         assert!(plan(&request(3, &[0], &[row])).is_err());
         assert!(plan(&request(u32::MAX, &[0], &[])).is_err());
         assert!(plan(&request(1, &[0], &[(0, "Reg/X.lean", &[1])])).is_err());
+        let mut invalid = request(1, &[0], &[(0, "D5/A.lean", &[])]);
+        let offset = invalid.iter().position(|&b| b == b'A').unwrap();
+        invalid[offset] = 0xff;
+        assert!(plan(&invalid).is_err());
         for path in [
             "d5/A.lean",
             "xD5/A.lean",
