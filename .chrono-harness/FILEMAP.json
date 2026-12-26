@@ -496,6 +496,18 @@
       "edges": []
     },
     {
+      "path": ".github/workflows/scoped-report.yml",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": ".github/workflows/scribe.yml",
       "owner": "scribe",
       "surface": "product",
@@ -2363,6 +2375,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Emission/ScopedReportInput.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Emission/ScribeCli.cs",
       "owner": "scribe",
       "surface": "product",
@@ -3351,6 +3375,18 @@
       ]
     },
     {
+      "path": "tools/tests/StrataLint.Scribe.Tests/ScopedReportInstallationTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/tests/StrataLint.Scribe.Tests/SelectedEmissionTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
@@ -3477,6 +3513,18 @@
     },
     {
       "path": "verification/resource-manifest.rs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "verification/scoped_report.rs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
