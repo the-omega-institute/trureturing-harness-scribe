@@ -366,6 +366,18 @@
       ]
     },
     {
+      "path": ".github/workflows/scoped-report.yml",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": ".github/workflows/scribe.yml",
       "owner": "scribe",
       "surface": "product",
@@ -5244,6 +5256,18 @@
     },
     {
       "path": "tools/tests/StrataLint.Scribe.Tests/ReworkBriefTests.cs",
+      "owner": "scribe-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "tools/tests/StrataLint.Scribe.Tests/ScopedReportInstallationTests.cs",
       "owner": "scribe-tests",
       "surface": "test",
       "cost": "unmeasured",
