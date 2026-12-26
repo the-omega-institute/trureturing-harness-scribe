@@ -2198,8 +2198,32 @@
       "edges": []
     },
     {
+      "path": "verification/affected.rs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:verification/tools-release-members.rs"
+        }
+      ]
+    },
+    {
       "path": "verification/bytes.rs",
       "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:verification/tools-release-members.rs"
+        }
+      ]
+    },
+    {
+      "path": "verification/closure.rs",
+      "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [

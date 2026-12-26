@@ -73,6 +73,15 @@ internal static class RetiredToolsInventory
     internal delegate (int ExitCode, byte[] StandardOutput, byte[] StandardError)? PathRequest(
         string[] arguments, ReadOnlyMemory<byte> input, int limit);
 
+    internal static byte[] AffectedModules(ReadOnlyMemory<byte> request, int count)
+    {
+        var limit = Math.Max(5, checked(count + 1));
+        if (Run(AppContext.BaseDirectory, ["lean-consumers"], request, Math.Max(4 * 1024 * 1024, limit)) is not
+            { ExitCode: 0, StandardError.Length: 0, StandardOutput: var reply } || reply.Length > limit)
+            throw new InvalidDataException("Lean import closure failed");
+        return reply;
+    }
+
     internal static ImmutableArray<string> LeanPaths(string text, PathRequest? invoke = null)
     {
         var bytes = RequestPaths(text, ["lean-paths"], 4 + 8 * MaxPaths(text), invoke);
@@ -177,6 +186,7 @@ internal static class RetiredToolsInventory
         {
             var operation = arguments switch
             {
+                ["lean-consumers"] => "Lean import closure",
                 ["lean-digest" or "lean-origin"] => "Lean project identity verifier",
                 ["lean-paths"] or ["lean-affected", _] => "Lean path selection",
                 _ => "tools release inventory",
