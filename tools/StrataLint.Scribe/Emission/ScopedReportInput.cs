@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using static StrataLint.Engine.RawLeanReportArtifact;
 
 namespace StrataLint.Scribe;
 
@@ -20,14 +21,59 @@ internal static class ScopedReportInput
     internal delegate Route Decide(uint targets, [MarshalAs(UnmanagedType.I1)] bool report,
         [MarshalAs(UnmanagedType.I1)] bool ready, [MarshalAs(UnmanagedType.I1)] bool failed, uint paths);
 
-    private static Decide Load(ref nint library)
+    // A null pointer represents absence. Lengths preserve embedded zeros in
+    // pinned UTF-16 strings, including a present, zero-length selection.
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+    private delegate Binding DecideRow(
+        string path, int pathLength, string? expected, int expectedLength,
+        string? claimed, int claimedLength, string? actual, int actualLength,
+        string? selected, int selectedLength, string? singleton, int singletonLength);
+
+    internal sealed class Rows : IDisposable
+    {
+        private nint library;
+        private DecideRow? decide;
+
+        internal Binding Bind(ModuleRow row)
+        {
+            decide ??= Load<DecideRow>(ref library, "scoped_report_binding_v1");
+            Binding Request(string? claimed = null, string? actual = null, string? singleton = null) =>
+                decide(row.Path, row.Path.Length, row.ExpectedPath, row.ExpectedPath?.Length ?? 0,
+                    claimed, claimed?.Length ?? 0, actual, actual?.Length ?? 0,
+                    row.Selected, row.Selected?.Length ?? 0, singleton, singleton?.Length ?? 0);
+
+            var reply = Request();
+            if (reply is Binding.UnknownModule or Binding.UnexpectedPath) return reply;
+            if (reply != Binding.ReadSource || row.Source is null) throw InvalidReply();
+
+            var claimed = row.ClaimedHash;
+            var actual = row.SourceHash;
+            reply = Request(claimed, actual);
+            if (reply is Binding.StaleSource or Binding.Ordinary) return reply;
+            if (reply != Binding.ReadSingleton) throw InvalidReply();
+
+            reply = Request(claimed, actual, row.SingletonHash());
+            return reply is Binding.ProtectedMismatch or Binding.Protected ? reply : throw InvalidReply();
+
+            static InvalidDataException InvalidReply() => new("Invalid scoped Report binding.");
+        }
+
+        public void Dispose()
+        {
+            decide = null;
+            if (library != 0) NativeLibrary.Free(library);
+            library = 0;
+        }
+    }
+
+    private static T Load<T>(ref nint library, string export) where T : Delegate
     {
         try
         {
             var path = Path.Combine(AppContext.BaseDirectory, "scribe-scoped-report-" + RuntimeInformation.RuntimeIdentifier);
-            library = NativeLibrary.Load(path);
-            var entry = NativeLibrary.GetExport(library, "scoped_report_input_v1");
-            return Marshal.GetDelegateForFunctionPointer<Decide>(entry);
+            if (library == 0) library = NativeLibrary.Load(path);
+            var entry = NativeLibrary.GetExport(library, export);
+            return Marshal.GetDelegateForFunctionPointer<T>(entry);
         }
         catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
@@ -40,7 +86,7 @@ internal static class ScopedReportInput
         nint library = 0;
         try
         {
-            decide ??= Load(ref library);
+            decide ??= Load<Decide>(ref library, "scoped_report_input_v1");
             var route = decide(targets, report, false, false, 0);
             switch (route)
             {

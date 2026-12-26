@@ -196,7 +196,8 @@ internal static class PullRequestLeanChecks
 
         var snapshot = Sources(root);
         var scope = LeanReportScope.Create(snapshot, targets.Select(RepoPath.CreateKnown));
-        var report = RawLeanReportArtifact.ReadFileForScope(artifact!, scope, validateMaterials: true);
+        using var rows = new ScopedReportInput.Rows();
+        var report = RawLeanReportArtifact.ReadFileForScope(artifact!, scope, validateMaterials: true, bind: rows.Bind);
         var lean = LeanClosureValidator.Validate(scope.SourceSnapshot, report) switch
         {
             LeanValidationOutcome.Accepted accepted => accepted.Capability,
