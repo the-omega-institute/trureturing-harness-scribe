@@ -33,7 +33,20 @@
     ],
     "evidence": ".chrono-harness/state/integration.json"
   },
-  "retirements": [],
+  "retirements": [
+    {
+      "kind": "test",
+      "id": "scribe-tests",
+      "replacement": null,
+      "reason": "The C# test suite is retired without a replacement."
+    },
+    {
+      "kind": "project",
+      "id": "scribe",
+      "replacement": null,
+      "reason": "The paired C# check registration is retired. The renderer and publication workflows build the production project directly."
+    }
+  ],
   "migrations": [],
   "historical_profiles": []
 }
