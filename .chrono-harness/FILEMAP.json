@@ -2492,13 +2492,6 @@
       "edges": []
     },
     {
-      "path": "tools/scripts/scribe.sh",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/truth-export/Cargo.lock",
       "owner": "host",
       "surface": "product",
