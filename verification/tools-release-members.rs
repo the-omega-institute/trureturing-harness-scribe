@@ -9,6 +9,7 @@ mod closure;
 mod frozen;
 mod lean_paths;
 mod lean_project;
+mod modules;
 mod projection;
 mod release_paths;
 mod tools_pin;
@@ -260,6 +261,61 @@ fn text_field<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], &'static str> {
     Ok(bytes)
 }
 
+// The two lists refer to the same snapshot. A path dropped from the index
+// can still change the set of bodies required by the remaining sources.
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn read_bodies(mut input: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
+    let (check, archive) = match mode {
+        "check" => (true, false),
+        "current" => (false, false),
+        "archive" => (false, true),
+        _ => return Err("unknown snapshot mode"),
+    };
+    let n = word(&mut input)?;
+    let paths = word(&mut input)?;
+    if check && n != 0 {
+        return Err("scoped content checks take no change list");
+    }
+    let mut changes = std::collections::HashSet::new();
+    let mut imports = false;
+    for _ in 0..n {
+        let path = path_field(&mut input)?;
+        if !changes.insert(path) {
+            return Err("duplicate change path");
+        }
+        imports |= modules::classify(path) != 0;
+    }
+    let mut reply = Vec::new();
+    for _ in 0..paths {
+        let path = path_field(&mut input)?;
+        let selected = modules::body(path, check, imports, archive, changes.contains(path));
+        reply.push(u8::from(selected));
+    }
+    if !input.is_empty() {
+        return Err("trailing snapshot data");
+    }
+    Ok(reply)
+}
+
+// Keep row order for callers indexing deleted paths, mirror owners and
+// additional modules from the authenticated Inspector installation.
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn module_rows(mut input: &[u8]) -> Result<Vec<u8>, &'static str> {
+    let mut reply = Vec::new();
+    for _ in 0..word(&mut input)? {
+        let path = path_field(&mut input)?;
+        reply.push(modules::classify(path));
+        if let Some(name) = modules::module(path) {
+            reply.extend_from_slice(&(name.len() as u32).to_le_bytes());
+            reply.extend_from_slice(&name);
+        }
+    }
+    if !input.is_empty() {
+        return Err("trailing module data");
+    }
+    Ok(reply)
+}
+
 // Raw bytes are opaque, including a present empty file. Only changed pairs
 // go through the canonical decoder before we receive their inventories.
 #[cfg_attr(verus_keep_ghost, verifier::external)]
@@ -353,16 +409,30 @@ fn run() -> Result<bool, String> {
     use std::io::{self, Read, Write};
 
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if matches!(args.as_slice(), [name] if matches!(name.as_str(), "lean-consumers" | "lean-projection" | "lean-frozen-files" | "lean-frozen-records"))
-    {
+    if matches!(
+        args.first().map(String::as_str),
+        Some(
+            "lean-consumers"
+                | "lean-projection"
+                | "lean-frozen-files"
+                | "lean-frozen-records"
+                | "lean-modules"
+                | "lean-bodies"
+        )
+    ) {
         let mut input = Vec::new();
         io::stdin()
             .read_to_end(&mut input)
             .map_err(|e| e.to_string())?;
-        let reply = match args[0].as_str() {
-            "lean-projection" => vec![projection_reply(&input)?],
-            "lean-consumers" => affected::plan(&input)?,
-            operation => frozen_reply(&input, operation)?,
+        let reply = match args.as_slice() {
+            [name] if name == "lean-projection" => vec![projection_reply(&input)?],
+            [name] if name == "lean-consumers" => affected::plan(&input)?,
+            [name] if name == "lean-modules" => module_rows(&input)?,
+            [name, mode] if name == "lean-bodies" => read_bodies(&input, mode)?,
+            [name] if matches!(name.as_str(), "lean-frozen-files" | "lean-frozen-records") => {
+                frozen_reply(&input, name)?
+            }
+            _ => return Err("invalid module request".into()),
         };
         write_reply(io::stdout().lock(), &reply).map_err(|e| e.to_string())?;
         return Ok(true);
@@ -466,6 +536,70 @@ fn main() {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshot_selection_binds_changes_to_the_current_inventory() {
+        fn request(changes: &[&str]) -> Vec<u8> {
+            let paths = [
+                "D5/Live.lean",
+                "Golden/Frozen/state/M.lean.json",
+                ".config/mise/conf.d/compiled-judge-runtime.toml",
+                "Meta/extra",
+                "Golden/Projection/a",
+                "lean-report-inputs.json",
+                "src/util.lean",
+                "D5/README.md",
+            ];
+            let mut data = (changes.len() as u32).to_le_bytes().to_vec();
+            data.extend_from_slice(&(paths.len() as u32).to_le_bytes());
+            for p in changes.iter().chain(&paths) {
+                data.extend_from_slice(&(p.len() as u32).to_le_bytes());
+                data.extend_from_slice(p.as_bytes());
+            }
+            data
+        }
+        let empty = request(&[]);
+        assert_eq!(
+            read_bodies(&empty, "check").unwrap(),
+            [1, 1, 0, 0, 0, 1, 1, 0]
+        );
+        assert_eq!(
+            read_bodies(&empty, "current").unwrap(),
+            [0, 0, 0, 1, 1, 1, 0, 0]
+        );
+        let mut deleted = request(&["D5/Gone.lean"]);
+        assert_eq!(
+            read_bodies(&deleted, "current").unwrap(),
+            [1, 0, 0, 1, 1, 1, 1, 0]
+        );
+        assert_eq!(
+            read_bodies(&deleted, "archive").unwrap(),
+            [1, 0, 1, 1, 1, 1, 1, 0]
+        );
+        assert!(read_bodies(&deleted, "check").is_err());
+        assert!(read_bodies(&request(&["dup", "dup"]), "current").is_err());
+        assert_eq!(
+            read_bodies(&request(&["Golden/Frozen/state/M.lean.json"]), "current").unwrap(),
+            [1, 1, 0, 1, 1, 1, 1, 0]
+        );
+        assert_eq!(
+            module_rows(&empty[4..]).unwrap(),
+            [
+                b"\x02\x07\0\0\0D5.Live".as_slice(),
+                b"\x06\0\0\0\0",
+                b"\x03\x04\0\0\0util\0"
+            ]
+            .concat()
+        );
+        for i in 0..deleted.len() {
+            assert!(read_bodies(&deleted[..i], "archive").is_err());
+        }
+        for i in 4..empty.len() {
+            assert!(module_rows(&empty[4..i]).is_err());
+        }
+        deleted.push(1);
+        assert!(read_bodies(&deleted, "archive").is_err());
+    }
 
     #[test]
     fn frozen_batches_validate_all_pairs_and_preserve_order() {

@@ -23,6 +23,14 @@ internal static class GitRepositorySnapshotReader
         Func<string, bool>? readContents = null, IReadOnlyList<string>? pathspecs = null)
         => ReadCurrentCore(repositoryRoot, include, null, readContents, pathspecs);
 
+    // Resolve one projection per enumeration, including a widened scope for link targets.
+    internal static RawRepositorySnapshot ReadCurrentBatch(string repositoryRoot,
+        Func<IReadOnlyList<string>, Func<string, bool>> selectBodies, IReadOnlyList<string>? pathspecs = null)
+    {
+        ArgumentNullException.ThrowIfNull(selectBodies);
+        return ReadCurrentCore(repositoryRoot, null, null, pathspecs: pathspecs, selectBodies: selectBodies);
+    }
+
     internal static RawRepositorySnapshot ReadCurrentProjection(string repositoryRoot,
         Func<string, bool> readContents, Action<string, ReadOnlyMemory<byte>>? observeContentDigest = null)
     {
@@ -43,11 +51,12 @@ internal static class GitRepositorySnapshotReader
     private static RawRepositorySnapshot ReadCurrentCore(string repositoryRoot, Func<string, bool>? include,
         Action<RawRepositoryEntry>? visit, Func<string, bool>? readContents = null,
         IReadOnlyList<string>? pathspecs = null,
-        Action<string, ReadOnlyMemory<byte>>? observeContentDigest = null)
+        Action<string, ReadOnlyMemory<byte>>? observeContentDigest = null,
+        Func<IReadOnlyList<string>, Func<string, bool>>? selectBodies = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
         var root = Path.GetFullPath(repositoryRoot);
-        var read = Collect(root, include, visit, readContents, pathspecs, observeContentDigest);
+        var read = Collect(root, include, visit, readContents, pathspecs, observeContentDigest, selectBodies);
         if (pathspecs is not null)
         {
             // A referent that is not itself an enumerated path may lie wholly or partly
@@ -63,7 +72,7 @@ internal static class GitRepositorySnapshotReader
                 .ToArray();
             if (missing.Length > 0)
                 read = Collect(root, include, visit, readContents,
-                    [.. pathspecs, .. missing.Select(static referent => ":(literal)" + referent)], observeContentDigest);
+                    [.. pathspecs, .. missing.Select(static referent => ":(literal)" + referent)], observeContentDigest, selectBodies);
         }
 
         FileMapSymlinkPolicy.ValidateSnapshot(read.Entries, read.Links, read.Paths, path =>
@@ -79,7 +88,8 @@ internal static class GitRepositorySnapshotReader
         ImmutableArray<RepositoryPathInventoryEntry>.Builder Inventory, HashSet<string> Links, string[] Paths,
         HashSet<string> InspectedDirectories) Collect(string root, Func<string, bool>? include,
         Action<RawRepositoryEntry>? visit, Func<string, bool>? readContents, IReadOnlyList<string>? pathspecs,
-        Action<string, ReadOnlyMemory<byte>>? observeContentDigest)
+        Action<string, ReadOnlyMemory<byte>>? observeContentDigest,
+        Func<IReadOnlyList<string>, Func<string, bool>>? selectBodies)
     {
         var scopes = EnumerationScopes(pathspecs).ToArray();
         var tracked = GitIndexRepositoryFiles.Read(root, scopes[0]);
@@ -110,6 +120,7 @@ internal static class GitRepositorySnapshotReader
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToArray();
+        if (selectBodies is not null) readContents = selectBodies(paths);
         var entries = ImmutableArray.CreateBuilder<RawRepositoryEntry>();
         var inventory = ImmutableArray.CreateBuilder<RepositoryPathInventoryEntry>();
         var links = new HashSet<string>(StringComparer.Ordinal);

@@ -14,21 +14,10 @@ internal static class PullRequestLeanChecks
     private const string Inspector = "tools/lean-inspector/";
     private const string Interface = "tools/lean-inspector-interface/";
 
-    // Resolve Lake's module name independently of whether the file survived the diff.
-    private static string? Module(string path)
-    {
-        if (LeanClosureValidator.IsReportLean(path)) return path[..^5].Replace('/', '.');
-        if (!path.EndsWith(".lean", StringComparison.Ordinal) || path.EndsWith("/lakefile.lean", StringComparison.Ordinal))
-            return null;
-        if (path.StartsWith("src/", StringComparison.Ordinal)) return path[4..^5].Replace('/', '.');
-        var prefix = path.StartsWith(Inspector, StringComparison.Ordinal) ? Inspector : Interface;
-        return path.StartsWith(prefix, StringComparison.Ordinal) ? path[prefix.Length..^5].Replace('/', '.') : null;
-    }
-
     private static RepositorySnapshot Sources(string root)
     {
-        var raw = GitRepositorySnapshotReader.ReadCurrent(root, readContents: path => Module(path) is not null
-            || FrozenStatePath.IsUnderRoot(path) || path == ReportProducerScope.InputManifest,
+        var raw = GitRepositorySnapshotReader.ReadCurrentBatch(root,
+            inventory => RetiredToolsInventory.LeanBodies("check", null, inventory),
             pathspecs: ["D5", "Reg", "src", "Trureturing.lean", Inspector, Interface, "Golden/Frozen/state",
                 ReportProducerScope.InputManifest, ":(glob)Meta/*"]);
         return SnapshotDecoder.Decode(raw) switch
@@ -64,13 +53,8 @@ internal static class PullRequestLeanChecks
     {
         var frozenPaths = changes.Paths.Select(static path => path.Value)
             .Where(FrozenStatePath.IsUnderRoot).ToHashSet(StringComparer.Ordinal);
-        var needImports = frozenPaths.Count > 0 || changes.Paths.Any(path => Module(path.Value) is not null);
-        var raw = GitRepositorySnapshotReader.ReadCurrent(root, readContents: path =>
-            needImports && Module(path) is not null
-            || archive is not null && path == PublishedLeanProject.ProfilePath
-            || frozenPaths.Contains(path)
-            || path == ReportProducerScope.InputManifest || path.StartsWith("Meta/", StringComparison.Ordinal)
-            || path.StartsWith("Golden/Projection/", StringComparison.Ordinal));
+        var raw = GitRepositorySnapshotReader.ReadCurrentBatch(root, inventory =>
+            RetiredToolsInventory.LeanBodies(archive is null ? "current" : "archive", changes, inventory));
         var snapshot = Decode(raw);
         var baseline = baseRevision is null || frozenPaths.Count == 0 ? null
             : Decode(GitRepositorySnapshotReader.ReadRevision(root, baseRevision, [.. frozenPaths]));
@@ -104,20 +88,24 @@ internal static class PullRequestLeanChecks
         var lean = readLean(snapshot);
         // Only synthetic import seeds may be equivalent. Projection keeps the entire change set.
         var retained = RetiredToolsInventory.UnchangedModules(root, archive, snapshot, lean, changes, explicitPaths, decide);
+        // Classify deleted paths too. Owners may be absent from the change list.
+        var owners = paths.Select(path => FrozenStatePath.TryToModulePath(path, out var owner)
+            ? owner.Value : null).OfType<string>();
+        var inputs = RetiredToolsInventory.LeanModules(paths.Concat(owners));
         var changed = paths.Where(path => retained?.Contains(path) != true)
-            .Select(Module).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            .Select(path => inputs.GetValueOrDefault(path).Name).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var targets = new HashSet<string>(StringComparer.Ordinal);
         var programs = new HashSet<string>(StringComparer.Ordinal);
-        AddFrozenSeeds(paths, snapshot, baseline, changed, targets);
+        AddFrozenSeeds(paths, inputs, snapshot, baseline, changed, targets);
         foreach (var path in paths)
         {
-            if (path.StartsWith("D5/", StringComparison.Ordinal) && path.EndsWith(".lean", StringComparison.Ordinal)
+            if (inputs.GetValueOrDefault(path).Kind == 2
                 && snapshot.TryGetFile("Reg/" + path, out var mirror))
                 targets.Add(LeanImportClosure.ModuleName(mirror.Path));
         }
         if (changed.Count > 0)
             AddAffectedModules(lean?.ModuleSources ?? snapshot, changed, targets, programs,
-                includeInternal: paths.Any(path => path.StartsWith("src/", StringComparison.Ordinal) && Module(path) is not null));
+                includeInternal: paths.Any(path => inputs.GetValueOrDefault(path).Kind == 3));
         var selected = ScribeDefinitionSelector.Select(
             path => snapshot.TryGetFile(path, out var file) ? file.RawBytes.ToArray() : null, scribePaths);
         if (!selected.IsSuccess) throw new InvalidDataException(selected.Failure);
@@ -132,7 +120,8 @@ internal static class PullRequestLeanChecks
             selected.Paths, definitions);
     }
 
-    private static void AddFrozenSeeds(ImmutableArray<string> paths, RepositorySnapshot snapshot,
+    private static void AddFrozenSeeds(ImmutableArray<string> paths,
+        IReadOnlyDictionary<string, RetiredToolsInventory.ModuleInfo> inputs, RepositorySnapshot snapshot,
         RepositorySnapshot? baseline, HashSet<string> changed, HashSet<string> targets)
     {
         var rows = new List<(string Module, RepositoryFile? Before, RepositoryFile? After)>();
@@ -141,10 +130,10 @@ internal static class PullRequestLeanChecks
         long bytes = sizeof(int);
         foreach (var path in paths)
         {
-            if (!FrozenStatePath.IsUnderRoot(path)) continue;
+            if (inputs.GetValueOrDefault(path).Kind != 6) continue;
             snapshot.TryGetFile(path, out var current);
             if (!FrozenStatePath.TryToModulePath(path, out var owner)
-                || !snapshot.Files.ContainsKey(owner) || Module(owner.Value) is not { } module)
+                || !snapshot.Files.ContainsKey(owner) || inputs.GetValueOrDefault(owner.Value).Name is not { } module)
             {
                 if (current is null) continue;
                 // An earlier pair can have a malformed record. Decode that prefix first.
@@ -153,7 +142,7 @@ internal static class PullRequestLeanChecks
             }
 
             RepositoryFile? previous = null;
-            if (LeanClosureValidator.IsReportLean(owner.Value))
+            if (inputs[owner.Value].Kind is 1 or 2)
                 baseline?.TryGetFile(path, out previous);
             var after = current is { ContentWasRead: true } ? current : null;
             long size = 2 * sizeof(int);
@@ -262,10 +251,11 @@ internal static class PullRequestLeanChecks
             writer.Write(snapshot.TryGetFile(FrozenStatePath.Root + seed.Replace('.', '/') + ".lean.json", out _));
         }
         var sources = 0;
+        var inputs = RetiredToolsInventory.LeanModules(snapshot.Files.Keys.Select(path => path.Value));
         foreach (var file in snapshot.Files.Values)
         {
-            if (!includeInternal && file.Path.Value.StartsWith("src/", StringComparison.Ordinal)) continue;
-            if (Module(file.Path.Value) is not { } name) continue;
+            if (!inputs.TryGetValue(file.Path.Value, out var inputModule)
+                || !includeInternal && inputModule.Kind == 3 || inputModule.Name is not { } name) continue;
             ++sources;
             writer.Write(Id(name));
             var path = Encoding.UTF8.GetBytes(file.Path.Value);
