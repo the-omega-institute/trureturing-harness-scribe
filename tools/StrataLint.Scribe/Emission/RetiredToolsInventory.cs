@@ -73,22 +73,87 @@ internal static class RetiredToolsInventory
     internal delegate (int ExitCode, byte[] StandardOutput, byte[] StandardError)? PathRequest(
         string[] arguments, ReadOnlyMemory<byte> input, int limit);
 
+    private static readonly UTF8Encoding StrictText = new(false, true);
+
+    private static void WritePath(BinaryWriter writer, string path)
+    {
+        var bytes = StrictText.GetBytes(path);
+        writer.Write(bytes.Length);
+        writer.Write(bytes);
+    }
+
+    internal static Func<string, bool> LeanBodies(string mode, RawChangeSet? changes,
+        IReadOnlyList<string> inventory)
+    {
+        using var input = new MemoryStream();
+        using var writer = new BinaryWriter(input, Encoding.UTF8, leaveOpen: true);
+        writer.Write(changes?.Paths.Length ?? 0);
+        writer.Write(inventory.Count);
+        if (changes is not null)
+            foreach (var path in changes.Paths) WritePath(writer, path.Value);
+        foreach (var path in inventory) WritePath(writer, path);
+        var reply = Run(AppContext.BaseDirectory, ["lean-bodies", mode],
+            input.GetBuffer().AsMemory(0, (int)input.Length), Math.Max(4 * 1024 * 1024, inventory.Count));
+        if (reply is not { ExitCode: 0, StandardError.Length: 0, StandardOutput: var selected }
+            || selected.Length != inventory.Count || selected.AsSpan().ContainsAnyExceptInRange((byte)0, (byte)1))
+            throw new InvalidDataException("invalid Lean snapshot selection");
+        var wanted = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < inventory.Count; ++i)
+            if (selected[i] == 1) wanted.Add(inventory[i]);
+        return wanted.Contains;
+    }
+
+    internal readonly record struct ModuleInfo(byte Kind, string? Name);
+
+    internal static Dictionary<string, ModuleInfo> LeanModules(IEnumerable<string> paths)
+    {
+        var keys = paths.Distinct(StringComparer.Ordinal).ToArray();
+        var results = new Dictionary<string, ModuleInfo>(StringComparer.Ordinal);
+        if (keys.Length == 0) return results;
+        using var input = new MemoryStream();
+        using var writer = new BinaryWriter(input, Encoding.UTF8, leaveOpen: true);
+        writer.Write(keys.Length);
+        foreach (var path in keys) WritePath(writer, path);
+        var limit = checked((int)input.Length + keys.Length);
+        var reply = Run(AppContext.BaseDirectory, ["lean-modules"],
+            input.GetBuffer().AsMemory(0, (int)input.Length), Math.Max(4 * 1024 * 1024, limit));
+        if (reply is not { ExitCode: 0, StandardError.Length: 0, StandardOutput: var bytes }
+            || bytes.Length > limit)
+            throw new InvalidDataException("Lean module mapping failed");
+        var remaining = bytes.AsSpan();
+        foreach (var path in keys)
+        {
+            if (remaining.IsEmpty || remaining[0] > 6)
+                throw new InvalidDataException("invalid Lean module kind");
+            var kind = remaining[0];
+            remaining = remaining[1..];
+            if (kind == 0) continue;
+            string? name = null;
+            if (kind != 6)
+            {
+                if (remaining.Length < 4)
+                    throw new InvalidDataException("missing Lean module length");
+                var length = BinaryPrimitives.ReadInt32LittleEndian(remaining);
+                remaining = remaining[4..];
+                if ((uint)length > (uint)remaining.Length || remaining[..length].Contains((byte)0))
+                    throw new InvalidDataException("invalid Lean module bytes");
+                name = StrictText.GetString(remaining[..length]);
+                remaining = remaining[length..];
+            }
+            results.Add(path, new(kind, name));
+        }
+        if (!remaining.IsEmpty) throw new InvalidDataException("trailing Lean module data");
+        return results;
+    }
+
     internal static bool ProjectionRequired(ImmutableArray<RepoPath> changes, IReadOnlySet<string> registered)
     {
         using var input = new MemoryStream();
         using var writer = new BinaryWriter(input, Encoding.UTF8, leaveOpen: true);
-        var utf8 = new UTF8Encoding(false, true);
-        void PathField(string path)
-        {
-            var bytes = utf8.GetBytes(path);
-            writer.Write(bytes.Length);
-            writer.Write(bytes);
-        }
-
         writer.Write(registered.Count);
         writer.Write(changes.Length);
-        foreach (var path in registered) PathField(path);
-        foreach (var path in changes) PathField(path.Value);
+        foreach (var path in registered) WritePath(writer, path);
+        foreach (var path in changes) WritePath(writer, path.Value);
         var reply = Run(AppContext.BaseDirectory, ["lean-projection"],
             input.GetBuffer().AsMemory(0, (int)input.Length));
         return reply switch
@@ -269,6 +334,7 @@ internal static class RetiredToolsInventory
             var operation = arguments switch
             {
                 ["lean-frozen-files" or "lean-frozen-records"] => "Frozen record selection",
+                ["lean-bodies", _] or ["lean-modules"] => "Lean source selection",
                 ["lean-projection"] => "Lean projection selection",
                 ["lean-consumers"] => "Lean import closure",
                 ["lean-digest" or "lean-origin"] => "Lean project identity verifier",

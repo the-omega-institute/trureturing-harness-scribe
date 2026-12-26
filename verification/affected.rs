@@ -5,7 +5,7 @@ use crate::{bytes::same, path_field, word};
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 #[derive(Clone, Copy)]
-enum Kind {
+pub(crate) enum Kind {
     Absent,
     Report,
     Program,
@@ -20,13 +20,13 @@ verus! {
             path[if end { path.len() - name.len() + i } else { i }] == #[trigger] name[i]
     }
 
-    spec fn report(path: Seq<u8>) -> bool {
+    pub(crate) open spec fn report(path: Seq<u8>) -> bool {
         path == "Trureturing.lean".spec_bytes() ||
         (at(path, ".lean".spec_bytes(), true) && (at(path, "D5/".spec_bytes(), false)
             || at(path, "Reg/".spec_bytes(), false)))
     }
 
-    spec fn program(path: Seq<u8>) -> bool {
+    pub(crate) open spec fn program(path: Seq<u8>) -> bool {
         at(path, ".lean".spec_bytes(), true) && !at(path, "/lakefile.lean".spec_bytes(), true)
             && (at(path, "src/".spec_bytes(), false)
                 || at(path, "tools/lean-inspector/".spec_bytes(), false)
@@ -60,7 +60,7 @@ pub(crate) fn path_matches(path: &[u8], name: &[u8], end: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(kind => ensures
     kind == if report(path@) { Report } else if program(path@) { Program } else { Absent },
 ))]
-fn source_kind(path: &[u8]) -> Kind {
+pub(crate) fn source_kind(path: &[u8]) -> Kind {
     if same(path, "Trureturing.lean".as_bytes()) {
         return Report;
     }
