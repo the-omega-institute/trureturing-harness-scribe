@@ -11,6 +11,9 @@ public sealed class RetiredToolsInventoryTests
     [InlineData("matching")]
     [InlineData("changed-mode")]
     [InlineData("missing-source")]
+    [InlineData("missing-change")]
+    [InlineData("missing-both")]
+    [InlineData("mixed")]
     [InlineData("explicit-source")]
     [InlineData("unregistered")]
     [InlineData("registration-change")]
@@ -29,29 +32,49 @@ public sealed class RetiredToolsInventoryTests
         RepositorySnapshot Decode() => Assert.IsType<SnapshotDecodeOutcome.Decoded>(
             SnapshotDecoder.Decode(RawRepositorySnapshot.Create(entries, [.. inventory]))).Snapshot;
         var snapshot = Decode();
-        if (scenario != "missing-source") entries.Add(RawRepositoryEntry.FromText(path, "import Lean"));
-        var files = new HashSet<string> { path };
+        const string second = "tools/lean-inspector-interface/Core.lean";
+        if (scenario is not ("missing-source" or "missing-both"))
+            entries.Add(RawRepositoryEntry.FromText(path, "import Lean"));
+        if (scenario != "mixed") entries.Add(RawRepositoryEntry.FromText(second, "import Lean"));
+        var files = new SortedSet<string>(StringComparer.Ordinal) { path, second };
         var project = new PublishedLeanProject.Inputs(new HashSet<string>(), new Dictionary<string, IReadOnlySet<string>>(),
             Decode(), scenario == "unregistered" ? null : files, null);
-        var changes = RawChangeSet.Create(scenario == "registration-change" ? [path, bindings[0]] : [path]);
+        var changes = RawChangeSet.Create(scenario switch
+        {
+            "registration-change" => [path, second, bindings[0]],
+            "missing-change" or "missing-both" or "mixed" => [second],
+            _ => [path, second],
+        });
         var calls = 0;
-        bool Decide(string root, IReadOnlyList<string> args)
+        bool Decide(string root, IReadOnlyList<string> args, ReadOnlyMemory<byte> observations)
         {
             calls++;
             Assert.Equal("host", root);
             Assert.Equal("unchanged", args[0]);
             Assert.Equal("digest", args[1]);
             Assert.Equal(64, args[2].Length);
-            Assert.Equal(scenario == "missing-source" ? "partial" : "complete", args[3]);
-            Assert.Equal("1", args[4]);
+            Assert.Equal(4, args.Count);
+            Assert.Equal("2", args[3]);
+            // The interface path sorts first. Each pair is (changed, present).
+            byte[] expected = scenario switch
+            {
+                "missing-source" => [1, 1, 1, 0],
+                "missing-change" => [1, 1, 0, 1],
+                "missing-both" => [1, 1, 0, 0],
+                "mixed" => [1, 0, 0, 1],
+                _ => [1, 1, 1, 1],
+            };
+            Assert.Equal(expected, observations.ToArray());
             return scenario == "matching";
         }
         var retained = RetiredToolsInventory.UnchangedModules("host",
             scenario == "not-retired" ? null : "digest", snapshot, project, changes,
             scenario == "explicit-source" ? [path] : [ToolsRelease.PinPath], Decide);
-        Assert.Equal(scenario is "matching" or "rejected" or "missing-source" ? 1 : 0, calls);
+        Assert.Equal(scenario is "matching" or "rejected" or "missing-source" or "missing-change"
+            or "missing-both" or "mixed" ? 1 : 0, calls);
         Assert.Same(scenario == "matching" ? files : null, retained);
-        Assert.True(changes.ContainsPath(path));
+        Assert.True(changes.ContainsPath(second));
+        Assert.Equal(scenario is not ("missing-change" or "missing-both" or "mixed"), changes.ContainsPath(path));
     }
 
     [Theory]

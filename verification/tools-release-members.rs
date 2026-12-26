@@ -28,16 +28,48 @@ fn handoff() -> (Digest, Digest, Digest) {
     )
 }
 
+// Each authenticated module contributes two bytes, in order: whether its path
+// changed and whether the effective snapshot contains that same path.
+#[cfg(verus_keep_ghost)]
+verus! {
+    spec fn all_members(facts: &[u8], count: usize) -> bool {
+        facts.len() == 2 * count
+            && forall|i: int| 0 <= i < count ==>
+                #[trigger] facts@[2 * i] == 1 && facts@[2 * i + 1] == 1
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures ok == all_members(facts, count)))]
+fn covered(facts: &[u8], count: usize) -> bool {
+    if count > usize::MAX / 2 || facts.len() != 2 * count {
+        return false;
+    }
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= count, facts.len() == 2 * count,
+            forall|j: int| 0 <= j < i ==>
+                #[trigger] facts@[2 * j] == 1 && facts@[2 * j + 1] == 1,
+        decreases count - i,
+    ))]
+    while i < count {
+        if facts[2 * i] != 1 || facts[2 * i + 1] != 1 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
     result == ((archive == expected.0 || archive == expected.1) && registration == expected.2
-        && no_overlay && complete && count == 143),
+        && no_overlay && count == 143 && all_members(facts, count)),
 ))]
 fn unchanged(
     expected: (Digest, Digest, Digest),
     archive: Digest,
     registration: Digest,
     no_overlay: bool,
-    complete: bool,
+    facts: &[u8],
     count: usize,
 ) -> bool {
     let (previous, scoped, profile) = expected;
@@ -46,8 +78,8 @@ fn unchanged(
         && registration.0 == profile.0
         && registration.1 == profile.1
         && no_overlay
-        && complete
         && count == 143
+        && covered(facts, count)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
@@ -129,22 +161,34 @@ fn select(
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::external)]
+fn read_coverage(input: impl std::io::Read) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    // One extra byte distinguishes a complete frame from a longer input.
+    let mut facts = Vec::new();
+    input.take(2 * 143 + 1).read_to_end(&mut facts)?;
+    Ok(facts)
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::external)]
 fn run() -> Result<bool, String> {
-    use std::io::{self, Write};
+    use std::io::{self, Read, Write};
 
     let args: Vec<_> = std::env::args().skip(1).collect();
     if matches!(args.as_slice(), [name] if name == "lean-origin" || name == "lean-digest") {
-        use std::io::Read;
         let mut input = Vec::new();
         io::stdin()
             .read_to_end(&mut input)
             .map_err(|e| e.to_string())?;
         return Ok(lean_project::check(&args[0], &input)?);
     }
-    if let [mode, base, registration, coverage, count] = args.as_slice() {
+    if let [mode, base, registration, count] = args.as_slice() {
         if mode != "unchanged" {
             return Err("invalid inventory operation".into());
         }
+        let base = digest(base)?;
+        let registration = digest(registration)?;
+        let count = count.parse().map_err(|_| "invalid module count")?;
+        let facts = read_coverage(io::stdin()).map_err(|e| e.to_string())?;
         // Ignored files and dangling links do not show up in git ls-files.
         let absent = |path: &str| {
             std::fs::symlink_metadata(path)
@@ -152,11 +196,11 @@ fn run() -> Result<bool, String> {
         };
         return Ok(unchanged(
             handoff(),
-            digest(base)?,
-            digest(registration)?,
+            base,
+            registration,
             absent("tools") && absent("Meta/tools-release.json"),
-            coverage == "complete",
-            count.parse().map_err(|_| "invalid module count")?,
+            &facts,
+            count,
         ));
     }
     let [base, current] = args.as_slice() else {
@@ -197,19 +241,95 @@ mod tests {
 
     const KNOWN: &str = "e7ad267e4634cffa184eb9f0d2e28f1469668a6bc56a438d7fa47f9355b3b5d4";
 
+    const COMPLETE: &[u8] = &[1; 2 * 143];
+
+    #[test]
+    fn every_member_needs_both_a_change_and_an_effective_source() {
+        let (previous, scoped, registration) = handoff();
+        for archive in [previous, scoped] {
+            let accepts =
+                |facts: &[u8]| unchanged(handoff(), archive, registration, true, facts, 143);
+            let mut facts = COMPLETE.to_vec();
+            for i in 0..facts.len() {
+                for value in [0, 2, 255] {
+                    facts[i] = value;
+                    assert!(!accepts(&facts), "slot {i} accepted {value}");
+                }
+                facts[i] = 1;
+            }
+            assert!(accepts(&facts));
+            for length in 0..facts.len() {
+                assert!(
+                    !accepts(&facts[..length]),
+                    "accepted prefix of {length} bytes"
+                );
+            }
+            facts.push(1);
+            assert!(!accepts(&facts));
+            facts.push(1);
+            assert!(!accepts(&facts));
+            assert!(!accepts(b"complete"));
+            assert!(!accepts(b"partial"));
+            for count in [0, 142, 144] {
+                let frame = vec![1; 2 * count];
+                assert!(!unchanged(
+                    handoff(),
+                    archive,
+                    registration,
+                    true,
+                    &frame,
+                    count
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn the_frame_requires_eof_after_the_last_pair() {
+        use std::io::{self, Read};
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::other("lost input"))
+            }
+        }
+
+        assert_eq!(read_coverage(COMPLETE).unwrap(), COMPLETE);
+        assert!(read_coverage(COMPLETE.chain(Broken)).is_err());
+        let longer = read_coverage(COMPLETE.chain(io::repeat(1).take(1024))).unwrap();
+        assert_eq!(longer.len(), COMPLETE.len() + 1);
+        assert!(!covered(&longer, 143));
+    }
+
+    #[test]
+    fn coverage_is_relative_to_the_declared_count() {
+        assert!(covered(&[1, 1, 1, 1], 2));
+        assert!(!covered(&[1, 1, 1, 1], 1));
+        assert!(!covered(&[1, 1, 1, 1], 3));
+        assert!(!covered(&[1, 1], usize::MAX));
+        assert!(!covered(&[0, 1, 1, 0], 2));
+    }
+
     #[test]
     fn scoped_admission_archive_requires_the_same_verified_planning_sources() {
         let archive =
             digest("1497b32181b44a7ac9adbee9cd7c48a0a6f8161c8ab09e449d594fe5b95a82db").unwrap();
         let registration =
             digest("b540ecf5bbf399eaea027126156a73d2c56ac4fccfd7654c16e855a8e379c2ae").unwrap();
-        assert!(unchanged(handoff(), archive, registration, true, true, 143));
+        assert!(unchanged(
+            handoff(),
+            archive,
+            registration,
+            true,
+            COMPLETE,
+            143
+        ));
         assert!(!unchanged(
             handoff(),
             archive,
             (0, registration.1),
             true,
-            true,
+            COMPLETE,
             143
         ));
         assert!(!unchanged(
@@ -217,7 +337,7 @@ mod tests {
             (archive.0, 0),
             registration,
             true,
-            true,
+            COMPLETE,
             143
         ));
         assert!(!unchanged(
@@ -225,23 +345,16 @@ mod tests {
             archive,
             registration,
             false,
-            true,
+            COMPLETE,
             143
         ));
+        assert!(!unchanged(handoff(), archive, registration, true, &[], 143));
         assert!(!unchanged(
             handoff(),
             archive,
             registration,
             true,
-            false,
-            143
-        ));
-        assert!(!unchanged(
-            handoff(),
-            archive,
-            registration,
-            true,
-            true,
+            COMPLETE,
             142
         ));
     }
@@ -249,20 +362,27 @@ mod tests {
     #[test]
     fn inventory_equivalence_requires_the_full_handoff() {
         let (base, _, current) = handoff();
-        assert!(unchanged(handoff(), base, current, true, true, 143));
+        assert!(unchanged(handoff(), base, current, true, COMPLETE, 143));
         assert!(!unchanged(
             handoff(),
             digest(KNOWN).unwrap(),
             current,
             true,
-            true,
+            COMPLETE,
             143
         ));
-        assert!(!unchanged(handoff(), base, (current.0, 0), true, true, 143));
-        assert!(!unchanged(handoff(), base, current, false, true, 143));
-        assert!(!unchanged(handoff(), base, current, true, false, 143));
-        assert!(!unchanged(handoff(), base, current, true, true, 142));
-        assert!(!unchanged(handoff(), base, current, true, true, 144));
+        assert!(!unchanged(
+            handoff(),
+            base,
+            (current.0, 0),
+            true,
+            COMPLETE,
+            143
+        ));
+        assert!(!unchanged(handoff(), base, current, false, COMPLETE, 143));
+        assert!(!unchanged(handoff(), base, current, true, &[], 143));
+        assert!(!unchanged(handoff(), base, current, true, COMPLETE, 142));
+        assert!(!unchanged(handoff(), base, current, true, COMPLETE, 144));
     }
 
     #[test]

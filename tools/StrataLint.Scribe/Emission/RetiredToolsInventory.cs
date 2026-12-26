@@ -12,7 +12,7 @@ internal static class RetiredToolsInventory
 {
     internal static IReadOnlySet<string>? UnchangedModules(string root, string? digest, RepositorySnapshot snapshot,
         PublishedLeanProject.Inputs? lean, RawChangeSet changes, ImmutableArray<string> explicitPaths,
-        Func<string, IReadOnlyList<string>, bool>? decide = null)
+        Func<string, IReadOnlyList<string>, ReadOnlyMemory<byte>, bool>? decide = null)
     {
         if (digest is null || lean?.InspectorModules is not { } files || explicitPaths.IsDefault
             || explicitPaths.Any(ToolsRelease.IsTool) || snapshot.PathInventory.IsDefault
@@ -32,11 +32,18 @@ internal static class RetiredToolsInventory
             receipt.AppendData(Encoding.UTF8.GetBytes(path + "\0"));
             receipt.AppendData(SHA256.HashData(file.RawBytes.AsSpan()));
         }
-        var complete = files.All(path => changes.ContainsPath(path) && lean.ModuleSources.TryGetFile(path, out _));
-        decide ??= static (directory, args) => Run(directory, args)
+        // Keep both observations for each authenticated path in the same frame.
+        var facts = new byte[checked(files.Count * 2)];
+        var offset = 0;
+        foreach (var path in files)
+        {
+            facts[offset++] = Convert.ToByte(changes.ContainsPath(path));
+            facts[offset++] = Convert.ToByte(lean.ModuleSources.TryGetFile(path, out _));
+        }
+        decide ??= static (directory, args, input) => Run(directory, args, input)
             is { ExitCode: 0, StandardOutput.Length: 0, StandardError.Length: 0 };
         return decide(root, ["unchanged", digest, Convert.ToHexStringLower(receipt.GetHashAndReset()),
-            complete ? "complete" : "partial", files.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)])
+            files.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)], facts)
             ? files : null;
     }
 
@@ -66,7 +73,8 @@ internal static class RetiredToolsInventory
         }
         catch (Exception exception) when (exception is Win32Exception or TimeoutException)
         {
-            var operation = standardInput.IsEmpty ? "tools release inventory" : "Lean project identity verifier";
+            var operation = arguments is ["lean-digest" or "lean-origin"]
+                ? "Lean project identity verifier" : "tools release inventory";
             throw new InvalidDataException($"{operation} failed: {exception.Message}", exception);
         }
     }
