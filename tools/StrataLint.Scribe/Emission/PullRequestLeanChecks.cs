@@ -27,23 +27,15 @@ internal static class PullRequestLeanChecks
         };
     }
 
-    internal static int Plan(string root, string manifest, TextWriter output, string? baseRevision = null) =>
-        Plan(root, RetiredToolsInventory.AffectedPaths(manifest, baseRevision is not null), output,
-            observe => ToolsRelease.PlannerChanges(root, baseRevision!,
-                (digest, hasCurrentTools) => RetiredToolsInventory.Read(root, digest, hasCurrentTools),
-                observe).Select(change => change.Path),
-            (changes, archive) => ReadSnapshots(root, baseRevision, changes, archive));
-
-    internal static int Plan(string root, AffectedSelection selection, TextWriter output,
-        Func<Action<string>, IEnumerable<string>> compareArchive,
-        Func<RawChangeSet, string?, (RepositorySnapshot Current, RepositorySnapshot? Baseline)> readSnapshots,
-        Func<RepositorySnapshot, PublishedLeanProject.Inputs?>? readLean = null,
-        Func<string, IReadOnlyList<string>, ReadOnlyMemory<byte>, bool>? decide = null)
+    internal static int Plan(string root, string manifest, TextWriter output, string? baseRevision = null)
     {
+        var selection = RetiredToolsInventory.AffectedPaths(manifest, baseRevision is not null);
         string? archive = null;
-        var changes = selection.SemanticChanges(() => compareArchive(digest => archive = digest));
-        var (snapshot, baseline) = readSnapshots(changes, archive);
-        var plan = CreatePlan(root, snapshot, changes, archive, selection.Explicit, baseline, readLean, decide);
+        var changes = selection.SemanticChanges(() => ToolsRelease.PlannerChanges(root, baseRevision!,
+            (digest, hasCurrentTools) => RetiredToolsInventory.Read(root, digest, hasCurrentTools),
+            digest => archive = digest).Select(change => change.Path));
+        var (snapshot, baseline) = ReadSnapshots(root, baseRevision, changes, archive);
+        var plan = CreatePlan(root, snapshot, changes, archive, selection.Explicit, baseline);
         output.WriteLine(JsonSerializer.Serialize(plan, JsonSerializerOptions.Web));
         return 0;
     }
@@ -67,18 +59,15 @@ internal static class PullRequestLeanChecks
             SnapshotDecodeOutcome.InfrastructureFailure failure => throw new InvalidDataException(failure.Message),
         };
 
-    internal static PullRequestLeanPlan CreatePlan(string root, RepositorySnapshot snapshot, RawChangeSet changes,
-        string? archive = null, ImmutableArray<string> explicitPaths = default, RepositorySnapshot? baseline = null,
-        Func<RepositorySnapshot, PublishedLeanProject.Inputs?>? readLean = null,
-        Func<string, IReadOnlyList<string>, ReadOnlyMemory<byte>, bool>? decide = null)
+    private static PullRequestLeanPlan CreatePlan(string root, RepositorySnapshot snapshot, RawChangeSet changes,
+        string? archive, ImmutableArray<string> explicitPaths, RepositorySnapshot? baseline)
     {
         ImmutableArray<string> paths = [.. changes.Paths.Select(path => path.Value)];
         var scribePaths = paths.Concat(RetiredToolsInventory.PairedDefinitions(snapshot, paths));
-        readLean ??= static current => PublishedLeanProject.Read(current,
+        var lean = PublishedLeanProject.Read(snapshot,
             Environment.GetEnvironmentVariable(PublishedLeanProject.EnvironmentKey));
-        var lean = readLean(snapshot);
         // Only synthetic import seeds may be equivalent. Projection keeps the entire change set.
-        var retained = RetiredToolsInventory.UnchangedModules(root, archive, snapshot, lean, changes, explicitPaths, decide);
+        var retained = RetiredToolsInventory.UnchangedModules(root, archive, snapshot, lean, changes, explicitPaths);
         // Classify deleted paths too. Owners may be absent from the change list.
         var owners = paths.Select(path => FrozenStatePath.TryToModulePath(path, out var owner)
             ? owner.Value : null).OfType<string>();

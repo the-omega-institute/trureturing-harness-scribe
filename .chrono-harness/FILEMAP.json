@@ -499,7 +499,7 @@
       "edges": []
     },
     {
-      "path": ".github/workflows/verify-resource-manifest.yml",
+      "path": ".github/workflows/verify-planner.yml",
       "owner": "host",
       "surface": "product",
       "cost": "unmeasured",
@@ -574,20 +574,6 @@
       }
     },
     {
-      "path": "actions/admit-truth-publication/action.yml",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "actions/setup-truth-export/action.yml",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "bin/trureturing-scribe",
       "owner": "host",
       "surface": "product",
@@ -616,13 +602,6 @@
         "role": "data",
         "roots": []
       }
-    },
-    {
-      "path": "tests/truth_publication.py",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
     },
     {
       "path": "tools/Architecture/BannedSymbols.Determinism.txt",
@@ -1605,13 +1584,6 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Scribe/Emission/FileMapEmitter.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Scribe/Emission/PullRequestLeanChecks.cs",
       "owner": "scribe",
       "surface": "product",
@@ -1655,13 +1627,6 @@
     },
     {
       "path": "tools/StrataLint.Scribe/Emission/ScribeLeanInputs.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/FileMap/FileMapProjectionWriter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -1731,13 +1696,6 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Scribe/Projection/TruthDagProjection.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Scribe/Reporting/DescribeReport.cs",
       "owner": "scribe",
       "surface": "product",
@@ -1752,27 +1710,6 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Scribe/Resources/IncrementalScribeResources.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Resources/ScribeReleaseCommands.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Resources/ScribeResourceBundle.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Scribe/Resources/ScribeResourceCodec.cs",
       "owner": "scribe",
       "surface": "product",
@@ -1780,35 +1717,7 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Scribe/Resources/ScribeResourceCommands.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Scribe/Resources/ScribeResourceDescribeCodec.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Resources/ScribeResourcePack.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Resources/ScribeResourcePackManifestCodec.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Resources/ScribeResourceScriptPacker.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -1955,63 +1864,7 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Scribe/Writers/QuestPdfWriter.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Writers/SnapshotContentDigest.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Writers/TruthExportProjection.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Writers/TruthGraphModelBuilder.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Scribe/packages.lock.json",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/TruthReleaseBundleWriter.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/TruthReleaseManifest.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/TruthReleaseManifestJsonWriter.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/Release/TruthReleasePublication.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -2046,49 +1899,7 @@
       "edges": []
     },
     {
-      "path": "tools/Trureturing.Truth/TruthExport/TruthExportJson.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/TruthExport/TruthExportSchema.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/Trureturing.Truth/TruthExport/TruthExportValidation.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/TruthGraph/SourceSnapshot.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/TruthGraph/TruthGraphJson.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/TruthGraph/TruthGraphSchema.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/Trureturing.Truth/TruthGraph/TruthGraphSnapshotIdentity.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -2119,55 +1930,6 @@
           "to": "file:.github/workflows/scribe.yml"
         }
       ]
-    },
-    {
-      "path": "tools/truth-export/Cargo.lock",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/truth-export/Cargo.toml",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/truth-export/src/canonical.rs",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/truth-export/src/main.rs",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/truth-export/src/markers.rs",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/truth-export/src/relaxed-json-bmp.bin",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "verification/NativeArtifactManifest.cs",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
     },
     {
       "path": "verification/affected.rs",
@@ -2278,13 +2040,6 @@
       ]
     },
     {
-      "path": "verification/publication.rs",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "verification/release_paths.rs",
       "owner": "scribe",
       "surface": "product",
@@ -2295,13 +2050,6 @@
           "to": "file:verification/tools-release-members.rs"
         }
       ]
-    },
-    {
-      "path": "verification/resource-manifest.rs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
     },
     {
       "path": "verification/tools-release-members.rs",
@@ -2323,7 +2071,7 @@
         },
         {
           "kind": "runtime-input",
-          "to": "file:.github/workflows/verify-resource-manifest.yml"
+          "to": "file:.github/workflows/verify-planner.yml"
         }
       ]
     },

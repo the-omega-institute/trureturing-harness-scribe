@@ -1,4 +1,4 @@
-//! Installed Lean producer identity. The archive records the original producer,
+//! Installed Lean and Scribe producer identities. The archive records the original producer,
 //! even when a different repository distributes the runtime.
 use crate::bytes::same;
 #[cfg(verus_keep_ghost)]
@@ -75,6 +75,66 @@ fn revision_id(revision: &[u8]) -> bool {
     true
 }
 
+// A backfill runs this planner against a producer snapshot. Only the two
+// registered manifests can pair different producer and planner inputs.
+macro_rules! pin {
+    (HOST) => {
+        "e705a60c44d079a5f1a6820634872d9d1145d043bc50b163352b9e7e1bfef416"
+    };
+    (BACKFILL) => {
+        "9eeabc582e4a03fdcb009b3a9795635b335d1e2c42bfe4c2105b39700a18fcf1"
+    };
+    (PROJECT) => {
+        "tools/StrataLint.Scribe/StrataLint.Scribe.csproj"
+    };
+    (LOCK) => {
+        "tools/StrataLint.Scribe/packages.lock.json"
+    };
+    (PRODUCER_PROJECT) => {
+        "aca159741d312312bd0d7ec58308b8e0a010666769c9091861bf645d79ef9600"
+    };
+    (PRODUCER_LOCK) => {
+        "c9554a0f0325a8ca72b00849b0a9244317d0844b2ac9891434af710634653a04"
+    };
+    (BACKFILL_LOCK) => {
+        "64a670f3a9fdcf1387a668a168bea56fe18b9812cb68319dc077fd8c8bf0d2c0"
+    };
+    (READER_PROJECT) => {
+        "e459a0609bc34d745b212536746111a89d26563a66cc33b5990c829c65e5c700"
+    };
+    (READER_LOCK) => {
+        "cf201b08fcc56bf636494269052c6d037af4cb79fa8e194a61500bfade1ef1c1"
+    };
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
+    ok == (registered@ == embedded@ ||
+        ((manifest@ == pin!(HOST).spec_bytes() || manifest@ == pin!(BACKFILL).spec_bytes())
+            && path@ == pin!(PROJECT).spec_bytes()
+            && registered@ == pin!(PRODUCER_PROJECT).spec_bytes() && embedded@ == pin!(READER_PROJECT).spec_bytes()) ||
+        (path@ == pin!(LOCK).spec_bytes() && embedded@ == pin!(READER_LOCK).spec_bytes()
+            && ((manifest@ == pin!(HOST).spec_bytes() && registered@ == pin!(PRODUCER_LOCK).spec_bytes())
+             || (manifest@ == pin!(BACKFILL).spec_bytes() && registered@ == pin!(BACKFILL_LOCK).spec_bytes())))),
+))]
+fn scribe_input(manifest: &[u8], path: &[u8], registered: &[u8], embedded: &[u8]) -> bool {
+    if same(registered, embedded) {
+        return true;
+    }
+    let host = same(manifest, pin!(HOST).as_bytes());
+    let backfill = same(manifest, pin!(BACKFILL).as_bytes());
+    if !host && !backfill {
+        return false;
+    }
+    let project = same(path, pin!(PROJECT).as_bytes())
+        && same(registered, pin!(PRODUCER_PROJECT).as_bytes())
+        && same(embedded, pin!(READER_PROJECT).as_bytes());
+    let lock = same(path, pin!(LOCK).as_bytes())
+        && same(embedded, pin!(READER_LOCK).as_bytes())
+        && ((host && same(registered, pin!(PRODUCER_LOCK).as_bytes()))
+            || (backfill && same(registered, pin!(BACKFILL_LOCK).as_bytes())));
+    project || lock
+}
+
 enum Observation<'a> {
     Digest(&'a [u8], &'a [u8]),
     Origin(&'a [u8], Vec<u16>, &'a [u8], &'a [u8]),
@@ -126,6 +186,14 @@ fn field<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], &'static str> {
 pub(crate) fn check(mode: &str, mut input: &[u8]) -> Result<bool, &'static str> {
     let first = field(&mut input)?;
     let second = field(&mut input)?;
+    if mode == "scribe-input" {
+        let registered = field(&mut input)?;
+        let embedded = field(&mut input)?;
+        if !input.is_empty() {
+            return Err("trailing Scribe identity bytes");
+        }
+        return Ok(scribe_input(first, second, registered, embedded));
+    }
     let observation = match mode {
         "lean-digest" => Observation::Digest(first, second),
         "lean-origin" => {
@@ -162,6 +230,53 @@ mod tests {
             body.extend(value.as_bytes());
         }
         body
+    }
+
+    #[test]
+    fn planner_replays_only_the_registered_project_and_lock_pairs() {
+        let read = |fields: &[&str]| check("scribe-input", &request(fields)).unwrap();
+        assert!(read(&[
+            "new",
+            pin!(PROJECT),
+            pin!(READER_PROJECT),
+            pin!(READER_PROJECT)
+        ]));
+        assert!(read(&[pin!(HOST), "katex", DIGEST, DIGEST]));
+        for (manifest, lock, other) in [
+            (pin!(HOST), pin!(PRODUCER_LOCK), pin!(BACKFILL_LOCK)),
+            (pin!(BACKFILL), pin!(BACKFILL_LOCK), pin!(PRODUCER_LOCK)),
+        ] {
+            assert!(read(&[manifest, pin!(LOCK), lock, pin!(READER_LOCK)]));
+            assert!(read(&[
+                manifest,
+                pin!(PROJECT),
+                pin!(PRODUCER_PROJECT),
+                pin!(READER_PROJECT)
+            ]));
+            assert!(!read(&[manifest, pin!(LOCK), other, pin!(READER_LOCK)]));
+            for (path, old, actual) in [
+                (pin!(PROJECT), pin!(PRODUCER_PROJECT), pin!(READER_PROJECT)),
+                (pin!(LOCK), lock, pin!(READER_LOCK)),
+            ] {
+                for index in 0..4 {
+                    let mut fields = [manifest, path, old, actual];
+                    fields[index] = DIGEST;
+                    assert!(!read(&fields));
+                    fields[index] = "";
+                    assert!(!read(&fields));
+                }
+                assert!(!read(&[manifest, path, actual, old]));
+                assert!(!read(&[manifest, "katex", old, actual]));
+            }
+        }
+        let frame = request(&[
+            pin!(HOST),
+            pin!(PROJECT),
+            pin!(PRODUCER_PROJECT),
+            pin!(READER_PROJECT),
+        ]);
+        assert!(check("scribe-input", &frame[..frame.len() - 1]).is_err());
+        assert!(check("scribe-input", &[frame.as_slice(), &[0]].concat()).is_err());
     }
 
     #[test]
