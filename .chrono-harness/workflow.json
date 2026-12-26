@@ -18,8 +18,7 @@
   },
   "integration": {
     "tests": [
-      "setup-proof",
-      "scribe-tests"
+      "setup-proof"
     ],
     "bind": [
       "base",

@@ -11,7 +11,7 @@ inputs:
     description: Producer commit pinned by the workflow
     required: true
   record-sha256:
-    description: SHA-256 of the publication record returned by the offline verifier
+    description: SHA-256 of the publication record bound to the build or attested archive
     required: true
 runs:
   using: composite

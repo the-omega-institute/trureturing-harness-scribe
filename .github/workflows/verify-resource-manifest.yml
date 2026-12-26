@@ -21,3 +21,24 @@ jobs:
           "$RUNNER_TEMP/verus-x86-linux/verus" --no-cheating --no-external-by-default --edition=2021 --crate-name tools_release_members verification/tools-release-members.rs -o "$RUNNER_TEMP/verified-tools-release-members"
           rustup run 1.95.0 rustc --edition=2021 --test verification/tools-release-members.rs -o "$RUNNER_TEMP/tools-release-members-tests"
           "$RUNNER_TEMP/tools-release-members-tests"
+          rustup run 1.95.0 rustc --edition=2021 verification/publication.rs -o "$RUNNER_TEMP/truth-admit"
+          python3 -I -B tests/truth_publication.py "$RUNNER_TEMP/truth-admit"
+          rustup run 1.95.0 cargo build --target-dir "$RUNNER_TEMP/target" --release --locked --manifest-path tools/truth-export/Cargo.toml
+      - name: Check the native exporter against a scoped Report
+        shell: bash
+        run: |
+          set -euo pipefail
+          exporter="$RUNNER_TEMP/target/release/trureturing-truth-export"
+          cd "$(mktemp -d)"
+          mkdir state
+          printf '%s\n' '{"truth":{"nodes":[{"repo_path":"A.lean","state":"closed"}],"edges":[]}}' > graph.json
+          source=$(printf '1%.0s' {1..40})
+          tree=$(printf '2%.0s' {1..40})
+          status=0
+          "$exporter" state graph.json - "$source" "$tree" export.json <<< '{"modules":[]}' || status=$?
+          test "$status" = 2
+          test ! -e export.json
+          "$exporter" state graph.json - "$source" "$tree" export.json <<< '{"modules":[{"source_path":"A.lean","declarations":[]}]}'
+          jq -e --arg source "$source" --arg tree "$tree" '
+            .source_commit == $source and .source_tree == $tree and (.nodes | length == 1)
+          ' export.json

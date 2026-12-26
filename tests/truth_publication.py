@@ -1,17 +1,10 @@
-"""Replay a verified publication record against the distributed Rust command."""
-import hashlib
-import json
-from pathlib import Path
+"""Exercise the production admission CLI with independent workflow inputs."""
 import subprocess
 import sys
 
-binary, record_path = sys.argv[1:]
-record_bytes = Path(record_path).read_bytes()
-record = json.loads(record_bytes)
-record_hash = hashlib.sha256(record_bytes).hexdigest()
+binary, = sys.argv[1:]
 repo = "the-omega-institute/trureturing"
-source = record["source_commit"]
-producer = record["producer_commit"]
+source, producer, record_hash = "1" * 40, "2" * 40, "3" * 64
 fields = [repo, "refs/heads/dev", "true", "workflow_run", repo, "success",
           source, producer, record_hash, source, producer, record_hash]
 cases = [
@@ -35,4 +28,4 @@ for name, changes, expected in cases:
     result = subprocess.run([binary, *args], capture_output=True, text=True)
     if result.returncode != expected:
         raise SystemExit(f"{name}: expected {expected}, received {result.returncode}: {result.stderr}")
-print(f"{len(cases)} publication cases passed; record SHA-256 {record_hash}")
+print(f"{len(cases)} publication cases passed")
