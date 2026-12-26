@@ -2324,6 +2324,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Emission/ScopedReportInput.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Emission/ScribeCli.cs",
       "owner": "scribe",
       "surface": "product",
@@ -5955,6 +5967,18 @@
     },
     {
       "path": "verification/resource-manifest.rs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
+      "path": "verification/scoped_report.rs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",

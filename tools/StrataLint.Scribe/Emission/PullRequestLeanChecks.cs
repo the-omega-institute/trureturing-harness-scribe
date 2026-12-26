@@ -187,25 +187,16 @@ internal static class PullRequestLeanChecks
         RepositoryRules.Sorry(report).AddRange(RepositoryRules.Axioms(report));
 
     internal static int Check(string root, string? artifact, ImmutableArray<string> targets,
-        ImmutableArray<string> paths, TextWriter output, TextWriter error)
+        ImmutableArray<string> paths, TextWriter output, TextWriter error, ScopedReportInput.Decide? reportInput = null)
     {
-        if (targets.IsEmpty)
-        {
-            if (artifact is not null)
-                throw new InvalidDataException("omit --report when the Lean target manifest is empty");
-            var selection = ScribeDefinitionSelector.Select(root, paths);
-            if (!selection.IsSuccess)
-                throw new InvalidDataException(selection.Failure);
-            if (!selection.Paths.IsEmpty)
-                throw new InvalidDataException("selected Scribe definitions require Lean targets");
+        var route = ScopedReportInput.Resolve((uint)targets.Length, artifact is not null,
+            () => ScribeDefinitionSelector.Select(root, paths), reportInput);
+        if (route == ScopedReportInput.Route.CheckEmpty)
             return ScribeContentChecks.Run(root, paths, LeanAxiomReport.CreateScoped(new Dictionary<string, LeanFileReport>()), true, output, error);
-        }
-        if (artifact is null)
-            throw new InvalidDataException("nonempty Lean targets require --report");
 
         var snapshot = Sources(root);
         var scope = LeanReportScope.Create(snapshot, targets.Select(RepoPath.CreateKnown));
-        var report = RawLeanReportArtifact.ReadFileForScope(artifact, scope, validateMaterials: true);
+        var report = RawLeanReportArtifact.ReadFileForScope(artifact!, scope, validateMaterials: true);
         var lean = LeanClosureValidator.Validate(scope.SourceSnapshot, report) switch
         {
             LeanValidationOutcome.Accepted accepted => accepted.Capability,

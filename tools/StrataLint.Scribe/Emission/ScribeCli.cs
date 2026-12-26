@@ -61,7 +61,8 @@ public static class ScribeCli
         TextReader? input,
         Func<ProcessStartInfo, SelectedEmission.Child>? startChild = null,
         Action<DirectoryInfo>? deleteScratch = null,
-        CancellationToken captureCancellation = default)
+        CancellationToken captureCancellation = default,
+        ScopedReportInput.Decide? reportInput = null)
     {
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
@@ -146,11 +147,11 @@ public static class ScribeCli
                 "--paths-from", var changedPaths] && !string.IsNullOrWhiteSpace(artifact)
                 && !string.IsNullOrWhiteSpace(targets) && !string.IsNullOrWhiteSpace(changedPaths))
                 return PullRequestLeanChecks.Check(FindRepositoryRoot(workingDirectory), artifact,
-                    ReadPaths(targets, input), ReadPaths(changedPaths, input), output, error);
+                    ReadPaths(targets, input), ReadPaths(changedPaths, input), output, error, reportInput);
             if (arguments is ["content-check", "--scoped", "--targets-from", var emptyTargets,
                 "--paths-from", var paths] && !string.IsNullOrWhiteSpace(emptyTargets) && !string.IsNullOrWhiteSpace(paths))
                 return PullRequestLeanChecks.Check(FindRepositoryRoot(workingDirectory), null,
-                    ReadPaths(emptyTargets, input), ReadPaths(paths, input), output, error);
+                    ReadPaths(emptyTargets, input), ReadPaths(paths, input), output, error, reportInput);
         }
         catch (SelectedEmission.UnsettledChildException exception)
         {
