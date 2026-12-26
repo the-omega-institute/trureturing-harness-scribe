@@ -3526,7 +3526,24 @@
       "owner": "host",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": []
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:verification/tools-release-members.rs"
+        }
+      ]
+    },
+    {
+      "path": "verification/lean_project.rs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:verification/tools-release-members.rs"
+        }
+      ]
     },
     {
       "path": "verification/publication.rs",
@@ -3553,6 +3570,10 @@
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:tools/StrataLint.Scribe/Emission/RetiredToolsInventory.cs"
+        },
         {
           "kind": "runtime-input",
           "to": "file:.github/workflows/scribe.yml"

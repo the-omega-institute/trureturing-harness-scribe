@@ -74,8 +74,34 @@ internal static class PublishedLeanProject
         AllowDuplicateProperties = false,
     };
 
-    internal static Inputs? Read(RepositorySnapshot snapshot, string? runtime)
+    internal delegate (int ExitCode, byte[] StandardOutput, byte[] StandardError)? RunVerifier(string operation, byte[] request);
+
+    internal static Inputs? Read(RepositorySnapshot snapshot, string? runtime) =>
+        Read(snapshot, runtime, RetiredToolsInventory.VerifyIdentity);
+
+    internal static Inputs? Read(RepositorySnapshot snapshot, string? runtime, RunVerifier run)
     {
+        // Null and empty both fail each field's contract. Framing also preserves
+        // embedded NULs and long SDK names that cannot travel in arguments.
+        void RequireIdentity(string operation, string rejection, params string?[] fields)
+        {
+            using var request = new MemoryStream();
+            using (var writer = new BinaryWriter(request, Encoding.UTF8, leaveOpen: true))
+            {
+                foreach (var field in fields)
+                {
+                    var bytes = Encoding.UTF8.GetBytes(field ?? "");
+                    writer.Write(bytes.Length);
+                    writer.Write(bytes);
+                }
+            }
+            var result = run(operation, request.ToArray());
+            if (result is not { StandardOutput.Length: 0, StandardError.Length: 0, ExitCode: 0 or 1 })
+                throw new InvalidDataException($"{ManifestPath}: Lean project identity verifier unavailable or failed");
+            if (result.Value.ExitCode == 1)
+                throw new InvalidDataException($"{ManifestPath}: {rejection}");
+        }
+
         var hasSources = snapshot.TryGetFile(SourcesManifest, out var sourceEntry);
         var dependencies = Dependencies.Where(project => snapshot.TryGetFile(project.Manifest, out _)).ToArray();
         var builds = BuildProjects.Where(project => snapshot.TryGetFile(project.Manifest, out _)).ToArray();
@@ -114,16 +140,14 @@ internal static class PublishedLeanProject
             if (!binding.AssemblySha256.TryGetValue(platform, out var expected))
                 throw new InvalidDataException($"{ManifestPath}: no managed assembly checksum for {platform}");
             var record = File.ReadAllBytes(Path.Combine(runtime, "provenance.json"));
-            if (Convert.ToHexStringLower(SHA256.HashData(record)) != binding.ProvenanceSha256)
-                throw new InvalidDataException($"{ManifestPath}: Lean project provenance checksum does not match");
+            RequireIdentity("lean-digest", "Lean project provenance checksum does not match",
+                binding.ProvenanceSha256, Convert.ToHexStringLower(SHA256.HashData(record)));
             var origin = JsonSerializer.Deserialize<Provenance>(record, Options);
-            if (origin?.ManagedProject != ProjectPath || string.IsNullOrWhiteSpace(origin.DotnetSdk)
-                || origin.Source != "https://github.com/the-omega-institute/trureturing-tools.git"
-                || origin.Revision is not { Length: 40 } || !origin.Revision.All(char.IsAsciiHexDigitLower))
-                throw new InvalidDataException($"{ManifestPath}: published runtime does not identify the required Lean project");
+            RequireIdentity("lean-origin", "published runtime does not identify the required Lean project",
+                origin?.ManagedProject, origin?.DotnetSdk, origin?.Source, origin?.Revision);
             using var binary = File.OpenRead(Path.Combine(runtime, "managed", "StrataLint.Lean.dll"));
             using var lean = VerifyAssembly(binary, "StrataLint.Lean", "Lean", expected, ManifestPath, platform);
-            var inputs = new HashSet<string>(StringComparer.Ordinal) { origin.ManagedProject };
+            var inputs = new HashSet<string>(StringComparer.Ordinal) { ProjectPath };
             if (hasSelector)
             {
                 var selectorBinding = JsonSerializer.Deserialize<SelectorBinding>(selectorEntry!.Text, Options);

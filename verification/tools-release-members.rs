@@ -3,6 +3,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+mod bytes;
+mod lean_project;
+
 type Digest = (u128, u128);
 
 // Both archives contain the same 143 planning paths, modes and hashes
@@ -130,6 +133,14 @@ fn run() -> Result<bool, String> {
     use std::io::{self, Write};
 
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if matches!(args.as_slice(), [name] if name == "lean-origin" || name == "lean-digest") {
+        use std::io::Read;
+        let mut input = Vec::new();
+        io::stdin()
+            .read_to_end(&mut input)
+            .map_err(|e| e.to_string())?;
+        return Ok(lean_project::check(&args[0], &input)?);
+    }
     if let [mode, base, registration, coverage, count] = args.as_slice() {
         if mode != "unchanged" {
             return Err("invalid inventory operation".into());

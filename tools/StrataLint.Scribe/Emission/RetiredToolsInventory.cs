@@ -40,7 +40,14 @@ internal static class RetiredToolsInventory
             ? files : null;
     }
 
-    private static ProcessOutput? Run(string root, IReadOnlyList<string> arguments)
+    internal static (int ExitCode, byte[] StandardOutput, byte[] StandardError)? VerifyIdentity(string operation, byte[] request)
+    {
+        var result = Run(AppContext.BaseDirectory, [operation], request);
+        return result is null ? null : (result.ExitCode, result.StandardOutput, result.StandardError);
+    }
+
+    private static ProcessOutput? Run(string root, IReadOnlyList<string> arguments,
+        ReadOnlyMemory<byte> standardInput = default)
     {
         var platform = (OperatingSystem.IsLinux(), OperatingSystem.IsMacOS(), RuntimeInformation.ProcessArchitecture) switch
         {
@@ -55,11 +62,12 @@ internal static class RetiredToolsInventory
         try
         {
             return BoundedProcessRunner.Run(executable, arguments,
-                root, TimeSpan.FromSeconds(15), 4 * 1024 * 1024);
+                root, TimeSpan.FromSeconds(15), 4 * 1024 * 1024, standardInput);
         }
         catch (Exception exception) when (exception is Win32Exception or TimeoutException)
         {
-            throw new InvalidDataException($"tools release inventory failed: {exception.Message}", exception);
+            var operation = standardInput.IsEmpty ? "tools release inventory" : "Lean project identity verifier";
+            throw new InvalidDataException($"{operation} failed: {exception.Message}", exception);
         }
     }
 
