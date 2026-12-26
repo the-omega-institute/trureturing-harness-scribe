@@ -1507,13 +1507,6 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Scribe/AssemblyInfo.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Scribe/Ast/DefinitionDsl.cs",
       "owner": "scribe",
       "surface": "product",
@@ -1662,20 +1655,6 @@
     },
     {
       "path": "tools/StrataLint.Scribe/Emission/ScribeLeanInputs.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Emission/ScribeScriptVerifyCommands.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Scribe/Emission/SelectedEmission.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -2142,13 +2121,6 @@
       ]
     },
     {
-      "path": "tools/scripts/scribe.sh",
-      "owner": "host",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/truth-export/Cargo.lock",
       "owner": "host",
       "surface": "product",
@@ -2223,6 +2195,18 @@
     },
     {
       "path": "verification/closure.rs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:verification/tools-release-members.rs"
+        }
+      ]
+    },
+    {
+      "path": "verification/definitions.rs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",

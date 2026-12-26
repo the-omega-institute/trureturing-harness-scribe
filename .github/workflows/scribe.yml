@@ -69,9 +69,11 @@ jobs:
             printf '%s\n' "$diagnostic" | cmp - diagnostics
             cat diagnostics
           }
-          printf 'README.md\0' | expect_refusal 'Scribe Lean input scope is empty.' --paths-from -
+          printf 'README.md\0' > paths
+          expect_refusal 'Scribe Lean input scope is empty.' --paths-from paths
           expect_refusal "Could not find file '$consumer/missing'." --paths-from missing
-          printf ' \tMeta/tools-release.json  \0\0' | expect_refusal 'a tools release change requires a base commit' --affected --paths-from -
+          printf ' \tMeta/tools-release.json  \0\0' > changes
+          expect_refusal 'a tools release change requires a base commit' --affected --paths-from changes
   planner-helpers:
     if: github.event_name == 'workflow_dispatch'
     strategy:

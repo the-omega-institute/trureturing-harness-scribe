@@ -27,61 +27,49 @@ internal static class ScribeDefinitionSelector
     {
         ArgumentNullException.ThrowIfNull(readFile);
         ArgumentNullException.ThrowIfNull(changedPaths);
-        var changes = changedPaths
-            .Select(Normalize)
-            .Where(static path => path is not null)
-            .Select(static path => path!)
-            .ToImmutableHashSet(StringComparer.Ordinal);
-        var selected = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var change in changes)
+        try
         {
-            if (change.EndsWith(".scribe.cs", StringComparison.Ordinal)
-                && change.StartsWith("Blueprint/", StringComparison.Ordinal)
-                && readFile(change) is not null)
+            var files = new List<(string Path, bool Exists)>();
+            foreach (var request in RetiredToolsInventory.DefinitionRequests("changes", changedPaths.ToArray()))
             {
-                selected.Add(change);
+                if (request.Kind == 0) continue;
+                var bytes = readFile(request.Path);
+                if (request.Kind == 1)
+                    files.Add((request.Path, bytes is not null));
+                else if (ReadProjection(bytes, request.Path, readFile, files) is { } failure)
+                    return new([], failure);
             }
-
-            if (change.StartsWith("D5/", StringComparison.Ordinal)
-                && change.EndsWith(".lean", StringComparison.Ordinal))
-            {
-                AddIfPresent(readFile, selected, "Blueprint/" + change[..^5] + ".scribe.cs");
-            }
-
-            if (change.StartsWith("Golden/Projection/", StringComparison.Ordinal)
-                && change.EndsWith(".json", StringComparison.Ordinal))
-            {
-                var projectionFailure = AddProjectionRecords(readFile, selected, change);
-                if (projectionFailure is not null)
-                    return new([], projectionFailure);
-            }
+            return new(RetiredToolsInventory.PresentDefinitions(files), null);
         }
-
-        return new(selected.Order(StringComparer.Ordinal).ToImmutableArray(), null);
+        catch (Exception exception) when (exception is InvalidDataException or System.Text.DecoderFallbackException)
+        {
+            return new([], exception.Message);
+        }
     }
 
-    private static string? AddProjectionRecords(
-        Func<string, byte[]?> readFile, ISet<string> selected, string relativePath)
+    private static string? ReadProjection(byte[]? bytes, string relativePath, Func<string, byte[]?> readFile,
+        List<(string Path, bool Exists)> files)
     {
-        if (readFile(relativePath) is not { } bytes)
-            return $"projection manifest is missing: {relativePath}";
+        if (bytes is null) return $"projection manifest is missing: {relativePath}";
         try
         {
             using var json = JsonDocument.Parse(bytes);
-            if (!json.RootElement.TryGetProperty("declarations", out var declarations)
+            if (json.RootElement.ValueKind != JsonValueKind.Object
+                || !json.RootElement.TryGetProperty("declarations", out var declarations)
                 || declarations.ValueKind != JsonValueKind.Array)
                 return $"projection manifest has no declarations array: {relativePath}";
-            foreach (var declaration in declarations.EnumerateArray())
+            var sources = declarations.EnumerateArray().Select(static declaration =>
+                declaration.ValueKind == JsonValueKind.Object
+                && declaration.TryGetProperty("source_path", out var path)
+                && path.ValueKind == JsonValueKind.String ? path.GetString() : null).ToArray();
+            var records = RetiredToolsInventory.DefinitionRequests("projection",
+                sources.Select(source => source ?? "").ToArray());
+            for (int i = 0; i < records.Length; ++i)
             {
-                if (!declaration.TryGetProperty("source_path", out var source)
-                    || source.ValueKind != JsonValueKind.String)
-                    return $"projection record has no source_path: {relativePath}";
-                var lean = source.GetString()?.Replace('\\', '/');
-                if (lean is null || !lean.StartsWith("D5/", StringComparison.Ordinal)
-                    || !lean.EndsWith(".lean", StringComparison.Ordinal))
-                    return $"projection record has invalid source_path: {relativePath}";
-                AddIfPresent(readFile, selected, "Blueprint/" + lean[..^5] + ".scribe.cs");
+                if (records[i].Kind == 0)
+                    return sources[i] is null ? $"projection record has no source_path: {relativePath}"
+                        : $"projection record has invalid source_path: {relativePath}";
+                files.Add((records[i].Path, readFile(records[i].Path) is not null));
             }
             return null;
         }
@@ -91,19 +79,6 @@ internal static class ScribeDefinitionSelector
         }
     }
 
-    private static void AddIfPresent(Func<string, byte[]?> readFile, ISet<string> selected, string path)
-    {
-        if (readFile(path) is not null)
-            selected.Add(path);
-    }
-
     private static string FullPath(string root, string path) =>
         Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar));
-
-    private static string? Normalize(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return null;
-        var path = value.Replace('\\', '/').Trim();
-        return path.StartsWith("./", StringComparison.Ordinal) ? path[2..] : path;
-    }
 }

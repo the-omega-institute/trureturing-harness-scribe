@@ -4,41 +4,16 @@ namespace StrataLint.Scribe;
 
 public static class ScribeEmitter
 {
-    private sealed record ScribeEmissionRun(
-        int ExitCode,
-        VerifiedScribeEmissions? Verification);
-
-
-    internal static int EmitPaths(
+    internal static int CheckPaths(
         string repositoryRoot,
         IEnumerable<string> changedPaths,
-        bool check,
         TextWriter output,
         TextWriter error,
-        LeanAxiomReport leanReport,
-        bool validateRepository = false,
-        FrozenStateCatalog? frozenState = null,
-        FrozenStatementIndex? frozenStatements = null)
-    {
-        ArgumentNullException.ThrowIfNull(leanReport);
-        return EmitPaths(repositoryRoot, changedPaths, check, output, error, () => leanReport,
-            validateRepository, frozenState, frozenStatements);
-    }
-
-    internal static int EmitPaths(
-        string repositoryRoot,
-        IEnumerable<string> changedPaths,
-        bool check,
-        TextWriter output,
-        TextWriter error,
-        Func<LeanAxiomReport> loadLeanReport,
-        bool validateRepository = false,
-        FrozenStateCatalog? frozenState = null,
-        FrozenStatementIndex? frozenStatements = null)
+        LeanAxiomReport leanReport)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
         ArgumentNullException.ThrowIfNull(changedPaths);
-        ArgumentNullException.ThrowIfNull(loadLeanReport);
+        ArgumentNullException.ThrowIfNull(leanReport);
         var changes = changedPaths.ToArray();
         var selection = ScribeDefinitionSelector.Select(repositoryRoot, changes);
         if (!selection.IsSuccess)
@@ -60,7 +35,6 @@ public static class ScribeEmitter
             return 0;
         }
 
-        var leanReport = loadLeanReport();
         return StatementProjectionFixtureLoader.WithFreshRepositoryRoot(repositoryRoot, () =>
         {
             var results = ScribeScriptHost.ExecuteBatch(repositoryRoot, selection.Paths);
@@ -80,45 +54,8 @@ public static class ScribeEmitter
                     expectedGid: result.Definition!.Document.Header.Gid.Value,
                     expectedSourcePath: result.RelativePath))
                 .ToArray();
-            return Run(
-                repositoryRoot,
-                check,
-                output,
-                error,
-                _ => leanReport,
-                validateRepository,
-                frozenState: frozenState, frozenStatements: frozenStatements,
-                suppliedDefinitions: definitions,
-                writeAttestation: false,
-                checkFreshness: check,
-                graphRepositoryRoot: repositoryRoot,
-                validateDocumentGraph: false,
-                validateSourceBijection: false).ExitCode;
+            return Run(repositoryRoot, output, error, leanReport, definitions);
         });
-    }
-
-    internal static int Emit(
-        string repositoryRoot,
-        bool check,
-        TextWriter output,
-        TextWriter error,
-        LeanAxiomReport leanReport,
-        IReadOnlyList<DocumentDefinition> definitions,
-        bool scoped = false, bool validateRepository = false,
-        FrozenStateCatalog? frozenState = null, FrozenStatementIndex? frozenStatements = null)
-    {
-        ArgumentNullException.ThrowIfNull(leanReport);
-        ArgumentNullException.ThrowIfNull(definitions);
-        return Run(
-            repositoryRoot,
-            check,
-            output,
-            error,
-            _ => leanReport,
-            validateRepository, suppliedDefinitions: definitions,
-            frozenState: frozenState, frozenStatements: frozenStatements,
-            writeAttestation: !scoped, graphRepositoryRoot: scoped ? repositoryRoot : null,
-            validateDocumentGraph: !scoped, validateSourceBijection: !scoped).ExitCode;
     }
 
     /// <summary>Checks rendered and tracked markdown formulas in the caller's scope.</summary>
@@ -128,32 +65,18 @@ public static class ScribeEmitter
         TextWriter error,
         LeanAxiomReport leanReport,
         MarkdownFormulaScope scope,
-        IReadOnlyList<DocumentDefinition> definitions,
-        bool scoped = false)
+        IReadOnlyList<DocumentDefinition> definitions)
     {
         ArgumentNullException.ThrowIfNull(leanReport);
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        var run = scoped && definitions.Count == 0 ? new ScribeEmissionRun(0, null) : Run(
-            repositoryRoot,
-            check: true,
-            TextWriter.Null,
-            error,
-            _ => leanReport,
-            validateRepository: false,
-            suppliedDefinitions: definitions,
-            markdownScope: scope,
-            writeAttestation: !scoped,
-            graphRepositoryRoot: scoped ? repositoryRoot : null,
-            validateDocumentGraph: !scoped,
-            validateSourceBijection: !scoped);
-        if (run.ExitCode != 0)
+        if (definitions.Count == 0) scope.Close();
+        else
         {
-            return run.ExitCode;
+            var status = Run(repositoryRoot, TextWriter.Null, error, leanReport, definitions, scope);
+            if (status != 0) return status;
         }
-
-        if (scoped && definitions.Count == 0) scope.Close();
 
         foreach (var finding in scope.Findings)
         {
@@ -166,90 +89,26 @@ public static class ScribeEmitter
         return scope.Findings.IsEmpty ? 0 : 1;
     }
 
-    internal static VerifiedScribeEmissions? Verify(string repositoryRoot, TextWriter error,
-        LeanAxiomReport report, IReadOnlyList<DocumentDefinition> definitions,
-        FrozenStateCatalog? frozenState = null, FrozenStatementIndex? frozenStatements = null, bool scoped = false) =>
-        Run(repositoryRoot, check: true, TextWriter.Null, error, _ => report,
-            validateRepository: true, suppliedDefinitions: definitions,
-            frozenState: frozenState, frozenStatements: frozenStatements,
-            writeAttestation: !scoped, graphRepositoryRoot: scoped ? repositoryRoot : null,
-            validateDocumentGraph: !scoped, validateSourceBijection: false).Verification;
-
-    private static ScribeEmissionRun Run(
+    private static int Run(
         string repositoryRoot,
-        bool check,
         TextWriter output,
         TextWriter error,
-        Func<string, LeanAxiomReport> loadLeanReport,
-        bool validateRepository,
-        IReadOnlyList<DocumentDefinition>? suppliedDefinitions = null,
-        MarkdownFormulaScope? markdownScope = null,
-        FrozenStateCatalog? frozenState = null,
-        FrozenStatementIndex? frozenStatements = null,
-        bool writeAttestation = true,
-        bool checkFreshness = false,
-        string? graphRepositoryRoot = null,
-        bool validateDocumentGraph = true,
-        bool validateSourceBijection = true)
+        LeanAxiomReport leanReport,
+        IReadOnlyList<DocumentDefinition> suppliedDefinitions,
+        MarkdownFormulaScope? markdownScope = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        ArgumentNullException.ThrowIfNull(loadLeanReport);
+        ArgumentNullException.ThrowIfNull(leanReport);
         ArgumentNullException.ThrowIfNull(suppliedDefinitions);
 
         try
         {
-            var leanReport = loadLeanReport(repositoryRoot);
-
-            var repositoryDefinitions = suppliedDefinitions;
-            if (check && validateSourceBijection)
-            {
-                var blueprintRoot = Path.Combine(repositoryRoot, "Blueprint");
-                var sourceFindings = DocumentDefinitions.CheckRepositorySourceBijection(
-                    Directory.EnumerateFiles(
-                            blueprintRoot,
-                            "*.scribe.cs",
-                            SearchOption.AllDirectories)
-                        .Select(path => Path.GetRelativePath(repositoryRoot, path)),
-                    repositoryDefinitions);
-                if (sourceFindings.Length != 0)
-                {
-                    foreach (var finding in sourceFindings)
-                    {
-                        error.WriteLine(finding);
-                    }
-
-                    return new ScribeEmissionRun(1, null);
-                }
-            }
-            var definitions = repositoryDefinitions.ToArray();
             var declarationCatalog = DeclarationCatalog.Create(leanReport);
-            definitions = definitions
+            var definitions = suppliedDefinitions
                 .Select(definition => definition.ResolveDeclarations(declarationCatalog))
                 .ToArray();
-            if (validateRepository)
-            {
-                var findings = DescribeRepositoryValidator.Validate(
-                    repositoryRoot,
-                    definitions.Select(static definition => definition.Document),
-                    leanReport,
-                    declarationCatalog: declarationCatalog,
-                    frozenState: frozenState,
-                    frozenStatements: frozenStatements,
-                    singleDocument: !validateDocumentGraph);
-                if (!findings.IsEmpty)
-                {
-                    foreach (var finding in findings)
-                    {
-                        error.WriteLine(
-                            $"describe red code={finding.Code} path={finding.Path} message={finding.Message}");
-                    }
-
-                    return new ScribeEmissionRun(1, null);
-                }
-            }
-
             var documents = definitions.Select(static definition => definition.Document).ToArray();
             var census = ReceiptFreeDocumentCatalog.Load(
                 repositoryRoot,
@@ -258,14 +117,14 @@ public static class ScribeEmitter
             var graph = DocumentGraphAssembler.Assemble(
                 documents,
                 declarationCatalog,
-                graphRepositoryRoot,
-                validateDocumentGraph);
+                repositoryRoot,
+                validateTargets: false);
             if (!graph.Findings.IsEmpty)
             {
                 foreach (var finding in graph.Findings)
                     error.WriteLine(
                         $"describe red code={finding.Code} path={finding.Path} message={finding.Message}");
-                return new ScribeEmissionRun(1, null);
+                return 1;
             }
             var wired = documents.Count(document => graph.For(document).Length > 0);
             var graphEdges = documents.SelectMany(document => graph.For(document)).ToArray();
@@ -285,12 +144,12 @@ public static class ScribeEmitter
                         declarationCatalog,
                         citations,
                         graph).AsMemory());
-                return new ScribeEmissionRun(0, null);
+                return 0;
             }
 
-            return EmitVerified(
-                repositoryRoot, check, output, error,
-                declarationCatalog, definitions, graph, writeAttestation, checkFreshness);
+            return CheckRendered(
+                repositoryRoot, output, error,
+                declarationCatalog, definitions, graph);
         }
         catch (Exception exception) when (
             exception is InvalidOperationException
@@ -300,20 +159,17 @@ public static class ScribeEmitter
                 or ArgumentException)
         {
             error.WriteLine($"emit failed: {exception.Message}");
-            return new ScribeEmissionRun(1, null);
+            return 1;
         }
     }
 
-    private static ScribeEmissionRun EmitVerified(
+    private static int CheckRendered(
         string repositoryRoot,
-        bool check,
         TextWriter output,
         TextWriter error,
         DeclarationCatalog declarationCatalog,
         IReadOnlyList<DocumentDefinition> definitions,
-        DocumentGraph graph,
-        bool writeAttestation = true,
-        bool checkFreshness = false)
+        DocumentGraph graph)
     {
         var rendered = new List<(DocumentDefinition Definition, byte[] Bytes)>();
         var attestations = new List<ScribeEmissionRecord>();
@@ -346,75 +202,23 @@ public static class ScribeEmitter
                 describeLatexRecords);
         }
 
-        var attestationBytes = ScribeEmissionAttestation.Write(attestations).ToArray();
+        ScribeEmissionAttestation.ValidateRecords(attestations.OrderBy(item => item.Gid, StringComparer.Ordinal).ToArray());
 
-        if (check && checkFreshness)
-        {
-            var mismatches = rendered
-                .Where(item => !File.Exists(Path.Combine(repositoryRoot, item.Definition.RelativePath.Value))
-                    || !File.ReadAllBytes(Path.Combine(repositoryRoot, item.Definition.RelativePath.Value))
-                        .AsSpan().SequenceEqual(item.Bytes))
-                .Select(item => item.Definition.RelativePath.Value)
-                .Order(StringComparer.Ordinal)
-                .ToArray();
-            foreach (var path in mismatches)
-                error.WriteLine($"md mismatch: {path}");
-            if (mismatches.Length != 0)
-                return new ScribeEmissionRun(1, null);
-        }
+        var mismatches = rendered
+            .Where(item => !File.Exists(Path.Combine(repositoryRoot, item.Definition.RelativePath.Value))
+                || !File.ReadAllBytes(Path.Combine(repositoryRoot, item.Definition.RelativePath.Value))
+                    .AsSpan().SequenceEqual(item.Bytes))
+            .Select(item => item.Definition.RelativePath.Value)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        foreach (var path in mismatches)
+            error.WriteLine($"md mismatch: {path}");
+        if (mismatches.Length != 0)
+            return 1;
 
-        var writes = 0;
-        if (!check)
-        {
-            foreach (var (definition, expected) in rendered)
-            {
-                var path = Path.Combine(repositoryRoot, definition.RelativePath.Value);
-                var current = File.Exists(path) ? File.ReadAllBytes(path) : [];
-                if (current.AsSpan().SequenceEqual(expected))
-                {
-                    continue;
-                }
-
-                var parent = Path.GetDirectoryName(path)
-                    ?? throw new InvalidOperationException("Blueprint path has no parent directory.");
-                Directory.CreateDirectory(parent);
-                File.WriteAllBytes(path, expected);
-                writes++;
-                output.WriteLine($"wrote: {definition.RelativePath.Value}");
-            }
-        }
-
-        if (!check && writeAttestation)
-        {
-            var attestationPath = Path.Combine(repositoryRoot, GeneratedArtifactInventory.ScribeAttestation.Path);
-            var currentAttestation = File.Exists(attestationPath)
-                ? File.ReadAllBytes(attestationPath)
-                : [];
-            if (!currentAttestation.AsSpan().SequenceEqual(attestationBytes))
-            {
-                var parent = Path.GetDirectoryName(attestationPath)
-                    ?? throw new InvalidOperationException("Scribe attestation path has no parent directory.");
-                Directory.CreateDirectory(parent);
-                File.WriteAllBytes(attestationPath, attestationBytes);
-                output.WriteLine($"wrote: {GeneratedArtifactInventory.ScribeAttestation.Path}");
-            }
-        }
-
-        if (check)
-        {
-            output.WriteLine($"verified: {definitions.Count} current blueprint render(s)");
-        }
-        else
-        {
-            output.WriteLine($"emitted: {writes} changed blueprint(s)");
-        }
-
-        return new ScribeEmissionRun(
-            0,
-            VerifiedScribeEmissions.Create(
-                attestations,
-                declarationReferences,
-                describeLatexRecords));
+        output.WriteLine($"verified: {definitions.Count} current blueprint render(s)");
+        ScribeEmissionAttestation.ValidateCapabilities(declarationReferences, describeLatexRecords);
+        return 0;
     }
 
     private static void CollectDescribeCapabilities(

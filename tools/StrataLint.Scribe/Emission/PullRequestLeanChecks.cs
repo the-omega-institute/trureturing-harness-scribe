@@ -73,16 +73,7 @@ internal static class PullRequestLeanChecks
         Func<string, IReadOnlyList<string>, ReadOnlyMemory<byte>, bool>? decide = null)
     {
         ImmutableArray<string> paths = [.. changes.Paths.Select(path => path.Value)];
-        var scribePaths = paths.ToHashSet(StringComparer.Ordinal);
-        foreach (var path in paths.Where(path => path.StartsWith("Blueprint/", StringComparison.Ordinal)))
-        {
-            var stem = path.EndsWith(".md", StringComparison.Ordinal) ? path[..^3]
-                : path.EndsWith(".scribe.cs", StringComparison.Ordinal) ? path[..^10] : null;
-            if (stem is null) continue;
-            if (snapshot.TryGetFile(stem + ".md", out _) && !snapshot.TryGetFile(stem + ".scribe.cs", out _))
-                throw new InvalidDataException("Blueprint markdown has no matching .scribe.cs source: " + stem + ".md");
-            scribePaths.Add(stem + ".scribe.cs");
-        }
+        var scribePaths = paths.Concat(RetiredToolsInventory.PairedDefinitions(snapshot, paths));
         readLean ??= static current => PublishedLeanProject.Read(current,
             Environment.GetEnvironmentVariable(PublishedLeanProject.EnvironmentKey));
         var lean = readLean(snapshot);
@@ -307,7 +298,7 @@ internal static class PullRequestLeanChecks
                 throw new InvalidDataException(selection.Failure);
             if (!selection.Paths.IsEmpty)
                 throw new InvalidDataException("selected Scribe definitions require Lean targets");
-            return ScribeContentChecks.Run(root, paths, LeanAxiomReport.CreateScoped(new Dictionary<string, LeanFileReport>()), true, output, error);
+            return ScribeContentChecks.Run(root, paths, LeanAxiomReport.CreateScoped(new Dictionary<string, LeanFileReport>()), output, error);
         }
         if (artifact is null)
             throw new InvalidDataException("nonempty Lean targets require --report");
@@ -325,7 +316,7 @@ internal static class PullRequestLeanChecks
         var findings = RepositoryRules.FrozenStates(scope.SourceSnapshot, lean, frozen).AddRange(ProofFindings(report));
         foreach (var finding in findings) error.WriteLine(finding.Path + ": " + finding.Message);
         if (!findings.IsEmpty) return 1;
-        var emitted = ScribeEmitter.EmitPaths(root, paths, true, output, error, report);
-        return emitted != 0 ? emitted : ScribeContentChecks.Run(root, paths, report, true, output, error);
+        var emitted = ScribeEmitter.CheckPaths(root, paths, output, error, report);
+        return emitted != 0 ? emitted : ScribeContentChecks.Run(root, paths, report, output, error);
     }
 }

@@ -6,6 +6,7 @@ use vstd::prelude::*;
 mod affected;
 mod bytes;
 mod closure;
+mod definitions;
 mod frozen;
 mod lean_paths;
 mod lean_project;
@@ -261,6 +262,120 @@ fn text_field<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], &'static str> {
     Ok(bytes)
 }
 
+// The host reads snapshot or filesystem entries only on request. A projection
+// supplies literal source_path values, not entries in a change manifest.
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn definition_requests(mut input: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
+    fn field(out: &mut Vec<u8>, value: &[u8]) -> Result<(), &'static str> {
+        let len = u32::try_from(value.len()).map_err(|_| "oversize definition path")?;
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(value);
+        Ok(())
+    }
+    if !matches!(mode, "pairs" | "changes" | "projection") {
+        return Err("unknown definition request");
+    }
+    let count = word(&mut input)?;
+    let mut seen = std::collections::HashSet::new();
+    let mut output = Vec::new();
+    for _ in 0..count {
+        let size = word(&mut input)?;
+        let raw = input.split_off(..size).ok_or("missing definition path")?;
+        let text = std::str::from_utf8(raw).map_err(|_| "invalid definition path")?;
+        if mode == "pairs" {
+            if let Some(md) = definitions::markdown(raw) {
+                if !definitions::unaliased(raw) {
+                    return Err("invalid Blueprint path");
+                }
+                output.push(3);
+                field(&mut output, &md)?;
+                field(
+                    &mut output,
+                    &definitions::definition(raw, true).ok_or("missing pair")?,
+                )?;
+            } else {
+                output.push(0);
+            }
+            continue;
+        }
+        let normalized = text.replace('\\', "/");
+        let path = if mode == "projection" {
+            normalized.as_str()
+        } else {
+            let value = normalized.trim();
+            let path = value.strip_prefix("./").unwrap_or(value);
+            if !seen.insert(path.to_string()) {
+                output.push(0);
+                continue;
+            }
+            path
+        };
+        let path = path.as_bytes();
+        let role = definitions::role(path);
+        if role != 0 && !definitions::unaliased(path) {
+            return Err("invalid definition path component");
+        }
+        if mode == "projection" && role != 2 {
+            output.push(0);
+        } else if role == 3 {
+            output.push(2);
+            field(&mut output, path)?;
+        } else if let Some(definition) = definitions::definition(path, false) {
+            output.push(1);
+            field(&mut output, &definition)?;
+        } else {
+            output.push(0);
+        }
+    }
+    if !input.is_empty() {
+        return Err("trailing definition request");
+    }
+    Ok(output)
+}
+
+// Pair validation returns the first unmatched Markdown row or the row count.
+// Selection returns indices of present files in distinct UTF-16 ordinal order.
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn definition_facts(mut input: &[u8], guard: bool) -> Result<Vec<u8>, &'static str> {
+    let count = word(&mut input)?;
+    let mut first = count;
+    let mut selected = std::collections::BTreeMap::new();
+    for index in 0..count {
+        let (&flags, tail) = input.split_first().ok_or("missing definition facts")?;
+        input = tail;
+        if flags > if guard { 3 } else { 1 } {
+            return Err("invalid definition facts");
+        }
+        let action = definitions::select(flags & 1 != 0, flags & 2 != 0, guard);
+        if guard {
+            if action == 2 && first == count {
+                first = index;
+            }
+        } else {
+            let path = path_field(&mut input)?;
+            if definitions::role(path) != 1 {
+                return Err("expected a definition");
+            }
+            if action == 1 {
+                let name = std::str::from_utf8(path).map_err(|_| "invalid definition")?;
+                selected
+                    .entry(name.encode_utf16().collect::<Vec<_>>())
+                    .or_insert(index);
+            }
+        }
+    }
+    if !input.is_empty() {
+        return Err("trailing definition facts");
+    }
+    let mut out = ((if guard { first } else { selected.len() }) as u32)
+        .to_le_bytes()
+        .to_vec();
+    for index in selected.into_values() {
+        out.extend_from_slice(&(index as u32).to_le_bytes());
+    }
+    Ok(out)
+}
+
 // The two lists refer to the same snapshot. A path dropped from the index
 // can still change the set of bodies required by the remaining sources.
 #[cfg_attr(verus_keep_ghost, verifier::external)]
@@ -418,6 +533,7 @@ fn run() -> Result<bool, String> {
                 | "lean-frozen-records"
                 | "lean-modules"
                 | "lean-bodies"
+                | "lean-definitions"
         )
     ) {
         let mut input = Vec::new();
@@ -427,6 +543,11 @@ fn run() -> Result<bool, String> {
         let reply = match args.as_slice() {
             [name] if name == "lean-projection" => vec![projection_reply(&input)?],
             [name] if name == "lean-consumers" => affected::plan(&input)?,
+            [name, mode] if name == "lean-definitions" => match mode.as_str() {
+                "guard" => definition_facts(&input, true)?,
+                "present" => definition_facts(&input, false)?,
+                _ => definition_requests(&input, mode)?,
+            },
             [name] if name == "lean-modules" => module_rows(&input)?,
             [name, mode] if name == "lean-bodies" => read_bodies(&input, mode)?,
             [name] if matches!(name.as_str(), "lean-frozen-files" | "lean-frozen-records") => {
@@ -536,6 +657,98 @@ fn main() {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn definition_roles_have_distinct_normalization_and_framing() {
+        fn frame(paths: &[&str]) -> Vec<u8> {
+            let mut bytes = (paths.len() as u32).to_le_bytes().to_vec();
+            for path in paths {
+                bytes.extend_from_slice(&(path.len() as u32).to_le_bytes());
+                bytes.extend_from_slice(path.as_bytes());
+            }
+            bytes
+        }
+        let changes = frame(&[
+            "  ./D5\\𝄞.lean\u{85}",
+            "D5/𝄞.lean",
+            "././D5/A.lean",
+            "Blueprint/A.md",
+            "",
+        ]);
+        let mut want = vec![1];
+        want.extend_from_slice(&frame(&["Blueprint/D5/𝄞.scribe.cs"])[4..]);
+        want.extend([0, 0, 0, 0]);
+        assert_eq!(definition_requests(&changes, "changes").unwrap(), want);
+        let records = frame(&[
+            "./D5/A.lean",
+            "D5\\𝄞.lean",
+            "Blueprint/A.scribe.cs",
+            "D5/A.lean ",
+        ]);
+        let mut expected = vec![0];
+        expected.extend_from_slice(&want[..want.len() - 2]);
+        assert_eq!(
+            definition_requests(&records, "projection").unwrap(),
+            expected
+        );
+        for path in [
+            "D5//A.lean",
+            "D5/./A.lean",
+            "D5/../A.lean",
+            "D5/\0/A.lean",
+            r"D5\.\A.lean",
+        ] {
+            for mode in ["projection", "changes"] {
+                assert!(definition_requests(&frame(&["D5/A.lean", path]), mode).is_err());
+            }
+        }
+        assert!(definition_requests(&frame(&["Blueprint/D5//A.md"]), "pairs").is_err());
+        for path in ["D5/.valid/A.lean", "D5/.../A.lean", "D5/A.B.lean"] {
+            assert_eq!(
+                definition_requests(&frame(&[path]), "projection").unwrap()[0],
+                1
+            );
+        }
+        let paths = frame(&[
+            "Blueprint/A.md",
+            "./Blueprint/A.md",
+            "Blueprint/A.scribe.cs",
+        ]);
+        let mut pair = vec![3];
+        pair.extend_from_slice(&frame(&["Blueprint/A.md", "Blueprint/A.scribe.cs"])[4..]);
+        let mut both = pair.clone();
+        both.push(0);
+        both.extend(pair);
+        assert_eq!(definition_requests(&paths, "pairs").unwrap(), both);
+        for i in 0..paths.len() {
+            assert!(definition_requests(&paths[..i], "pairs").is_err());
+        }
+        assert!(definition_requests(&[&paths[..], &[0]].concat(), "pairs").is_err());
+        assert!(definition_requests(&paths, "unknown").is_err());
+    }
+
+    #[test]
+    fn definition_observations_preserve_first_error_and_ordinal_membership() {
+        assert_eq!(
+            definition_facts(&[4, 0, 0, 0, 3, 0, 2, 2], true).unwrap(),
+            2u32.to_le_bytes()
+        );
+        assert!(definition_facts(&[2, 0, 0, 0, 2, 4], true).is_err());
+        let mut facts = 4u32.to_le_bytes().to_vec();
+        for (exists, label) in [(1, "\u{e000}"), (0, "ABC"), (1, "𐀀"), (1, "𐀀")] {
+            let path = format!("Blueprint/{label}.scribe.cs");
+            facts.push(exists);
+            facts.extend((path.len() as u32).to_le_bytes());
+            facts.extend(path.as_bytes());
+        }
+        assert_eq!(
+            definition_facts(&facts, false).unwrap(),
+            [2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]
+        );
+        facts.push(0);
+        assert!(definition_facts(&facts, false).is_err());
+        assert!(definition_facts(&[1, 0, 0, 0, 2], false).is_err());
+    }
 
     #[test]
     fn snapshot_selection_binds_changes_to_the_current_inventory() {
