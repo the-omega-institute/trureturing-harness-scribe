@@ -28,8 +28,7 @@ internal sealed record AffectedSelection(ImmutableArray<string> Explicit, Releas
 internal static class RetiredToolsInventory
 {
     internal static IReadOnlySet<string>? UnchangedModules(string root, string? digest, RepositorySnapshot snapshot,
-        PublishedLeanProject.Inputs? lean, RawChangeSet changes, ImmutableArray<string> explicitPaths,
-        Func<string, IReadOnlyList<string>, ReadOnlyMemory<byte>, bool>? decide = null)
+        PublishedLeanProject.Inputs? lean, RawChangeSet changes, ImmutableArray<string> explicitPaths)
     {
         if (digest is null || lean?.InspectorModules is not { } files || explicitPaths.IsDefault
             || explicitPaths.Any(ToolsRelease.IsTool) || snapshot.PathInventory.IsDefault
@@ -57,21 +56,31 @@ internal static class RetiredToolsInventory
             facts[offset++] = Convert.ToByte(changes.ContainsPath(path));
             facts[offset++] = Convert.ToByte(lean.ModuleSources.TryGetFile(path, out _));
         }
-        decide ??= static (directory, args, input) => Run(directory, args, input)
-            is { ExitCode: 0, StandardOutput.Length: 0, StandardError.Length: 0 };
-        return decide(root, ["unchanged", digest, Convert.ToHexStringLower(receipt.GetHashAndReset()),
+        return Run(root, ["unchanged", digest, Convert.ToHexStringLower(receipt.GetHashAndReset()),
             files.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)], facts)
-            ? files : null;
+            is { ExitCode: 0, StandardOutput.Length: 0, StandardError.Length: 0 } ? files : null;
     }
 
-    internal static (int ExitCode, byte[] StandardOutput, byte[] StandardError)? VerifyIdentity(string operation, byte[] request)
+    // Null and empty both fail each field's contract. Framing also preserves
+    // embedded NULs and long SDK names that cannot travel in arguments.
+    internal static void RequireIdentity(string manifest, string operation, string rejection, params string?[] fields)
     {
-        var result = Run(AppContext.BaseDirectory, [operation], request);
-        return result is null ? null : (result.ExitCode, result.StandardOutput, result.StandardError);
+        using var request = new MemoryStream();
+        using (var writer = new BinaryWriter(request, Encoding.UTF8, leaveOpen: true))
+        {
+            foreach (var field in fields)
+            {
+                var bytes = Encoding.UTF8.GetBytes(field ?? "");
+                writer.Write(bytes.Length);
+                writer.Write(bytes);
+            }
+        }
+        var result = Run(AppContext.BaseDirectory, [operation], request.ToArray());
+        if (result is not { StandardOutput.Length: 0, StandardError.Length: 0, ExitCode: 0 or 1 })
+            throw new InvalidDataException($"{manifest}: producer identity verifier unavailable or failed");
+        if (result.ExitCode == 1)
+            throw new InvalidDataException($"{manifest}: {rejection}");
     }
-
-    internal delegate (int ExitCode, byte[] StandardOutput, byte[] StandardError)? PathRequest(
-        string[] arguments, ReadOnlyMemory<byte> input, int limit);
 
     private static readonly UTF8Encoding StrictText = new(false, true);
 
@@ -333,16 +342,16 @@ internal static class RetiredToolsInventory
         return reply;
     }
 
-    internal static ImmutableArray<string> LeanPaths(string text, PathRequest? invoke = null)
+    internal static ImmutableArray<string> LeanPaths(string text)
     {
-        var bytes = RequestPaths(text, ["lean-paths"], 4 + 8 * MaxPaths(text), invoke);
+        var bytes = RequestPaths(text, ["lean-paths"], 4 + 8 * MaxPaths(text));
         return ReadRanges(text, bytes);
     }
 
-    internal static AffectedSelection AffectedPaths(string text, bool hasBase, PathRequest? invoke = null)
+    internal static AffectedSelection AffectedPaths(string text, bool hasBase)
     {
         ReadOnlySpan<byte> bytes = RequestPaths(text, ["lean-affected", hasBase ? "base" : "no-base"],
-            13 + 12 * MaxPaths(text), invoke);
+            13 + 12 * MaxPaths(text));
         if (bytes is [1] && !hasBase)
             throw new InvalidDataException("a tools release change requires a base commit");
         if (bytes is [0, .. var direct]) return new(ReadRanges(text, direct), null);
@@ -375,7 +384,7 @@ internal static class RetiredToolsInventory
     // Each nonempty range after the first needs a delimiter and a character.
     private static long MaxPaths(string text) => (text.Length + 1L) / 2;
 
-    private static byte[] RequestPaths(string text, string[] arguments, long maximumBytes, PathRequest? invoke)
+    private static byte[] RequestPaths(string text, string[] arguments, long maximumBytes)
     {
         // Send raw UTF-16 units, including isolated surrogates. Even the empty
         // manifest has a header so the child never inherits the caller's stdin.
@@ -385,12 +394,7 @@ internal static class RetiredToolsInventory
             BinaryPrimitives.WriteUInt16LittleEndian(request.AsSpan(4 + 2 * i), text[i]);
 
         var limit = (int)Math.Min(int.MaxValue, maximumBytes);
-        invoke ??= static (args, input, maximum) =>
-        {
-            var result = Run(AppContext.BaseDirectory, args, input, Math.Max(4 * 1024 * 1024, maximum));
-            return result is null ? null : (result.ExitCode, result.StandardOutput, result.StandardError);
-        };
-        if (invoke(arguments, request, limit) is not
+        if (Run(AppContext.BaseDirectory, arguments, request, Math.Max(4 * 1024 * 1024, limit)) is not
             { ExitCode: 0, StandardError.Length: 0, StandardOutput: var bytes })
             throw new InvalidDataException("Lean path selection failed");
         if (bytes.Length > limit) throw new InvalidDataException("invalid Lean path response");
@@ -444,6 +448,7 @@ internal static class RetiredToolsInventory
                 ["lean-projection"] => "Lean projection selection",
                 ["lean-consumers"] => "Lean import closure",
                 ["lean-digest" or "lean-origin"] => "Lean project identity verifier",
+                ["scribe-input"] => "Scribe input verifier",
                 ["lean-paths"] or ["lean-affected", _] => "Lean path selection",
                 _ => "tools release inventory",
             };
@@ -467,17 +472,5 @@ internal static class RetiredToolsInventory
             || paths.Distinct(StringComparer.Ordinal).Count() != paths.Length)
             throw new InvalidDataException("tools release inventory emitted invalid paths");
         return [.. paths];
-    }
-
-    internal static void Write(string archive, string digest, TextWriter output)
-    {
-        var names = ToolsRelease.ReadArchive(archive, digest, verifyCachedArchive: true).Files.Keys
-            .Order(StringComparer.Ordinal).ToArray();
-        if (names.Any(path => path.Contains('\r') || path.Contains('\n')))
-            throw new InvalidDataException("tools release inventory requires paths without line breaks");
-
-        output.Write(FormattableString.Invariant($"{digest}\t{names.Length}\n"));
-        foreach (var name in names)
-            output.Write(name + "\n");
     }
 }

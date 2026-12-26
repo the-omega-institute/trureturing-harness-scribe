@@ -1,4 +1,4 @@
-name: Scribe Markdown
+name: Scribe planner
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -113,7 +113,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           global-json-file: global.json
-      - name: Package the universal Scribe release
+      - name: Package the Scribe planner
         run: bash tools/scripts/package-scribe.sh "$RUNNER_TEMP/helpers" "$RUNNER_TEMP/trureturing-scribe.tar.gz"
       - name: Read inventory from the unpacked Scribe release
         shell: bash

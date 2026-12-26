@@ -16,7 +16,6 @@ public static class ScribeCli
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
 
-        var command = arguments.Count == 0 ? string.Empty : arguments[0];
         try
         {
             if (arguments is ["lean-inputs", "--projection-affected", "--snapshot-from", "-"])
@@ -25,6 +24,13 @@ public static class ScribeCli
                 return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), File.ReadAllText(manifest), output, revision);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var changed])
                 return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), File.ReadAllText(changed), output);
+            if (arguments is ["lean-inputs", "--paths-from", var file] && !string.IsNullOrWhiteSpace(file))
+            {
+                foreach (var module in ScribeLeanInputs.Select(FindRepositoryRoot(workingDirectory),
+                    RetiredToolsInventory.LeanPaths(File.ReadAllText(file))))
+                    output.WriteLine(module);
+                return 0;
+            }
             if (arguments is ["content-check", "--scoped", "--report", var artifact, "--targets-from", var targets,
                 "--paths-from", var changedPaths] && !string.IsNullOrWhiteSpace(artifact)
                 && !string.IsNullOrWhiteSpace(targets) && !string.IsNullOrWhiteSpace(changedPaths))
@@ -41,59 +47,16 @@ public static class ScribeCli
             error.WriteLine(exception.Message);
             return 2;
         }
-        if (command == "lean-inputs")
-        {
-            if (arguments.Count != 3 || arguments[1] != "--paths-from"
-                || string.IsNullOrWhiteSpace(arguments[2]))
-            {
-                error.WriteLine("usage: lean-inputs --paths-from <file>");
-                return 2;
-            }
-            try
-            {
-                foreach (var module in ScribeLeanInputs.Select(FindRepositoryRoot(workingDirectory),
-                    RetiredToolsInventory.LeanPaths(File.ReadAllText(arguments[2]))))
-                    output.WriteLine(module);
-                return 0;
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-                or ArgumentException or FormatException or InvalidOperationException or InvalidDataException)
-            {
-                error.WriteLine(exception.Message);
-                return 2;
-            }
-        }
-        if (command == "resources")
-        {
-            return ScribeResourceCommands.Run(arguments, workingDirectory,
-                () => FindRepositoryRoot(workingDirectory), output, error);
-        }
 
-        if (arguments is not (["filemap"] or ["filemap", "--check"]))
-        {
-            error.WriteLine(Usage);
-            return 2;
-        }
-
-        try
-        {
-            return FileMapEmitter.Emit(FindRepositoryRoot(workingDirectory), arguments.Count == 2, output, error);
-        }
-        catch (Exception exception) when (
-            exception is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            error.WriteLine(exception.Message);
-            return 2;
-        }
+        error.WriteLine(Usage);
+        return 2;
     }
 
     private const string Usage =
         "usage: dotnet run --project tools/StrataLint.Scribe -- "
-        + "filemap [--check] | lean-inputs [--affected] --paths-from <file> [--base <revision>] "
-        + "| content-check --scoped [--report <file>] --targets-from <file> --paths-from <file> "
-        + "| resources pack --out <file> | resources verify --pack <file> "
-        + "| resources release --out <directory> "
-        + "| resources verify-release --dir <directory> [--total-sha256 <digest>]";
+        + "lean-inputs --paths-from <file> | lean-inputs --affected --paths-from <file> [--base <revision>] "
+        + "| lean-inputs --projection-affected --snapshot-from - "
+        + "| content-check --scoped [--report <file>] --targets-from <file> --paths-from <file>";
 
     private static ImmutableArray<string> ReadPaths(string path) =>
         MarkdownFormulaScope.ParsePaths(File.ReadAllText(path));

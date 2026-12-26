@@ -593,7 +593,7 @@ fn run() -> Result<bool, String> {
             return Ok(true);
         }
     }
-    if matches!(args.as_slice(), [name] if name == "lean-origin" || name == "lean-digest") {
+    if matches!(args.as_slice(), [name] if matches!(name.as_str(), "lean-origin" | "lean-digest" | "scribe-input")) {
         let mut input = Vec::new();
         io::stdin()
             .read_to_end(&mut input)
