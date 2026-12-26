@@ -187,12 +187,12 @@ internal static class PullRequestLeanChecks
         RepositoryRules.Sorry(report).AddRange(RepositoryRules.Axioms(report));
 
     internal static int Check(string root, string? artifact, ImmutableArray<string> targets,
-        ImmutableArray<string> paths, TextWriter output, TextWriter error, ScopedReportInput.Decide? reportInput = null)
+        ImmutableArray<string> paths, TextWriter output, TextWriter error)
     {
         var route = ScopedReportInput.Resolve((uint)targets.Length, artifact is not null,
-            () => ScribeDefinitionSelector.Select(root, paths), reportInput);
+            () => ScribeDefinitionSelector.Select(root, paths));
         if (route == ScopedReportInput.Route.CheckEmpty)
-            return ScribeContentChecks.Run(root, paths, LeanAxiomReport.CreateScoped(new Dictionary<string, LeanFileReport>()), true, output, error);
+            return ScribeContentChecks.Run(root, paths, LeanAxiomReport.CreateScoped(new Dictionary<string, LeanFileReport>()), output, error);
 
         var snapshot = Sources(root);
         var scope = LeanReportScope.Create(snapshot, targets.Select(RepoPath.CreateKnown));
@@ -208,6 +208,6 @@ internal static class PullRequestLeanChecks
         foreach (var finding in findings) error.WriteLine(finding.Path + ": " + finding.Message);
         if (!findings.IsEmpty) return 1;
         var emitted = ScribeEmitter.EmitPaths(root, paths, true, output, error, report);
-        return emitted != 0 ? emitted : ScribeContentChecks.Run(root, paths, report, true, output, error);
+        return emitted != 0 ? emitted : ScribeContentChecks.Run(root, paths, report, output, error);
     }
 }

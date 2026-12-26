@@ -8,22 +8,16 @@ namespace StrataLint.Scribe;
 
 internal static class SelectedEmission
 {
-    internal static int Run(string root, TextWriter error,
-        Func<ProcessStartInfo, Stream?, int>? execute = null,
-        Func<ProcessStartInfo, Child>? startChild = null, Action<DirectoryInfo>? deleteScratch = null,
-        CancellationToken captureCancellation = default)
+    internal static int Run(string root, TextWriter error)
     {
-        if (startChild is not null && execute is not null)
-            throw new ArgumentException("Choose one process boundary.");
         Exception? primary = null;
-        var executeCommand = execute
-            ?? ((start, capture) => RunProcess(start, capture, startChild ?? StartChild, captureCancellation));
-        execute = (start, capture) =>
+        int Execute(ProcessStartInfo start, Stream? capture)
         {
-            var status = executeCommand(start, capture);
+            start.RedirectStandardOutput = capture is not null;
+            var status = RunProcess(start, capture);
             if (status != 0) primary = new CommandFailedException(start, status);
             return status;
-        };
+        }
         var retainInput = false;
         var manifest = Environment.GetEnvironmentVariable("PATHS");
         DirectoryInfo? scratch = null;
@@ -36,17 +30,17 @@ internal static class SelectedEmission
                 var revision = Environment.GetEnvironmentVariable("BASE");
                 using var paths = File.Create(manifest);
                 var status = RunChild(root, "git", ["diff", "--name-only", "-z",
-                    string.IsNullOrEmpty(revision) ? "origin/dev" : revision, "--"], paths, execute);
+                    string.IsNullOrEmpty(revision) ? "origin/dev" : revision, "--"], paths, Execute);
                 if (status != 0) return status;
-                status = RunChild(root, "git", ["ls-files", "--others", "--exclude-standard", "-z"], paths, execute);
+                status = RunChild(root, "git", ["ls-files", "--others", "--exclude-standard", "-z"], paths, Execute);
                 if (status != 0) return status;
             }
             else
             {
                 manifest = Path.GetFullPath(manifest, root);
                 // POSIX test also rejects FIFOs before an attempted read could block.
-                if (RunChild(root, "test", ["-f", manifest], execute: execute) != 0
-                    || RunChild(root, "test", ["-r", manifest], execute: execute) != 0)
+                if (RunChild(root, "test", ["-f", manifest], null, Execute) != 0
+                    || RunChild(root, "test", ["-r", manifest], null, Execute) != 0)
                 {
                     error.WriteLine("scribe: PATHS must be a readable regular file");
                     return 2;
@@ -55,7 +49,7 @@ internal static class SelectedEmission
 
             using var selection = new LimitedCapture(SelectorOutputLimit);
             var selectorStatus = RunChild(root, "dotnet", [typeof(ScribeCli).Assembly.Location,
-                "lean-inputs", "--paths-from", manifest], selection, execute);
+                "lean-inputs", "--paths-from", manifest], selection, Execute);
             if (selectorStatus != 0) return selectorStatus;
             var modules = new List<string>();
             using var lines = new StringReader(new UTF8Encoding(false, true).GetString(selection.ToArray()));
@@ -83,27 +77,15 @@ internal static class SelectedEmission
             {
                 foreach (var target in new[] { "lean-report-prepare", "lean-report-scoped" })
                 {
-                    var status = RunChild(root, "make", [target, "LEAN_TARGETS=" + targets], execute: execute);
+                    var status = RunChild(root, "make", [target, "LEAN_TARGETS=" + targets], null, Execute);
                     if (status != 0) return status;
                 }
                 report = Path.Combine(root, ".lake/build/stratalint/scoped-lean-report.json");
             }
 
             var workspace = Path.Combine(root, "Meta", "scoped-report-workspace");
-            if (!File.Exists(Path.Combine(root, "Meta", "tools-release.json"))
-                && File.Exists(Path.Combine(workspace, "mise.toml"))
-                && File.Exists(Path.Combine(root, "Meta", "scoped-report-verifier", "mise.toml")))
-            {
-                scratch ??= Directory.CreateTempSubdirectory("scribe-consumer.");
-                return RunInstalledConsumer(root, workspace, scratch, report, targets, manifest, error, execute);
-            }
-
-            var consumer = Path.Combine(root, "tools/scripts/report/report-consumer.sh");
-            var invocation = StartInfo(root, consumer, ["--role", "scribe-consumer", "--report", report,
-                "--targets", targets, "--", "dotnet", typeof(ScribeCli).Assembly.Location,
-                "emit", "--paths-from", manifest, "--scoped"]);
-            var bindings = BindReportConsumer(root, invocation, execute);
-            return bindings == 0 ? Run(invocation, execute: execute) : bindings;
+            scratch ??= Directory.CreateTempSubdirectory("scribe-consumer.");
+            return RunInstalledConsumer(root, workspace, scratch, report, targets, manifest, error, Execute);
         }
         catch (UnsettledChildException exception)
         {
@@ -136,8 +118,7 @@ internal static class SelectedEmission
             {
                 try
                 {
-                    if (deleteScratch is null) scratch.Delete(recursive: true);
-                    else deleteScratch(scratch);
+                    scratch.Delete(recursive: true);
                 }
                 catch (Exception cleanup) when (primary is not null)
                 {
@@ -168,7 +149,7 @@ internal static class SelectedEmission
         var status = ReadPath(lookup, out var package, execute);
         if (status != 0) return status;
         var verifier = Path.Combine(package, "trureturing-compiled-judge-runtime");
-        status = RunChild(root, verifier, ["--host-root", root, "verify-scoped", snapshot, targets], execute: execute);
+        status = RunChild(root, verifier, ["--host-root", root, "verify-scoped", snapshot, targets], null, execute);
         if (status != 0) return status;
 
         var supervisor = Path.Combine(package, "tools/scripts/report/report-supervisor.sh");
@@ -178,7 +159,7 @@ internal static class SelectedEmission
         if (!HasBinding(invocation, "STRATALINT_LEAN_PRODUCER_DLL"))
             invocation.Environment["STRATALINT_LEAN_PRODUCER_DLL"] = Path.Combine(package, "managed", "StrataLint.Lean.dll");
         status = BindReportConsumer(root, invocation, execute);
-        return status == 0 ? Run(invocation, execute: execute) : status;
+        return status == 0 ? execute(invocation, null) : status;
     }
 
     private static string? FindReusableReport(string root, IReadOnlyList<string> modules)
@@ -219,8 +200,8 @@ internal static class SelectedEmission
     }
 
     // The consumer needs the installed producer and Reg interface used to prepare the report.
-    internal static int BindReportConsumer(string root, ProcessStartInfo consumer,
-        Func<ProcessStartInfo, Stream?, int>? execute = null)
+    private static int BindReportConsumer(string root, ProcessStartInfo consumer,
+        Func<ProcessStartInfo, Stream?, int> execute)
     {
         var admission = Path.Combine(root, "Meta", "current-admission");
         if (File.Exists(Path.Combine(admission, "mise.toml")) && !HasBinding(consumer, "SCRIBE_GIT_INVENTORY"))
@@ -230,19 +211,6 @@ internal static class SelectedEmission
             if (status != 0) return status;
             consumer.Environment["SCRIBE_GIT_INVENTORY"] = Path.Combine(package, "managed", "trureturing-engineering");
         }
-        var workspace = Path.Combine(root, "Meta", "scoped-report-workspace");
-        if (File.Exists(Path.Combine(root, "Meta", "tools-release.json"))
-            || !File.Exists(Path.Combine(workspace, "mise.toml")))
-            return 0;
-
-        if (!HasBinding(consumer, "STRATALINT_LEAN_PRODUCER_DLL"))
-        {
-            var lookup = StartInfo(root, "mise", ["-C", workspace, "where", "http:trureturing-compiled-judge-runtime"]);
-            var status = ReadPath(lookup, out var package, execute);
-            if (status != 0) return status;
-            consumer.Environment["STRATALINT_LEAN_PRODUCER_DLL"] = Path.Combine(package, "managed", "StrataLint.Lean.dll");
-        }
-
         var selected = Environment.GetEnvironmentVariable("TRURETURING_REG_CONFIG_DIR");
         var config = string.IsNullOrEmpty(selected) ? Path.Combine(root, ".config", "mise", "conf.d")
             : Path.GetFullPath(selected, root);
@@ -269,10 +237,10 @@ internal static class SelectedEmission
         command.Environment.TryGetValue(name, out var value) && !string.IsNullOrEmpty(value);
 
     private static int ReadPath(ProcessStartInfo command, out string path,
-        Func<ProcessStartInfo, Stream?, int>? execute)
+        Func<ProcessStartInfo, Stream?, int> execute)
     {
         using var output = new LimitedCapture(PathOutputLimit);
-        var status = Run(command, output, execute);
+        var status = execute(command, output);
         path = Encoding.UTF8.GetString(output.ToArray()).TrimEnd('\r', '\n');
         if (status != 0) return status;
         if (!Path.IsPathFullyQualified(path))
@@ -287,17 +255,9 @@ internal static class SelectedEmission
         return start;
     }
 
-    private static int RunChild(string root, string program, string[] arguments, Stream? capture = null,
-        Func<ProcessStartInfo, Stream?, int>? execute = null) =>
-        Run(StartInfo(root, program, arguments), capture, execute);
-
-    private static int Run(ProcessStartInfo start, Stream? capture = null,
-        Func<ProcessStartInfo, Stream?, int>? execute = null)
-    {
-        start.RedirectStandardOutput = capture is not null;
-        if (execute is not null) return execute(start, capture);
-        return RunProcess(start, capture, StartChild);
-    }
+    private static int RunChild(string root, string program, string[] arguments, Stream? capture,
+        Func<ProcessStartInfo, Stream?, int> execute) =>
+        execute(StartInfo(root, program, arguments), capture);
 
     // Metadata is captured at launch, before an uncertain wait can discard it.
     // On unresolved settlement this object, including its real Process handle,
@@ -354,16 +314,15 @@ internal static class SelectedEmission
             }, process.WaitForExit, () => process.ExitCode, process.Dispose, identity, exited.Task, process);
     }
 
-    private static int RunProcess(ProcessStartInfo start, Stream? capture, Func<ProcessStartInfo, Child> launch,
-        CancellationToken captureCancellation = default)
+    private static int RunProcess(ProcessStartInfo start, Stream? capture)
     {
-        var child = launch(start);
+        var child = StartChild(start);
         var settled = false;
         int status;
         try
         {
             status = CaptureAndWait(child.Output, capture, child.Terminate, child.Wait, child.ExitCode,
-                value => settled = value, captureCancellation);
+                value => settled = value);
         }
         catch (Exception failure)
         {
@@ -418,13 +377,11 @@ internal static class SelectedEmission
         }
     }
 
-    internal static int CaptureAndWait(Stream? output, Stream? capture, Action terminate,
-        Func<int, bool> waitForExit, Func<int> exitCode, Action<bool>? settlement = null,
-        CancellationToken cancellationToken = default)
+    private static int CaptureAndWait(Stream? output, Stream? capture, Action terminate,
+        Func<int, bool> waitForExit, Func<int> exitCode, Action<bool> settlement)
     {
         Task<int>? pendingRead = null;
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromMinutes(5));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         try
         {
             if (output is not null)
@@ -442,7 +399,7 @@ internal static class SelectedEmission
                 }
             }
             if (!waitForExit(Timeout.Infinite)) throw new TimeoutException("Child normal wait did not confirm exit.");
-            settlement?.Invoke(true);
+            settlement(true);
             return exitCode();
         }
         catch (Exception original)
@@ -474,7 +431,7 @@ internal static class SelectedEmission
                 catch (Exception) { /* The original read failure is already retained. */ }
             }
             var readEnded = pendingRead is null || pendingRead.IsCompleted;
-            settlement?.Invoke(exited && readEnded);
+            settlement(exited && readEnded);
             Exception failure = failures.Count > 1
                 ? new AggregateException("Child operation and settlement failed.", failures) : original;
             if (!readEnded) failure.Data[PendingReadKey] = pendingRead;

@@ -1,6 +1,6 @@
 # trureturing Scribe
 
-This repository builds the C# renderer used by `make emit` in trureturing. The host supplies its Blueprint sources, library and frozen state, projection fixtures, and scoped Lean report. Run `trureturing-scribe emit` from the host checkout. `PATHS` selects a NUL-delimited list of changed source paths. The C# workflow asks the host to prepare the scoped Lean report and emits Markdown through the checked report consumer.
+This repository builds the C# renderer used by `make emit` in trureturing. The host supplies its Blueprint sources, library and frozen state, projection fixtures, and scoped Lean report. Run `trureturing-scribe emit` from the host checkout. `PATHS` selects a NUL-delimited list of changed source paths. The C# workflow asks the host to prepare the scoped Lean report and runs the installed scoped verifier and emits Markdown through the installed supervisor.
 
 The SDK version is in `global.json`. The renderer and its three dependencies (Engine, Engineering and Runtime) build from the locked sources here. They originated in [trureturing-tools at 5a17078](https://github.com/the-omega-institute/trureturing-tools/tree/5a17078b4607192c1d45da7fd22163f6f5ab818f/tools). The KaTeX distribution includes its own license in `tools/StrataLint.Scribe/Vendor/Katex`.
 
@@ -11,7 +11,7 @@ dotnet build tools/StrataLint.Scribe/StrataLint.Scribe.csproj --no-restore -c Re
 
 The renderer reads the projection fixtures from the selected host's `Golden/Projection` directory. See the [Chrono Harness installation guide](.chrono-harness/USAGE.md) for repository maintenance tools.
 
-The Scribe DLL accepts `content-check --scoped [--report FILE] --targets-from FILE --paths-from FILE`. The two manifests are NUL-delimited. Use `-` for stdin. Supply a Report for nonempty targets. Empty targets require an omitted Report and a successful selection of zero definitions.
+The Scribe DLL accepts `content-check --scoped [--report FILE] --targets-from FILE --paths-from FILE`. The two manifests are NUL-delimited. Supply a Report for nonempty targets. Empty targets require an omitted Report and a successful selection of zero definitions.
 
 Build the native input decision on each target platform before building a scoped content installation. The project copies the supplied libraries from `libexec` beside the DLL. The command loads only the library for its .NET runtime identifier. A missing or incompatible library stops scoped admission with exit 2. Other commands do not load it.
 
@@ -37,7 +37,7 @@ Run `bin/trureturing-scribe emit`, `bin/trureturing-scribe release`, or `bin/tru
 
 Run `bin/trureturing-scribe filemap --actor-bindings` to read the compiled implementation types for the FILEMAP roles `ScribeEmitter` and `ScribeCompiler`. The command writes a JSON object and works without a project checkout.
 
-`bin/trureturing-scribe lean-inputs --paths-from FILE` runs the C# selector in a consumer checkout and writes one dotted Lean module per line. Use `-` to read the path manifest from standard input. Build and restore diagnostics go to stderr. SDK admission reads the fork’s architecture rules when that directory is present and otherwise uses the three rule files shipped with the renderer.
+`bin/trureturing-scribe lean-inputs --paths-from FILE` runs the C# selector in a consumer checkout and writes one dotted Lean module per line. Build and restore diagnostics go to stderr. SDK admission reads the fork’s architecture rules when that directory is present and otherwise uses the three rule files shipped with the renderer.
 
 The `actions/admit-truth-publication` action checks the downloaded record before the host uses its publishing credentials. The workflow passes the record SHA-256 from the build or the attested public archive. The workflow supplies the report source commit and producer pin independently. The production Rust decision also consumes the protected-dev, repository and workflow-run observations. For a workflow completion event it requires success in the same repository. Scheduled and manual runs use the existing protected-branch conditions. An ineligible record exits 1. Invalid arguments exit 2.
 

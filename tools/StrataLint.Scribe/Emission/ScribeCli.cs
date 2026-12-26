@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Diagnostics;
 using System.Text.Json;
 using StrataLint.Engine;
 
@@ -7,62 +6,11 @@ namespace StrataLint.Scribe;
 
 public static class ScribeCli
 {
-    public static ImmutableArray<string> ImplementedCommands { get; } =
-    [
-        "add-base-blocks",
-        "codex-search",
-        "search-brief",
-        "lane-brief",
-        "split-stage-brief",
-        "fix-brief-door-base",
-        "prepare-stage-briefs",
-        "fill-mirror-fixes",
-        "prepare-stage-b",
-        "review-briefs",
-        "apply-review-revisions",
-        "prepare-review-round",
-        "prepare-codex-reviews",
-        "rework-brief",
-        "continuation-head",
-        "rehead",
-        "stage-b-head",
-        "lock-retry-head",
-        "mirror-fix-continuation",
-        "compact-search-exclusions",
-        "lane-from-probe",
-        "append-standing",
-        "standing-body",
-        "seat-recovery-brief",
-        "search-sections",
-        "seat-dispatch-brief",
-        "final-ci-body",
-        "content-check",
-        "emit",
-        "emit-selected",
-        "filemap",
-        "lean-inputs",
-        "resources",
-        "resources release",
-        "resources verify-release",
-        "scripts",
-    ];
-
     public static int Run(
         IReadOnlyList<string> arguments,
         string workingDirectory,
         TextWriter output,
-        TextWriter error) => Run(arguments, workingDirectory, output, error, input: null);
-
-    internal static int Run(
-        IReadOnlyList<string> arguments,
-        string workingDirectory,
-        TextWriter output,
-        TextWriter error,
-        TextReader? input,
-        Func<ProcessStartInfo, SelectedEmission.Child>? startChild = null,
-        Action<DirectoryInfo>? deleteScratch = null,
-        CancellationToken captureCancellation = default,
-        ScopedReportInput.Decide? reportInput = null)
+        TextWriter error)
     {
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
@@ -77,9 +25,9 @@ public static class ScribeCli
         if (command == "seat-dispatch-brief")
             return SeatDispatchBrief.Run(arguments, error);
         if (arguments is ["final-ci-body"])
-            return FinalCiBody.Run(input ?? Console.In, output, error);
+            return FinalCiBody.Run(Console.In, output, error);
         if (command is "standing-body" or "append-standing")
-            return StandingBody.Run(arguments, workingDirectory, output, error, input ?? Console.In);
+            return StandingBody.Run(arguments, workingDirectory, output, error, Console.In);
         if (command == "lane-from-probe")
             return ProbeLane.Run(arguments.Skip(1).ToArray(), workingDirectory, output, error);
         if (command == "compact-search-exclusions")
@@ -137,21 +85,20 @@ public static class ScribeCli
             if (arguments is ["filemap", "--generated-artifacts"])
                 return FileMapEmitter.WriteGeneratedArtifacts(GitRepositorySnapshotReader.WorktreeRoot(workingDirectory), output);
             if (arguments is ["emit-selected"])
-                return SelectedEmission.Run(FindRepositoryRoot(workingDirectory), error,
-                    startChild: startChild, deleteScratch: deleteScratch, captureCancellation: captureCancellation);
+                return SelectedEmission.Run(FindRepositoryRoot(workingDirectory), error);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var manifest, "--base", var revision])
-                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadPaths(manifest, input), output, revision);
+                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadPaths(manifest), output, revision);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var changed])
-                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadPaths(changed, input), output);
+                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadPaths(changed), output);
             if (arguments is ["content-check", "--scoped", "--report", var artifact, "--targets-from", var targets,
                 "--paths-from", var changedPaths] && !string.IsNullOrWhiteSpace(artifact)
                 && !string.IsNullOrWhiteSpace(targets) && !string.IsNullOrWhiteSpace(changedPaths))
                 return PullRequestLeanChecks.Check(FindRepositoryRoot(workingDirectory), artifact,
-                    ReadPaths(targets, input), ReadPaths(changedPaths, input), output, error, reportInput);
+                    ReadPaths(targets), ReadPaths(changedPaths), output, error);
             if (arguments is ["content-check", "--scoped", "--targets-from", var emptyTargets,
                 "--paths-from", var paths] && !string.IsNullOrWhiteSpace(emptyTargets) && !string.IsNullOrWhiteSpace(paths))
                 return PullRequestLeanChecks.Check(FindRepositoryRoot(workingDirectory), null,
-                    ReadPaths(emptyTargets, input), ReadPaths(paths, input), output, error, reportInput);
+                    ReadPaths(emptyTargets), ReadPaths(paths), output, error);
         }
         catch (SelectedEmission.UnsettledChildException exception)
         {
@@ -178,8 +125,7 @@ public static class ScribeCli
                 try
                 {
                     var scratch = new DirectoryInfo(directory);
-                    if (deleteScratch is null) scratch.Delete(recursive: true);
-                    else deleteScratch(scratch);
+                    scratch.Delete(recursive: true);
                 }
                 catch (Exception cleanup) { failures.Add(cleanup); }
             }
@@ -202,13 +148,13 @@ public static class ScribeCli
             if (arguments.Count != 3 || arguments[1] != "--paths-from"
                 || string.IsNullOrWhiteSpace(arguments[2]))
             {
-                error.WriteLine("usage: lean-inputs --paths-from <file|->");
+                error.WriteLine("usage: lean-inputs --paths-from <file>");
                 return 2;
             }
             try
             {
                 foreach (var module in ScribeLeanInputs.Select(FindRepositoryRoot(workingDirectory),
-                    ReadPaths(arguments[2], input)))
+                    ReadPaths(arguments[2])))
                     output.WriteLine(module);
                 return 0;
             }
@@ -225,38 +171,14 @@ public static class ScribeCli
                 () => FindRepositoryRoot(workingDirectory), output, error);
         }
 
-        if (command == "scripts")
-        {
-            try
-            {
-                return ScribeScriptVerifyCommands.Run(
-                    arguments,
-                    FindRepositoryRoot(workingDirectory),
-                    input,
-                    output,
-                    error);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-                or ArgumentException or FormatException or InvalidOperationException)
-            {
-                error.WriteLine(exception.Message);
-                return 2;
-            }
-        }
-
-        if (command == "emit" && arguments.Count is >= 3 and <= 5
-            && arguments[1] == "--paths-from"
-            && !string.IsNullOrWhiteSpace(arguments[2])
-            && arguments.Skip(3).All(static option => option is "--check" or "--scoped")
-            && arguments.Skip(3).Distinct(StringComparer.Ordinal).Count() == arguments.Count - 3)
+        if (arguments is ["emit", "--paths-from", var sourceFile, "--scoped"]
+            && !string.IsNullOrWhiteSpace(sourceFile))
         {
             try
             {
                 var repositoryRoot = FindRepositoryRoot(workingDirectory);
-                var paths = ReadPaths(arguments[2], input);
-                ImmutableArray<string>? scopedInputs = arguments.Contains("--scoped")
-                    ? ScribeLeanInputs.Select(repositoryRoot, paths)
-                    : null;
+                var paths = ReadPaths(sourceFile);
+                var scopedInputs = ScribeLeanInputs.Select(repositoryRoot, paths);
                 if (paths.IsEmpty)
                 {
                     output.WriteLine("emitted: 0 changed blueprint(s)");
@@ -265,11 +187,11 @@ public static class ScribeCli
                 return ScribeEmitter.EmitPaths(
                     repositoryRoot,
                     paths,
-                    arguments.Contains("--check"),
+                    check: false,
                     output,
                     error,
                     () => LeanCompiledArtifactReports.ReadScopedRepositoryFiles(repositoryRoot,
-                        (scopedInputs ?? ScribeLeanInputs.Select(repositoryRoot, paths))
+                        scopedInputs
                             .Select(static module => module.Replace('.', '/') + ".lean")));
             }
             catch (Exception exception) when (
@@ -279,13 +201,6 @@ public static class ScribeCli
                 error.WriteLine(exception.Message);
                 return 2;
             }
-        }
-
-        if (command == "emit")
-        {
-            error.WriteLine(arguments.Count == 1 || (arguments.Count == 2 && arguments[1] == "--check")
-                ? "MissingPathsManifest: emit requires --paths-from <file|->" : Usage);
-            return 2;
         }
 
         if (arguments is not (["filemap"] or ["filemap", "--check"]))
@@ -308,21 +223,15 @@ public static class ScribeCli
 
     private const string Usage =
         "usage: dotnet run --project tools/StrataLint.Scribe -- "
-        + "add-base-blocks [--base SOURCE] FILE... | lane-brief SCRATCH SPEC.json | split-stage-brief SCRATCH LANE WORKTREE BRANCH MODULE [NYXID_SEAT] | emit-selected | filemap [--check|--generated-artifacts|--actor-bindings] | lean-inputs [--affected] --paths-from <file|-> [--base <revision>] | emit --paths-from <file|-> [--scoped] [--check] "
+        + "add-base-blocks [--base SOURCE] FILE... | lane-brief SCRATCH SPEC.json | split-stage-brief SCRATCH LANE WORKTREE BRANCH MODULE [NYXID_SEAT] | emit-selected | filemap [--check|--generated-artifacts|--actor-bindings] | lean-inputs [--affected] --paths-from <file> [--base <revision>] | emit --paths-from <file> --scoped "
         + "| content-check --scoped [--report <file>] --targets-from <file> --paths-from <file> "
         + "| resources pack --out <file> | resources verify --pack <file> "
         + "| resources release --out <directory> "
         + "| resources verify-release --dir <directory> [--total-sha256 <digest>] "
-        + "| scripts verify [--paths-from <file|->] | search-brief SEAT_ID OUT [deep|quick] [WINDOW] | codex-search LETTER ROUND [deep|quick] [WINDOW]";
+        + "| search-brief SEAT_ID OUT [deep|quick] [WINDOW] | codex-search LETTER ROUND [deep|quick] [WINDOW]";
 
-    /// <summary>
-    /// The paths to judge. `-` reads them from standard input, which keeps the change's
-    /// paths out of a temporary file the caller would then have to clean up.
-    /// </summary>
-    private static ImmutableArray<string> ReadPaths(string pathsFile, TextReader? input) =>
-        MarkdownFormulaScope.ParsePaths(string.Equals(pathsFile, "-", StringComparison.Ordinal)
-            ? (input ?? Console.In).ReadToEnd()
-            : File.ReadAllText(pathsFile));
+    private static ImmutableArray<string> ReadPaths(string path) =>
+        MarkdownFormulaScope.ParsePaths(File.ReadAllText(path));
 
     private static string FindRepositoryRoot(string workingDirectory)
     {
