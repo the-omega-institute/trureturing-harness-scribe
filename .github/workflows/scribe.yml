@@ -19,17 +19,28 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p libexec
+          rustup run 1.95.0 rustc --edition=2021 -O -C strip=symbols verification/tools-release-members.rs -o libexec/tools-release-members-linux-x86_64
           consumer=$(mktemp -d)
           git -C "$consumer" init -q
           cp global.json "$consumer/"
           mkdir "$consumer/Blueprint"
           cd "$consumer"
           status=0
-          printf 'README.md\0' | "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs --paths-from - > modules || status=$?
-          test "$status" -eq 2 && test ! -s modules
+          printf 'README.md\0' | "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs --paths-from - > modules 2> diagnostics || status=$?
+          test "$status" -eq 2
+          test ! -s modules
+          grep -Fx 'Scribe Lean input scope is empty.' diagnostics
           status=0
-          "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs --paths-from missing > modules || status=$?
-          test "$status" -eq 2 && test ! -s modules
+          "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs --paths-from missing > modules 2> diagnostics || status=$?
+          test "$status" -eq 2
+          test ! -s modules
+          grep -F "Could not find file '$consumer/missing'." diagnostics
+          status=0
+          printf ' \tMeta/tools-release.json  \0\0' | "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs --affected --paths-from - > modules 2> diagnostics || status=$?
+          test "$status" -eq 2
+          test ! -s modules
+          grep -Fx 'a tools release change requires a base commit' diagnostics
   planner-helpers:
     if: github.event_name == 'workflow_dispatch'
     strategy:

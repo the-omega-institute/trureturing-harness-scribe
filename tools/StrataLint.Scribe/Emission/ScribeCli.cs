@@ -44,9 +44,9 @@ public static class ScribeCli
             if (arguments is ["emit-selected"])
                 return SelectedEmission.Run(FindRepositoryRoot(workingDirectory), error);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var manifest, "--base", var revision])
-                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadPaths(manifest, input), output, revision);
+                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadLeanPaths(manifest, input), output, revision);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var changed])
-                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadPaths(changed, input), output);
+                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadLeanPaths(changed, input), output);
             if (arguments is ["content-check", "--scoped", "--report", var artifact, "--targets-from", var targets,
                 "--paths-from", var changedPaths] && !string.IsNullOrWhiteSpace(artifact)
                 && !string.IsNullOrWhiteSpace(targets) && !string.IsNullOrWhiteSpace(changedPaths))
@@ -74,12 +74,12 @@ public static class ScribeCli
             try
             {
                 foreach (var module in ScribeLeanInputs.Select(FindRepositoryRoot(workingDirectory),
-                    ReadPaths(arguments[2], input)))
+                    ReadLeanPaths(arguments[2], input)))
                     output.WriteLine(module);
                 return 0;
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-                or ArgumentException or FormatException or InvalidOperationException)
+                or ArgumentException or FormatException or InvalidOperationException or InvalidDataException)
             {
                 error.WriteLine(exception.Message);
                 return 2;
@@ -186,9 +186,15 @@ public static class ScribeCli
     /// paths out of a temporary file the caller would then have to clean up.
     /// </summary>
     private static ImmutableArray<string> ReadPaths(string pathsFile, TextReader? input) =>
-        MarkdownFormulaScope.ParsePaths(string.Equals(pathsFile, "-", StringComparison.Ordinal)
+        MarkdownFormulaScope.ParsePaths(ReadPathText(pathsFile, input));
+
+    private static ImmutableArray<string> ReadLeanPaths(string pathsFile, TextReader? input) =>
+        RetiredToolsInventory.LeanPaths(ReadPathText(pathsFile, input));
+
+    private static string ReadPathText(string pathsFile, TextReader? input) =>
+        string.Equals(pathsFile, "-", StringComparison.Ordinal)
             ? (input ?? Console.In).ReadToEnd()
-            : File.ReadAllText(pathsFile));
+            : File.ReadAllText(pathsFile);
 
     private static string FindRepositoryRoot(string workingDirectory)
     {

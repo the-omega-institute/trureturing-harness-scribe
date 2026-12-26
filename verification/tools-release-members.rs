@@ -4,6 +4,7 @@
 use vstd::prelude::*;
 
 mod bytes;
+mod lean_paths;
 mod lean_project;
 mod tools_pin;
 
@@ -176,8 +177,36 @@ fn read_pin(input: &[u8]) -> Option<Vec<u8>> {
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::external)]
-fn write_pin(mut output: impl std::io::Write, bytes: &[u8]) -> std::io::Result<()> {
-    // A binary digest may never trigger stdout's line-buffered write.
+fn path_reply(mut input: impl std::io::Read) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut header = [0; 4];
+    input.read_exact(&mut header).map_err(|e| e.to_string())?;
+    let length = u64::from(u32::from_le_bytes(header)) * 2;
+    let mut bytes = Vec::new();
+    input
+        .take(length + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 != length {
+        return Err("invalid path manifest length".into());
+    }
+    let units: Vec<_> = bytes
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
+    let paths = lean_paths::select(&units);
+    let mut reply = Vec::with_capacity(4 + 8 * paths.len());
+    reply.extend_from_slice(&(paths.len() as u32).to_le_bytes());
+    for path in paths {
+        reply.extend_from_slice(&(path.start as u32).to_le_bytes());
+        reply.extend_from_slice(&(path.end as u32).to_le_bytes());
+    }
+    Ok(reply)
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn write_reply(mut output: impl std::io::Write, bytes: &[u8]) -> std::io::Result<()> {
+    // A binary reply may never trigger stdout's line-buffered write.
     output.write_all(bytes)?;
     output.flush()
 }
@@ -193,6 +222,11 @@ fn run() -> Result<bool, String> {
     use std::io::{self, Read, Write};
 
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if matches!(args.as_slice(), [name] if name == "lean-paths") {
+        let reply = path_reply(io::stdin().lock())?;
+        write_reply(io::stdout().lock(), &reply).map_err(|e| e.to_string())?;
+        return Ok(true);
+    }
     if let [mode, length] = args.as_slice() {
         if mode == "pin" {
             let size = length.parse::<u32>().map_err(|_| "invalid pin length")?;
@@ -210,7 +244,7 @@ fn run() -> Result<bool, String> {
             let Some(bytes) = read_pin(&input) else {
                 return Ok(false);
             };
-            write_pin(io::stdout().lock(), &bytes).map_err(|e| e.to_string())?;
+            write_reply(io::stdout().lock(), &bytes).map_err(|e| e.to_string())?;
             return Ok(true);
         }
     }
@@ -279,6 +313,21 @@ fn main() {
 mod tests {
     use super::*;
 
+    #[test]
+    fn path_frame_counts_units_and_returns_exact_ordinal_ranges() {
+        let input = [5, 0, 0, 0, 98, 0, 0, 0, 32, 0, 97, 0, 10, 0];
+        let expected: Vec<u8> = [2u32, 3, 4, 0, 1]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        assert_eq!(path_reply(&input[..]).unwrap(), expected);
+        for len in 0..input.len() {
+            assert!(path_reply(&input[..len]).is_err());
+        }
+        assert!(path_reply(&[0, 0, 0, 0, 0][..]).is_err());
+        assert_eq!(path_reply(&[0, 0, 0, 0][..]).unwrap(), [0; 4]);
+    }
+
     const KNOWN: &str = "e7ad267e4634cffa184eb9f0d2e28f1469668a6bc56a438d7fa47f9355b3b5d4";
 
     const COMPLETE: &[u8] = &[1; 2 * 143];
@@ -289,7 +338,7 @@ mod tests {
             let mut digest = [0; 32];
             digest[31] = last;
             let mut output = std::io::LineWriter::new(Vec::new());
-            write_pin(&mut output, &digest).unwrap();
+            write_reply(&mut output, &digest).unwrap();
             assert_eq!(output.get_ref(), &digest);
         }
     }
@@ -301,7 +350,7 @@ mod tests {
             drop(reader);
             let mut digest = [0; 32];
             digest[31] = last;
-            let error = write_pin(std::io::LineWriter::new(writer), &digest).unwrap_err();
+            let error = write_reply(std::io::LineWriter::new(writer), &digest).unwrap_err();
             assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
         }
     }
@@ -313,7 +362,7 @@ mod tests {
             .write(true)
             .open("/dev/full")
             .unwrap();
-        let error = write_pin(std::io::LineWriter::new(full), &[0; 32]).unwrap_err();
+        let error = write_reply(std::io::LineWriter::new(full), &[0; 32]).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::StorageFull);
     }
 
