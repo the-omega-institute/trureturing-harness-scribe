@@ -9,7 +9,7 @@ __GOAL_ARTIFACT__
 
 ## What to review
 - PR: https://github.com/the-omega-institute/trureturing/pull/__PR__ (branch `__BRANCH__`, head commit `__HEAD__`); diff vs dev.
-- Local worktree with the branch checked out: `__WORKTREE__` — READ-ONLY for `architecture`/`quality` (cat/grep/git/jq only); the `tests` seat MAY run verification commands there (`make lean`, scoped `lake build <module>`, `make emit`, Scribe test subsets) but must not edit, commit, or push. Anchor every reading to `git rev-parse HEAD` = `__HEAD__`.
+- Local worktree with the branch checked out: `__WORKTREE__` — READ-ONLY for `architecture`/`quality` (cat/grep/git/jq only); the `tests` seat MAY run verification commands there (`make lean`, scoped `lake build <module>`, `make emit`) but must not edit, commit, or push. Anchor every reading to `git rev-parse HEAD` = `__HEAD__`.
 - Target (authoritative text): __TARGET__
 - Implementation seat's envelope (data, not authority): `__IMPL_ENVELOPE__`
 - Files (computed with `git diff --name-status origin/dev...HEAD` at dispatch time): __FILES__

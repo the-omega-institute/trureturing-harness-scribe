@@ -50,4 +50,4 @@ uvx --from copier==9.19.1 copier update --defaults --vcs-ref :current: --answers
 
 要保留依赖更新 PR 并手动合并，在数据文件中设置 `dependabot_auto_merge: false`。要停用定期版本更新，设置 `dependabot_updates: []`。检查并提交生成的 `.github/dependabot.yml`、`.github/workflows/dependabot-auto-merge.yml` 和模板答案的变更。GitHub 的安全更新可在仓库设置中单独管理。
 
-逐文件登记见 [FILEMAP.json](FILEMAP.json)。Scribe 的 C# 渲染器与专属测试使用 global.json 指定的 .NET SDK。
+[FILEMAP.json](FILEMAP.json) registers individual files. The Scribe renderer uses the .NET SDK pinned in `global.json`.
