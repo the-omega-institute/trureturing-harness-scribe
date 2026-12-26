@@ -36,29 +36,14 @@ internal static class PullRequestLeanChecks
         };
     }
 
-    internal static ImmutableArray<string> ExpandReleasePaths(string root, ImmutableArray<string> paths, string? baseRevision,
-        Action<string>? observeBase = null)
+    internal static int Plan(string root, string manifest, TextWriter output, string? baseRevision = null)
     {
-        if (!paths.Contains(ToolsRelease.PinPath)) return paths;
-        if (baseRevision is null) throw new InvalidDataException("a tools release change requires a base commit");
-        return [.. paths.Where(path => !ToolsRelease.IsTool(path)),
-            .. ToolsRelease.PlannerChanges(root, baseRevision,
-                (digest, hasCurrentTools) => RetiredToolsInventory.Read(root, digest, hasCurrentTools), observeBase)
-                .Select(change => change.Path)];
-    }
-
-    // Once the archives have been compared, the lock is provenance for the selected
-    // inputs. Admission still needs the expanded change set including the lock.
-    internal static RawChangeSet SemanticChanges(RawChangeSet expanded) => expanded.ContainsPath(ToolsRelease.PinPath)
-        ? RawChangeSet.CreateWithKinds(expanded.Entries.Where(change => change.Path.Value != ToolsRelease.PinPath)
-            .Select(change => (change.Path.Value, change.Kind)))
-        : expanded;
-
-    internal static int Plan(string root, ImmutableArray<string> paths, TextWriter output, string? baseRevision = null)
-    {
+        var selection = RetiredToolsInventory.AffectedPaths(manifest, baseRevision is not null);
         string? archive = null;
-        var expanded = ExpandReleasePaths(root, paths, baseRevision, digest => archive = digest);
-        var changes = SemanticChanges(RawChangeSet.Create(expanded));
+        var changes = selection.SemanticChanges(() =>
+            ToolsRelease.PlannerChanges(root, baseRevision!,
+                (digest, hasCurrentTools) => RetiredToolsInventory.Read(root, digest, hasCurrentTools),
+                digest => archive = digest).Select(change => change.Path));
         var frozenPaths = changes.Paths.Select(static path => path.Value)
             .Where(FrozenStatePath.IsUnderRoot).ToHashSet(StringComparer.Ordinal);
         var needImports = frozenPaths.Count > 0 || changes.Paths.Any(path => Module(path.Value) is not null);
@@ -71,7 +56,7 @@ internal static class PullRequestLeanChecks
         var snapshot = Decode(raw);
         var baseline = baseRevision is null || frozenPaths.Count == 0 ? null
             : Decode(GitRepositorySnapshotReader.ReadRevision(root, baseRevision, [.. frozenPaths]));
-        var plan = CreatePlan(root, snapshot, changes, archive, paths, baseline);
+        var plan = CreatePlan(root, snapshot, changes, archive, selection.Explicit, baseline);
         output.WriteLine(JsonSerializer.Serialize(plan, JsonSerializerOptions.Web));
         return 0;
     }

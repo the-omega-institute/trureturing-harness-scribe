@@ -9,6 +9,22 @@ using StrataLint.Runtime;
 
 namespace StrataLint.Scribe;
 
+internal sealed record ReleaseExpansion(ImmutableArray<string> Retained, int PinIndex);
+
+internal sealed record AffectedSelection(ImmutableArray<string> Explicit, ReleaseExpansion? Expansion)
+{
+    internal RawChangeSet SemanticChanges(Func<IEnumerable<string>> compareArchive)
+    {
+        if (Expansion is null) return RawChangeSet.Create(Explicit);
+
+        // Validate the complete ordered input, including collisions with the pin.
+        // Only then can the native index be applied to the retained prefix.
+        var expanded = RawChangeSet.Create([.. Expansion.Retained, .. compareArchive()]);
+        return RawChangeSet.CreateWithKinds(expanded.Entries.RemoveAt(Expansion.PinIndex)
+            .Select(change => (change.Path.Value, change.Kind)));
+    }
+}
+
 internal static class RetiredToolsInventory
 {
     internal static IReadOnlySet<string>? UnchangedModules(string root, string? digest, RepositorySnapshot snapshot,
@@ -54,8 +70,52 @@ internal static class RetiredToolsInventory
         return result is null ? null : (result.ExitCode, result.StandardOutput, result.StandardError);
     }
 
-    internal static ImmutableArray<string> LeanPaths(string text,
-        Func<string[], ReadOnlyMemory<byte>, int, (int ExitCode, byte[] StandardOutput, byte[] StandardError)?>? invoke = null)
+    internal delegate (int ExitCode, byte[] StandardOutput, byte[] StandardError)? PathRequest(
+        string[] arguments, ReadOnlyMemory<byte> input, int limit);
+
+    internal static ImmutableArray<string> LeanPaths(string text, PathRequest? invoke = null)
+    {
+        var bytes = RequestPaths(text, ["lean-paths"], 4 + 8 * MaxPaths(text), invoke);
+        return ReadRanges(text, bytes);
+    }
+
+    internal static AffectedSelection AffectedPaths(string text, bool hasBase, PathRequest? invoke = null)
+    {
+        ReadOnlySpan<byte> bytes = RequestPaths(text, ["lean-affected", hasBase ? "base" : "no-base"],
+            13 + 12 * MaxPaths(text), invoke);
+        if (bytes is [1] && !hasBase)
+            throw new InvalidDataException("a tools release change requires a base commit");
+        if (bytes is [0, .. var direct]) return new(ReadRanges(text, direct), null);
+        if (!hasBase || bytes.Length < 13 || bytes[0] != 2)
+            throw new InvalidDataException("invalid affected path response");
+
+        var count = BinaryPrimitives.ReadInt32LittleEndian(bytes[1..]);
+        if (count <= 0 || count > (bytes.Length - 13) / 8)
+            throw new InvalidDataException("invalid affected path count");
+        var paths = ReadRanges(text, bytes.Slice(1, 4 + 8 * count));
+        var tail = bytes[(5 + 8 * count)..];
+        var pin = BinaryPrimitives.ReadInt32LittleEndian(tail);
+        var retained = BinaryPrimitives.ReadInt32LittleEndian(tail[4..]);
+        if (pin < 0 || pin >= retained || retained > count || tail.Length != 8L + 4L * retained)
+            throw new InvalidDataException("invalid affected expansion");
+
+        var prefix = ImmutableArray.CreateBuilder<string>(retained);
+        var previous = -1;
+        for (var i = 0; i < retained; ++i)
+        {
+            var index = BinaryPrimitives.ReadInt32LittleEndian(tail[(8 + 4 * i)..]);
+            if (index <= previous || index >= count)
+                throw new InvalidDataException("invalid affected path index");
+            prefix.Add(paths[index]);
+            previous = index;
+        }
+        return new(paths, new(prefix.MoveToImmutable(), pin));
+    }
+
+    // Each nonempty range after the first needs a delimiter and a character.
+    private static long MaxPaths(string text) => (text.Length + 1L) / 2;
+
+    private static byte[] RequestPaths(string text, string[] arguments, long maximumBytes, PathRequest? invoke)
     {
         // Send raw UTF-16 units, including isolated surrogates. Even the empty
         // manifest has a header so the child never inherits the caller's stdin.
@@ -64,25 +124,30 @@ internal static class RetiredToolsInventory
         for (var i = 0; i < text.Length; ++i)
             BinaryPrimitives.WriteUInt16LittleEndian(request.AsSpan(4 + 2 * i), text[i]);
 
-        // Each nonempty range after the first needs a delimiter and a character.
-        var limit = (int)Math.Min(int.MaxValue, 4 + 8 * ((text.Length + 1L) / 2));
+        var limit = (int)Math.Min(int.MaxValue, maximumBytes);
         invoke ??= static (args, input, maximum) =>
         {
             var result = Run(AppContext.BaseDirectory, args, input, Math.Max(4 * 1024 * 1024, maximum));
             return result is null ? null : (result.ExitCode, result.StandardOutput, result.StandardError);
         };
-        if (invoke(["lean-paths"], request, limit) is not
+        if (invoke(arguments, request, limit) is not
             { ExitCode: 0, StandardError.Length: 0, StandardOutput: var bytes })
             throw new InvalidDataException("Lean path selection failed");
-        if (bytes.Length < 4 || bytes.Length > limit || (bytes.Length - 4) % 8 != 0
+        if (bytes.Length > limit) throw new InvalidDataException("invalid Lean path response");
+        return bytes;
+    }
+
+    private static ImmutableArray<string> ReadRanges(string text, ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length < 4 || (bytes.Length - 4) % 8 != 0 || (bytes.Length - 4) / 8 > MaxPaths(text)
             || BinaryPrimitives.ReadInt32LittleEndian(bytes) != (bytes.Length - 4) / 8)
             throw new InvalidDataException("invalid Lean path response");
 
         var paths = ImmutableArray.CreateBuilder<string>((bytes.Length - 4) / 8);
         for (var offset = 4; offset < bytes.Length; offset += 8)
         {
-            var start = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset));
-            var end = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset + 4));
+            var start = BinaryPrimitives.ReadInt32LittleEndian(bytes[offset..]);
+            var end = BinaryPrimitives.ReadInt32LittleEndian(bytes[(offset + 4)..]);
             if (start < 0 || end <= start || end > text.Length)
                 throw new InvalidDataException("invalid Lean path range");
             paths.Add(text[start..end]);
@@ -113,7 +178,7 @@ internal static class RetiredToolsInventory
             var operation = arguments switch
             {
                 ["lean-digest" or "lean-origin"] => "Lean project identity verifier",
-                ["lean-paths"] => "Lean path selection",
+                ["lean-paths"] or ["lean-affected", _] => "Lean path selection",
                 _ => "tools release inventory",
             };
             throw new InvalidDataException($"{operation} failed: {exception.Message}", exception);

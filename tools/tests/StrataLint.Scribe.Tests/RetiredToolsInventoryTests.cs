@@ -54,6 +54,96 @@ public sealed class RetiredToolsInventoryTests
         Assert.Throws<InvalidDataException>(() => RetiredToolsInventory.LeanPaths("", (_, _, _) => null));
     }
 
+    private static byte[] AffectedReply(byte tag, params int[] words)
+    {
+        var bytes = new byte[1 + 4 * words.Length];
+        bytes[0] = tag;
+        for (var i = 0; i < words.Length; ++i)
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(1 + 4 * i), words[i]);
+        return bytes;
+    }
+
+    [Fact]
+    public void AffectedChangesKeepExplicitPathsAndApplyTheNativeIndicesOnlyAfterExpansion()
+    {
+        // Deliberately use stand-in names. The transport must not classify them.
+        var selection = RetiredToolsInventory.AffectedPaths("A\0B\0C\0D", true, (args, request, limit) =>
+        {
+            Assert.Equal(new[] { "lean-affected", "base" }, args);
+            Assert.Equal(18, request.Length);
+            Assert.Equal(61, limit);
+            return (0, AffectedReply(2, 4, 0, 1, 2, 3, 4, 5, 6, 7, 1, 3, 0, 2, 3), []);
+        });
+        var changes = selection.SemanticChanges(() => ["tools/x", "tools/y"]);
+        Assert.Equal(new[] { "A", "D", "tools/x", "tools/y" }, changes.Paths.Select(p => p.Value));
+        Assert.All(changes.Entries, e => Assert.Equal(RawChangeKind.Modified, e.Kind));
+        Assert.Equal(new[] { "A", "B", "C", "D" }, selection.Explicit);
+        Assert.Throws<ArgumentException>(() => selection.SemanticChanges(() => ["c"]));
+    }
+
+    [Fact]
+    public void ArchiveEnumerationFinishesBeforePathValidationAndPinRemoval()
+    {
+        static IEnumerable<string> Broken()
+        {
+            yield return "tools/x";
+            throw new InvalidDataException("archive failure");
+        }
+        var selection = new AffectedSelection(["../bad", ToolsRelease.PinPath],
+            new(["../bad", ToolsRelease.PinPath], 1));
+        Assert.Equal("archive failure",
+            Assert.Throws<InvalidDataException>(() => selection.SemanticChanges(Broken)).Message);
+        Assert.Throws<ArgumentException>(() => selection.SemanticChanges(() => []));
+        var collision = new AffectedSelection([ToolsRelease.PinPath, "meta/tools-release.json"],
+            new([ToolsRelease.PinPath, "meta/tools-release.json"], 0));
+        Assert.Throws<ArgumentException>(() => collision.SemanticChanges(() => []));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DirectAffectedSelectionSkipsArchiveAccess(bool hasBase)
+    {
+        var selection = RetiredToolsInventory.AffectedPaths("tools/x", hasBase, (args, _, _) =>
+        {
+            Assert.Equal(new[] { "lean-affected", hasBase ? "base" : "no-base" }, args);
+            return (0, AffectedReply(0, 1, 0, 7), []);
+        });
+        var changes = selection.SemanticChanges(() => throw new InvalidOperationException());
+        Assert.Equal("tools/x", Assert.Single(changes.Paths).Value);
+    }
+
+    [Fact]
+    public void AffectedSelectionRejectsBadTagsLengthsIndicesAndFailedTransport()
+    {
+        static void Reject(byte[] bytes, bool hasBase = true, int code = 0, int errors = 0) =>
+            Assert.Throws<InvalidDataException>(() => RetiredToolsInventory.AffectedPaths("a\0b", hasBase,
+                (_, _, _) => (code, bytes, new byte[errors])));
+
+        var valid = AffectedReply(2, 2, 0, 1, 2, 3, 0, 2, 0, 1);
+        for (var i = 0; i < valid.Length; ++i) Reject(valid[..i]);
+        Reject([.. valid, 0]);
+        Reject(valid, false);
+        Reject(valid, code: 2);
+        Reject(valid, errors: 1);
+        Reject([3]);
+        Reject([1]);
+        Reject([1, 0], false);
+        Reject(AffectedReply(0, 2, 0, 1, 2, 4));
+        Reject(AffectedReply(2, int.MaxValue, 0, 0));
+        Reject(AffectedReply(2, 1, 0, 1, 0, 0));
+        Reject(AffectedReply(2, 1, 0, 1, 1, 1, 0));
+        Reject(AffectedReply(2, 1, 0, 1, -1, 1, 0));
+        Reject(AffectedReply(2, 1, 0, 1, 0, 1, -1));
+        Reject(AffectedReply(2, 1, 0, 1, 0, 1, 1));
+        Reject(AffectedReply(2, 2, 0, 1, 2, 3, 0, 2, 1, 0));
+        Reject(AffectedReply(2, 2, 0, 1, 2, 3, 0, 2, 0, 0));
+        Assert.Throws<InvalidDataException>(() => RetiredToolsInventory.AffectedPaths("", true, (_, _, _) => null));
+        var failure = Assert.Throws<InvalidDataException>(() =>
+            RetiredToolsInventory.AffectedPaths("x", false, (_, _, _) => (0, [1], [])));
+        Assert.Equal("a tools release change requires a base commit", failure.Message);
+    }
+
     [Fact]
     public void PinInputIsTransportedVerbatimAndDigestBytesStayInOrder()
     {

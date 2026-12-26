@@ -3577,6 +3577,18 @@
       "edges": []
     },
     {
+      "path": "verification/release_paths.rs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:verification/tools-release-members.rs"
+        }
+      ]
+    },
+    {
       "path": "verification/resource-manifest.rs",
       "owner": "scribe",
       "surface": "product",

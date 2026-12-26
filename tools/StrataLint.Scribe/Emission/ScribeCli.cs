@@ -44,9 +44,9 @@ public static class ScribeCli
             if (arguments is ["emit-selected"])
                 return SelectedEmission.Run(FindRepositoryRoot(workingDirectory), error);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var manifest, "--base", var revision])
-                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadLeanPaths(manifest, input), output, revision);
+                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadPathText(manifest, input), output, revision);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var changed])
-                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadLeanPaths(changed, input), output);
+                return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), ReadPathText(changed, input), output);
             if (arguments is ["content-check", "--scoped", "--report", var artifact, "--targets-from", var targets,
                 "--paths-from", var changedPaths] && !string.IsNullOrWhiteSpace(artifact)
                 && !string.IsNullOrWhiteSpace(targets) && !string.IsNullOrWhiteSpace(changedPaths))
