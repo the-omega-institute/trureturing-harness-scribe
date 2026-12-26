@@ -8,6 +8,7 @@ on:
       - global.json
       - verification/bytes.rs
       - verification/scoped_report.rs
+      - tools/StrataLint.Engine/Runtime/GitRepositorySnapshotReader.cs
       - tools/StrataLint.Engine/Snapshot/RawLeanReportArtifact.cs
       - tools/StrataLint.Scribe/Emission/PullRequestLeanChecks.cs
       - tools/StrataLint.Scribe/Emission/ScopedReportInput.cs
@@ -15,6 +16,7 @@ on:
       - tools/StrataLint.Scribe/StrataLint.Scribe.csproj
       - tools/tests/StrataLint.Scribe.Tests/ScopedReportInstallationTests.cs
       - tools/tests/StrataLint.Scribe.Tests/SelectedEmissionTests.cs
+      - tools/tests/StrataLint.Scribe.Tests/Support/SnapshotCommandMock.cs
       - tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj
   pull_request:
     paths: *inputs
@@ -125,7 +127,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          sparse-checkout: global.json
+          sparse-checkout: |
+            /global.json
+            /verification/scoped_report.rs
           sparse-checkout-cone-mode: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
@@ -135,7 +139,11 @@ jobs:
           name: scoped-installation
           path: ${{ runner.temp }}
       - run: rustup toolchain install 1.95.0 --profile minimal
-      - name: Exercise withdrawal, incompatible export and rollback in the installed candidate
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: scoped-library-${{ matrix.rid }}
+          path: ${{ runner.temp }}/reference
+      - name: Check installed bytes, nonempty CLI, withdrawal and recovery
         shell: bash
         run: |
           set -euo pipefail
@@ -145,7 +153,11 @@ jobs:
           tar -xzf trureturing-scribe-tests.tar.gz -C installed
           cd installed
           library="scribe-scoped-report-$RID"
+          (cd "$RUNNER_TEMP/reference" && shasum -a 256 -c "$RID.sha256")
           verify_tests() {
+            if [[ "$1" == paired ]]; then
+              cmp "$RUNNER_TEMP/reference/$library" "$library"
+            fi
             SCRIBE_SCOPED_REPORT_INSTALLATION="$1" dotnet vstest StrataLint.Scribe.Tests.dll \
               --TestCaseFilter:FullyQualifiedName~ScopedReportInstallationTests.ScopedCommandUsesTheInstalledDecision \
               -- RunConfiguration.TreatNoTestsAsError=true
@@ -156,5 +168,9 @@ jobs:
           rustup run 1.95.0 rustc --edition=2021 --crate-type=cdylib --crate-name missing_export - \
             -o "$library" </dev/null
           verify_tests missing-export
+          # Compile the unchanged routing entry alone, before the row comparison module.
+          sed '/^mod bytes;$/,$d' "$GITHUB_WORKSPACE/verification/scoped_report.rs" > "$RUNNER_TEMP/route_only.rs"
+          rustup run 1.95.0 rustc --edition=2021 --crate-type=cdylib "$RUNNER_TEMP/route_only.rs" -o "$library"
+          verify_tests route-only
           mv "$RUNNER_TEMP/paired" "$library"
           verify_tests paired
