@@ -176,6 +176,19 @@ fn read_pin(input: &[u8]) -> Option<Vec<u8>> {
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::external)]
+fn write_pin(mut output: impl std::io::Write, bytes: &[u8]) -> std::io::Result<()> {
+    // A binary digest may never trigger stdout's line-buffered write.
+    output.write_all(bytes)?;
+    output.flush()
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn report_error(mut diagnostics: impl std::io::Write, error: &str) {
+    // Losing stderr must not turn a transport failure into a panic.
+    let _ = writeln!(diagnostics, "{error}");
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::external)]
 fn run() -> Result<bool, String> {
     use std::io::{self, Read, Write};
 
@@ -197,10 +210,7 @@ fn run() -> Result<bool, String> {
             let Some(bytes) = read_pin(&input) else {
                 return Ok(false);
             };
-            io::stdout()
-                .lock()
-                .write_all(&bytes)
-                .map_err(|e| e.to_string())?;
+            write_pin(io::stdout().lock(), &bytes).map_err(|e| e.to_string())?;
             return Ok(true);
         }
     }
@@ -259,7 +269,7 @@ fn main() {
         Ok(true) => (),
         Ok(false) => std::process::exit(1),
         Err(error) => {
-            eprintln!("{error}");
+            report_error(std::io::stderr().lock(), &error);
             std::process::exit(2);
         }
     }
@@ -272,6 +282,50 @@ mod tests {
     const KNOWN: &str = "e7ad267e4634cffa184eb9f0d2e28f1469668a6bc56a438d7fa47f9355b3b5d4";
 
     const COMPLETE: &[u8] = &[1; 2 * 143];
+
+    #[test]
+    fn pin_reply_reaches_the_underlying_stream_before_success() {
+        for last in [0, b'\n'] {
+            let mut digest = [0; 32];
+            digest[31] = last;
+            let mut output = std::io::LineWriter::new(Vec::new());
+            write_pin(&mut output, &digest).unwrap();
+            assert_eq!(output.get_ref(), &digest);
+        }
+    }
+
+    #[test]
+    fn pin_reply_reports_a_closed_pipe_with_or_without_a_line_feed() {
+        for last in [0, b'\n'] {
+            let (reader, writer) = std::io::pipe().unwrap();
+            drop(reader);
+            let mut digest = [0; 32];
+            digest[31] = last;
+            let error = write_pin(std::io::LineWriter::new(writer), &digest).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pin_reply_reports_a_full_device() {
+        let full = std::fs::File::options()
+            .write(true)
+            .open("/dev/full")
+            .unwrap();
+        let error = write_pin(std::io::LineWriter::new(full), &[0; 32]).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::StorageFull);
+    }
+
+    #[test]
+    fn transport_diagnostic_tolerates_a_closed_pipe() {
+        let mut captured = Vec::new();
+        report_error(&mut captured, "invalid pin length");
+        assert_eq!(captured, b"invalid pin length\n");
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        report_error(writer, "invalid pin length");
+    }
 
     #[test]
     fn every_member_needs_both_a_change_and_an_effective_source() {
