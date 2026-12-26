@@ -16,11 +16,11 @@ verus! {
             || c == 8287 || c == 12288
     }
 
-    spec fn valid(s: Seq<u16>, p: Span) -> bool {
+    pub(crate) open spec fn valid(s: Seq<u16>, p: Span) -> bool {
         p.start < p.end <= s.len()
     }
 
-    spec fn bounded(s: Seq<u16>, ps: Seq<Span>) -> bool {
+    pub(crate) open spec fn bounded(s: Seq<u16>, ps: Seq<Span>) -> bool {
         forall|i: int| 0 <= i < ps.len() ==> valid(s, #[trigger] ps[i])
     }
 
@@ -274,7 +274,7 @@ fn sort_unique(s: &[u16], input: &[Span]) -> Vec<Span> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ps => ensures
-    sorted(s@, ps@), keys(s@, ps@) == keys(s@, manifest(s@)),
+    bounded(s@, ps@), sorted(s@, ps@), keys(s@, ps@) == keys(s@, manifest(s@)),
 ))]
 pub(crate) fn select(s: &[u16]) -> Vec<Span> {
     let paths = fields(s);

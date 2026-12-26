@@ -6,6 +6,7 @@ use vstd::prelude::*;
 mod bytes;
 mod lean_paths;
 mod lean_project;
+mod release_paths;
 mod tools_pin;
 
 type Digest = (u128, u128);
@@ -177,7 +178,11 @@ fn read_pin(input: &[u8]) -> Option<Vec<u8>> {
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::external)]
-fn path_reply(mut input: impl std::io::Read) -> Result<Vec<u8>, String> {
+fn path_reply(
+    mut input: impl std::io::Read,
+    affected_base: Option<bool>,
+) -> Result<Vec<u8>, String> {
+    use release_paths::Route;
     use std::io::Read;
     let mut header = [0; 4];
     input.read_exact(&mut header).map_err(|e| e.to_string())?;
@@ -194,12 +199,31 @@ fn path_reply(mut input: impl std::io::Read) -> Result<Vec<u8>, String> {
         .chunks_exact(2)
         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
         .collect();
-    let paths = lean_paths::select(&units);
-    let mut reply = Vec::with_capacity(4 + 8 * paths.len());
+    let (paths, route) = match affected_base {
+        None => (lean_paths::select(&units), None),
+        Some(base) => {
+            let (paths, route) = release_paths::affected(&units, base);
+            (paths, Some(route))
+        }
+    };
+    let mut reply = Vec::with_capacity(5 + 8 * paths.len());
+    match &route {
+        None => (),
+        Some(Route::Direct) => reply.push(0),
+        Some(Route::MissingBase) => return Ok(vec![1]),
+        Some(Route::Expand { .. }) => reply.push(2),
+    }
     reply.extend_from_slice(&(paths.len() as u32).to_le_bytes());
     for path in paths {
         reply.extend_from_slice(&(path.start as u32).to_le_bytes());
         reply.extend_from_slice(&(path.end as u32).to_le_bytes());
+    }
+    if let Some(Route::Expand { retained, pin }) = route {
+        reply.extend_from_slice(&(pin as u32).to_le_bytes());
+        reply.extend_from_slice(&(retained.len() as u32).to_le_bytes());
+        for index in retained {
+            reply.extend_from_slice(&(index as u32).to_le_bytes());
+        }
     }
     Ok(reply)
 }
@@ -222,8 +246,17 @@ fn run() -> Result<bool, String> {
     use std::io::{self, Read, Write};
 
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if matches!(args.as_slice(), [name] if name == "lean-paths") {
-        let reply = path_reply(io::stdin().lock())?;
+    if matches!(
+        args.first().map(String::as_str),
+        Some("lean-paths" | "lean-affected")
+    ) {
+        let base = match args.as_slice() {
+            [name] if name == "lean-paths" => None,
+            [name, value] if name == "lean-affected" && value == "base" => Some(true),
+            [name, value] if name == "lean-affected" && value == "no-base" => Some(false),
+            _ => return Err("invalid Lean path arguments".into()),
+        };
+        let reply = path_reply(io::stdin().lock(), base)?;
         write_reply(io::stdout().lock(), &reply).map_err(|e| e.to_string())?;
         return Ok(true);
     }
@@ -320,12 +353,31 @@ mod tests {
             .into_iter()
             .flat_map(u32::to_le_bytes)
             .collect();
-        assert_eq!(path_reply(&input[..]).unwrap(), expected);
+        assert_eq!(path_reply(&input[..], None).unwrap(), expected);
         for len in 0..input.len() {
-            assert!(path_reply(&input[..len]).is_err());
+            assert!(path_reply(&input[..len], None).is_err());
         }
-        assert!(path_reply(&[0, 0, 0, 0, 0][..]).is_err());
-        assert_eq!(path_reply(&[0, 0, 0, 0][..]).unwrap(), [0; 4]);
+        assert!(path_reply(&[0, 0, 0, 0, 0][..], None).is_err());
+        assert_eq!(path_reply(&[0, 0, 0, 0][..], None).unwrap(), [0; 4]);
+    }
+
+    #[test]
+    fn affected_frame_keeps_explicit_ranges_and_indexes_the_validated_prefix() {
+        let text = "tools/a\0Meta/tools-release.json\0A";
+        let mut input = (text.len() as u32).to_le_bytes().to_vec();
+        input.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+        assert_eq!(path_reply(&input[..], Some(false)).unwrap(), [1]);
+        let mut reply = vec![2];
+        reply.extend(
+            [3u32, 32, 33, 8, 31, 0, 7, 1, 2, 0, 1]
+                .into_iter()
+                .flat_map(u32::to_le_bytes),
+        );
+        assert_eq!(path_reply(&input[..], Some(true)).unwrap(), reply);
+        for base in [false, true] {
+            assert_eq!(path_reply(&[0; 4][..], Some(base)).unwrap(), [0; 5]);
+            assert!(path_reply(&input[1..], Some(base)).is_err());
+        }
     }
 
     const KNOWN: &str = "e7ad267e4634cffa184eb9f0d2e28f1469668a6bc56a438d7fa47f9355b3b5d4";

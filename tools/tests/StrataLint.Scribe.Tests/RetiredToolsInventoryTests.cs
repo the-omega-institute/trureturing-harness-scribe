@@ -1,6 +1,7 @@
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text.Json;
 using StrataLint.Engine;
 
 namespace StrataLint.Scribe.Tests;
@@ -52,6 +53,96 @@ public sealed class RetiredToolsInventoryTests
     public void MissingPathSelectorCannotFallBackToManagedSelection()
     {
         Assert.Throws<InvalidDataException>(() => RetiredToolsInventory.LeanPaths("", (_, _, _) => null));
+    }
+
+    private static byte[] AffectedReply(byte tag, params int[] words)
+    {
+        var bytes = new byte[1 + 4 * words.Length];
+        bytes[0] = tag;
+        for (var i = 0; i < words.Length; ++i)
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(1 + 4 * i), words[i]);
+        return bytes;
+    }
+
+    [Fact]
+    public void AffectedChangesKeepExplicitPathsAndApplyTheNativeIndicesOnlyAfterExpansion()
+    {
+        // Deliberately use stand-in names. The transport must not classify them.
+        var selection = RetiredToolsInventory.AffectedPaths("A\0B\0C\0D", true, (args, request, limit) =>
+        {
+            Assert.Equal(new[] { "lean-affected", "base" }, args);
+            Assert.Equal(18, request.Length);
+            Assert.Equal(61, limit);
+            return (0, AffectedReply(2, 4, 0, 1, 2, 3, 4, 5, 6, 7, 1, 3, 0, 2, 3), []);
+        });
+        var changes = selection.SemanticChanges(() => ["tools/x", "tools/y"]);
+        Assert.Equal(new[] { "A", "D", "tools/x", "tools/y" }, changes.Paths.Select(p => p.Value));
+        Assert.All(changes.Entries, e => Assert.Equal(RawChangeKind.Modified, e.Kind));
+        Assert.Equal(new[] { "A", "B", "C", "D" }, selection.Explicit);
+        Assert.Throws<ArgumentException>(() => selection.SemanticChanges(() => ["c"]));
+    }
+
+    [Fact]
+    public void ArchiveEnumerationFinishesBeforePathValidationAndPinRemoval()
+    {
+        static IEnumerable<string> Broken()
+        {
+            yield return "tools/x";
+            throw new InvalidDataException("archive failure");
+        }
+        var selection = new AffectedSelection(["../bad", ToolsRelease.PinPath],
+            new(["../bad", ToolsRelease.PinPath], 1));
+        Assert.Equal("archive failure",
+            Assert.Throws<InvalidDataException>(() => selection.SemanticChanges(Broken)).Message);
+        Assert.Throws<ArgumentException>(() => selection.SemanticChanges(() => []));
+        var collision = new AffectedSelection([ToolsRelease.PinPath, "meta/tools-release.json"],
+            new([ToolsRelease.PinPath, "meta/tools-release.json"], 0));
+        Assert.Throws<ArgumentException>(() => collision.SemanticChanges(() => []));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DirectAffectedSelectionSkipsArchiveAccess(bool hasBase)
+    {
+        var selection = RetiredToolsInventory.AffectedPaths("tools/x", hasBase, (args, _, _) =>
+        {
+            Assert.Equal(new[] { "lean-affected", hasBase ? "base" : "no-base" }, args);
+            return (0, AffectedReply(0, 1, 0, 7), []);
+        });
+        var changes = selection.SemanticChanges(() => throw new InvalidOperationException());
+        Assert.Equal("tools/x", Assert.Single(changes.Paths).Value);
+    }
+
+    [Fact]
+    public void AffectedSelectionRejectsBadTagsLengthsIndicesAndFailedTransport()
+    {
+        static void Reject(byte[] bytes, bool hasBase = true, int code = 0, int errors = 0) =>
+            Assert.Throws<InvalidDataException>(() => RetiredToolsInventory.AffectedPaths("a\0b", hasBase,
+                (_, _, _) => (code, bytes, new byte[errors])));
+
+        var valid = AffectedReply(2, 2, 0, 1, 2, 3, 0, 2, 0, 1);
+        for (var i = 0; i < valid.Length; ++i) Reject(valid[..i]);
+        Reject([.. valid, 0]);
+        Reject(valid, false);
+        Reject(valid, code: 2);
+        Reject(valid, errors: 1);
+        Reject([3]);
+        Reject([1]);
+        Reject([1, 0], false);
+        Reject(AffectedReply(0, 2, 0, 1, 2, 4));
+        Reject(AffectedReply(2, int.MaxValue, 0, 0));
+        Reject(AffectedReply(2, 1, 0, 1, 0, 0));
+        Reject(AffectedReply(2, 1, 0, 1, 1, 1, 0));
+        Reject(AffectedReply(2, 1, 0, 1, -1, 1, 0));
+        Reject(AffectedReply(2, 1, 0, 1, 0, 1, -1));
+        Reject(AffectedReply(2, 1, 0, 1, 0, 1, 1));
+        Reject(AffectedReply(2, 2, 0, 1, 2, 3, 0, 2, 1, 0));
+        Reject(AffectedReply(2, 2, 0, 1, 2, 3, 0, 2, 0, 0));
+        Assert.Throws<InvalidDataException>(() => RetiredToolsInventory.AffectedPaths("", true, (_, _, _) => null));
+        var failure = Assert.Throws<InvalidDataException>(() =>
+            RetiredToolsInventory.AffectedPaths("x", false, (_, _, _) => (0, [1], [])));
+        Assert.Equal("a tools release change requires a base commit", failure.Message);
     }
 
     [Fact]
@@ -108,6 +199,81 @@ public sealed class RetiredToolsInventoryTests
         {
             temporary.Delete(recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AffectedPlanReusesInspectorModulesOnlyForSyntheticRemovals(bool explicitTool)
+    {
+        const string pin = ToolsRelease.PinPath;
+        const string tool = "tools/a";
+        const string digest = "archive";
+        // The handoff covers 143 files, including one Lake configuration.
+        var programs = Enumerable.Range(0, 142).Select(i => $"Inspector{i:D3}").ToArray();
+        var files = programs.Select(name => $"tools/lean-inspector/{name}.lean")
+            .Append("tools/lean-inspector/lakefile.lean").ToArray();
+        var manifest = explicitTool ? pin + "\0" + tool : pin;
+        var selection = RetiredToolsInventory.AffectedPaths(manifest, true, (args, input, _) =>
+        {
+            Assert.Equal(new[] { "lean-affected", "base" }, args);
+            Assert.Equal(manifest, System.Text.Encoding.Unicode.GetString(input.Span[4..]));
+            return (0, explicitTool
+                ? AffectedReply(2, 2, 0, pin.Length, pin.Length + 1, manifest.Length, 0, 1, 0)
+                : AffectedReply(2, 1, 0, pin.Length, 0, 1, 0), []);
+        });
+
+        RawRepositoryEntry[] entries =
+        [
+            RawRepositoryEntry.FromText(PublishedLeanProject.ProfilePath, "profile"),
+            RawRepositoryEntry.FromText(PublishedLeanProject.ManifestPath, "binding"),
+            RawRepositoryEntry.FromText(PublishedLeanProject.InspectorModulesManifest, "modules"),
+            RawRepositoryEntry.FromText("Meta/ReportProducers/scribe-content.json", """
+                {"schema":"report-producer-scope-v2","registration":"lean-report-inputs.json","scope":"scribe-content","projects":[]}
+                """),
+            RawRepositoryEntry.FromText(ReportProducerScope.InputManifest, """
+                {"inspector_sources":{"include":[],"exclude":[]},"producer_scopes":{
+                  "lean-report":{"include":[
+                    {"pattern":"Meta/ReportProducers/lean-managed-project.json","optional":false},
+                    {"pattern":".config/mise/conf.d/compiled-judge-runtime.toml","optional":false}
+                  ],"exclude":[]},"scribe-content":{"include":[],"exclude":[]}}}
+                """),
+            RawRepositoryEntry.FromText(ReportProducerScope.EngineeringManifest,
+                """{"version":1,"projects":[],"historical_projects":[],"rule_build_inputs":[]}""")
+        ];
+        var inventory = entries.Select(e => new RepositoryPathInventoryEntry(e.Path, "100644", "regular", "100644", null));
+        var snapshot = Assert.IsType<SnapshotDecodeOutcome.Decoded>(
+            SnapshotDecoder.Decode(RawRepositorySnapshot.Create(entries, [.. inventory]))).Snapshot;
+        var sources = Assert.IsType<SnapshotDecodeOutcome.Decoded>(SnapshotDecoder.Decode(RawRepositorySnapshot.Create(
+            files.Select(path => RawRepositoryEntry.FromText(path, "import Lean\n"))))).Snapshot;
+        var calls = 0;
+        using var output = new StringWriter();
+        var exit = PullRequestLeanChecks.Plan("host", selection, output,
+            observe => { observe(digest); return files; },
+            (changes, archive) =>
+            {
+                Assert.Equal(digest, archive);
+                Assert.Equal(files, changes.Paths.Select(path => path.Value));
+                return (snapshot, null);
+            },
+            _ => new(new HashSet<string>(), new Dictionary<string, IReadOnlySet<string>>(),
+                sources, files.ToHashSet(StringComparer.Ordinal), null),
+            (root, args, facts) =>
+            {
+                calls++;
+                Assert.Equal("host", root);
+                Assert.Equal("unchanged", args[0]);
+                Assert.Equal(digest, args[1]);
+                Assert.Equal("143", args[3]);
+                Assert.Equal(Enumerable.Repeat((byte)1, 286), facts.ToArray());
+                return true;
+            });
+
+        Assert.Equal(0, exit);
+        using var plan = JsonDocument.Parse(output.ToString());
+        var planned = plan.RootElement.GetProperty("programs").EnumerateArray().Select(p => p.GetString());
+        Assert.Equal<string?>(explicitTool ? programs : [], planned);
+        Assert.Equal(explicitTool ? 0 : 1, calls);
     }
 
     [Theory]
