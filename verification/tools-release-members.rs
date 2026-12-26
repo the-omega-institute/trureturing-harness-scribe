@@ -8,6 +8,7 @@ mod bytes;
 mod closure;
 mod lean_paths;
 mod lean_project;
+mod projection;
 mod release_paths;
 mod tools_pin;
 
@@ -231,6 +232,48 @@ fn path_reply(
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::external)]
+fn word(input: &mut &[u8]) -> Result<usize, &'static str> {
+    let (raw, rest) = input
+        .split_first_chunk::<4>()
+        .ok_or("missing request field")?;
+    *input = rest;
+    Ok(u32::from_le_bytes(*raw) as usize)
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn path_field<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], &'static str> {
+    let len = word(input)?;
+    let path = input.split_off(..len).ok_or("missing path bytes")?;
+    if path.is_empty() || path.contains(&0) || std::str::from_utf8(path).is_err() {
+        return Err("invalid path bytes");
+    }
+    Ok(path)
+}
+
+// Compare exact registration keys, including entries for deleted glob members.
+// Build observations for the complete request before accepting any trigger.
+#[cfg_attr(verus_keep_ghost, verifier::external)]
+fn projection_reply(mut input: &[u8]) -> Result<u8, &'static str> {
+    let registry_size = word(&mut input)?;
+    let change_count = word(&mut input)?;
+    let mut registered = std::collections::HashSet::new();
+    for _ in 0..registry_size {
+        if !registered.insert(path_field(&mut input)?) {
+            return Err("duplicate projection input");
+        }
+    }
+    let mut changes = Vec::new();
+    for _ in 0..change_count {
+        let path = path_field(&mut input)?;
+        changes.push((path, registered.contains(path)));
+    }
+    if !input.is_empty() {
+        return Err("trailing projection data");
+    }
+    Ok(u8::from(projection::required(&changes)))
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::external)]
 fn write_reply(mut output: impl std::io::Write, bytes: &[u8]) -> std::io::Result<()> {
     // A binary reply may never trigger stdout's line-buffered write.
     output.write_all(bytes)?;
@@ -248,12 +291,17 @@ fn run() -> Result<bool, String> {
     use std::io::{self, Read, Write};
 
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if matches!(args.as_slice(), [name] if name == "lean-consumers") {
+    if matches!(args.as_slice(), [name] if matches!(name.as_str(), "lean-consumers" | "lean-projection"))
+    {
         let mut input = Vec::new();
         io::stdin()
             .read_to_end(&mut input)
             .map_err(|e| e.to_string())?;
-        let reply = affected::plan(&input)?;
+        let reply = if args[0] == "lean-projection" {
+            vec![projection_reply(&input)?]
+        } else {
+            affected::plan(&input)?
+        };
         write_reply(io::stdout().lock(), &reply).map_err(|e| e.to_string())?;
         return Ok(true);
     }
@@ -356,6 +404,44 @@ fn main() {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projection_compares_complete_ordinal_keys_and_validates_the_entire_request() {
+        fn frame(keys: &[&str], changes: &[&str]) -> Vec<u8> {
+            let mut input = (keys.len() as u32).to_le_bytes().to_vec();
+            input.extend_from_slice(&(changes.len() as u32).to_le_bytes());
+            for path in keys.iter().chain(changes) {
+                input.extend_from_slice(&(path.len() as u32).to_le_bytes());
+                input.extend_from_slice(path.as_bytes());
+            }
+            input
+        }
+        let def = "Blueprint/X.scribe.cs";
+        let registered = [def, "tools/Δ.cs"];
+        assert_eq!(projection_reply(&frame(&registered, &[])), Ok(0));
+        assert_eq!(
+            projection_reply(&frame(&registered, &[def, "tools/δ.cs"])),
+            Ok(0)
+        );
+        assert_eq!(
+            projection_reply(&frame(&registered, &["tools/Δ.cs"])),
+            Ok(1)
+        );
+        assert_eq!(
+            projection_reply(&frame(&[], &["Golden/Projection/a.json"])),
+            Ok(1)
+        );
+        let mut bytes = frame(&registered, &["Golden/Projection/a.json", def]);
+        for end in 0..bytes.len() {
+            assert!(projection_reply(&bytes[..end]).is_err());
+        }
+        bytes.push(0);
+        assert!(projection_reply(&bytes).is_err());
+        assert!(projection_reply(&frame(&[def, def], &[])).is_err());
+        assert!(projection_reply(&frame(&[], &[""])).is_err());
+        assert!(projection_reply(&frame(&[], &["X\0Y"])).is_err());
+        assert!(projection_reply(&[255; 8]).is_err());
+    }
 
     #[test]
     fn path_frame_counts_units_and_returns_exact_ordinal_ranges() {

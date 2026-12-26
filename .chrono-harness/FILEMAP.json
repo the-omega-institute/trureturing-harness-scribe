@@ -2258,6 +2258,18 @@
       ]
     },
     {
+      "path": "verification/projection.rs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:verification/tools-release-members.rs"
+        }
+      ]
+    },
+    {
       "path": "verification/publication.rs",
       "owner": "host",
       "surface": "product",

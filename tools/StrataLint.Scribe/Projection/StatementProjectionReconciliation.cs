@@ -5,8 +5,6 @@ namespace StrataLint.Scribe;
 
 public static class StatementProjectionReconciliation
 {
-    private const string FixtureRoot = "Golden/Projection/";
-
     internal static bool IsAffectedBy(RepositorySnapshot snapshot, RawChangeSet? changes, PublishedLeanProject.Inputs? lean)
     {
         if (changes is null)
@@ -18,16 +16,8 @@ public static class StatementProjectionReconciliation
             PublishedScribeInputs.ManifestPath, PublishedScribeInputs.Read(snapshot),
             lean?.Literals, PublishedLeanProject.ManifestPath, PublishedLeanProject.ProfilePath,
             lean?.Sources, lean?.InspectorModules, lean?.EngineeringProjectInventory);
-        return changes.Paths.Any(path =>
-            path.Value.StartsWith(FixtureRoot, StringComparison.Ordinal)
-                && path.Value.EndsWith(".json", StringComparison.Ordinal)
-            || implementation.Contains(path.Value) && !IsDefinitionSource(path.Value));
+        return RetiredToolsInventory.ProjectionRequired(changes.Paths, implementation);
     }
-
-    // Blueprint definitions are producer inputs. Fixture reconciliation compares Lean declarations.
-    private static bool IsDefinitionSource(string path) =>
-        path.StartsWith("Blueprint/", StringComparison.Ordinal)
-        && path.EndsWith(".scribe.cs", StringComparison.Ordinal);
 
     public static void Verify(string repositoryRoot, DeclarationCatalog catalog)
     {
