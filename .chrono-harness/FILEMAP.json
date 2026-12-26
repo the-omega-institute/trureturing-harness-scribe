@@ -2247,13 +2247,6 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Scribe/Resources/IncrementalScribeResources.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Scribe/Resources/ScribeReleaseCommands.cs",
       "owner": "scribe",
       "surface": "product",
