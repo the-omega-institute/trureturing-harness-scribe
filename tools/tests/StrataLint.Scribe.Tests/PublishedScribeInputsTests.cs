@@ -176,6 +176,69 @@ public sealed class PublishedScribeInputsTests
     }
 
     [Fact]
+    public void ProvenanceUsesDigestThenDecodedFieldsBeforeOpeningTheAssembly()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var file = Path.Combine(directory.FullName, "provenance.json");
+            var os = OperatingSystem.IsLinux() ? "linux" : OperatingSystem.IsMacOS() ? "macos" : "unsupported";
+            var platform = os + "-" + System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+            var entry = RawRepositoryEntry.FromText(PublishedLeanProject.ManifestPath, JsonSerializer.Serialize(new
+            {
+                schema = "lean-managed-project-v1", provenance_sha256 = "registered",
+                assembly_sha256 = new Dictionary<string, string> { [platform] = "unused" }
+            }));
+            var snapshot = Assert.IsType<SnapshotDecodeOutcome.Decoded>(
+                SnapshotDecoder.Decode(RawRepositorySnapshot.Create([entry]))).Snapshot;
+            var calls = new List<string>();
+            (int, byte[], byte[])? Reply(string operation, byte[] request)
+            {
+                calls.Add(operation);
+                using var reader = new BinaryReader(new MemoryStream(request));
+                string Field() => Encoding.UTF8.GetString(reader.ReadBytes(reader.ReadInt32()));
+                if (operation == "lean-digest")
+                {
+                    Assert.Equal("registered", Field());
+                    Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file))), Field());
+                }
+                else
+                {
+                    Assert.Equal("lean-origin", operation);
+                    Assert.Equal("other.csproj", Field());
+                    Assert.Equal("Ω\0", Field());
+                    Assert.Equal("other source", Field());
+                    Assert.Equal("", Field());
+                }
+                Assert.Equal(reader.BaseStream.Length, reader.BaseStream.Position);
+                return (operation == "lean-digest" ? 0 : 1, [], []);
+            }
+            string Failure(PublishedLeanProject.RunVerifier verifier) =>
+                Assert.Throws<InvalidDataException>(() => PublishedLeanProject.Read(snapshot, directory.FullName, verifier)).Message;
+
+            File.WriteAllText(file, "{");
+            Assert.EndsWith("provenance checksum does not match", Failure((_, _) => (1, [], [])));
+            Assert.Contains("cannot read the installed Lean project", Failure(Reply));
+            Assert.Equal(["lean-digest"], calls);
+            calls.Clear();
+            File.WriteAllText(file, """
+                {"source":"other source","revision":null,"managed_project":"other.csproj","dotnet_sdk":"Ω\u0000"}
+                """);
+            Assert.EndsWith("published runtime does not identify the required Lean project", Failure(Reply));
+            Assert.Equal(["lean-digest", "lean-origin"], calls);
+            const string unavailable = "identity verifier unavailable or failed";
+            Assert.EndsWith(unavailable, Failure((_, _) => null));
+            Assert.EndsWith(unavailable, Failure((_, _) => (0, [1], [])));
+            Assert.EndsWith(unavailable, Failure((_, _) => (1, [], [1])));
+            Assert.EndsWith(unavailable, Failure((_, _) => (2, [], [])));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void RequiresTheInstalledLeanRuntimeWhenTheRegisteredProjectIsAbsent()
     {
         var entry = RawRepositoryEntry.FromText(PublishedLeanProject.ManifestPath, "{}");

@@ -21,6 +21,15 @@ Run `bin/trureturing-scribe emit`, `bin/trureturing-scribe release`, or `bin/tru
 
 `lean-inputs --affected --paths-from FILE --base SHA` accepts a name-only comparison. When the aggregate pin, its cached archive, and all effective `tools/` entries are absent from the current snapshot, a matching Scribe release inventory supplies the historical virtual paths. The base still has to contain the aggregate pin with no tracked `tools/` entries. The archive comparator reads and checks the complete cached base archive whenever one exists. Non-tools paths from the comparison continue into Lean selection.
 
+Both `--affected` and `--projection-affected` authenticate the registered Lean runtime before reading its managed assembly. The packaged planner helper compares the registered and observed provenance digests. After strict JSON decoding, the same helper requires the exact Lean project and original Tools source URL, a nonblank SDK and 40 lowercase hexadecimal revision characters. The URL identifies the producer and is never fetched. Verus checks these decisions on decoded fields. File reads, hashing, decoding, transport, process status and subsequent assembly and symbol checks are outside that proof. An unavailable helper fails the registered check with exit 2. Ordinary path selection does not need the helper.
+
+For a Linux x86-64 source checkout, build the helper before building the planner. Use the matching `linux-aarch64` or `macos-aarch64` suffix on ARM64.
+
+```sh
+mkdir -p libexec
+rustup run 1.95.0 rustc --edition=2021 -O -C strip=symbols verification/tools-release-members.rs -o libexec/tools-release-members-linux-x86_64
+```
+
 The Scribe Markdown workflow packages the universal archive on manual dispatch. The package includes the inventory executables for Linux x86-64, Linux ARM64, and macOS ARM64 and uses the consumer's existing .NET entry point. To add a release, run the built Scribe DLL with `resources tools-release-inventory --archive FILE --sha256 DIGEST` and append its output to `verification/tools-release-members.tsv` separated by a blank line. The generator authenticates the archive with the complete SHA-256 and uses the same member reader as historical replay. Each enrolled inventory includes the root license at `tools/LICENSE`.
 
 | Aggregate tools release | Source commit | Archive members |
