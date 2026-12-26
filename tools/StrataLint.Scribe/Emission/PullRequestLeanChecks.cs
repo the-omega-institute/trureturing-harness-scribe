@@ -136,7 +136,9 @@ internal static class PullRequestLeanChecks
         RepositorySnapshot? baseline, HashSet<string> changed, HashSet<string> targets)
     {
         var rows = new List<(string Module, RepositoryFile? Before, RepositoryFile? After)>();
-        string? invalidOwner = null;
+        // Bound aggregate transport and decoded records without splitting a file pair.
+        const int batchBytes = 16 * 1024 * 1024;
+        long bytes = sizeof(int);
         foreach (var path in paths)
         {
             if (!FrozenStatePath.IsUnderRoot(path)) continue;
@@ -146,24 +148,33 @@ internal static class PullRequestLeanChecks
             {
                 if (current is null) continue;
                 // An earlier pair can have a malformed record. Decode that prefix first.
-                invalidOwner = path;
-                break;
+                Flush();
+                throw new InvalidDataException("invalid frozen state owner: " + path);
             }
 
             RepositoryFile? previous = null;
             if (LeanClosureValidator.IsReportLean(owner.Value))
                 baseline?.TryGetFile(path, out previous);
-            rows.Add((module, previous, current is { ContentWasRead: true } ? current : null));
+            var after = current is { ContentWasRead: true } ? current : null;
+            long size = 2 * sizeof(int);
+            if (previous is not null && after is not null)
+                size += (long)previous.RawBytes.Length + after.RawBytes.Length;
+            if (bytes + size > batchBytes) Flush();
+            rows.Add((module, previous, after));
+            bytes += size;
         }
+        Flush();
 
-        if (rows.Count != 0)
+        void Flush()
         {
+            if (rows.Count == 0) return;
             var decode = RetiredToolsInventory.FrozenSelection("lean-frozen-files", rows.Count, writer =>
             {
                 foreach (var row in rows)
                 {
-                    WriteFile(writer, row.Before);
-                    WriteFile(writer, row.After);
+                    // Preserve presence. Rust never compares bytes without both files.
+                    WriteFile(writer, row.Before, row.After is not null);
+                    WriteFile(writer, row.After, row.Before is not null);
                 }
             });
             var pairs = new List<(FrozenStateRecord Before, FrozenStateRecord After)>();
@@ -190,15 +201,20 @@ internal static class PullRequestLeanChecks
                 if (decode[i] == 1 && ownerOnly[next++] == 1) targets.Add(rows[i].Module);
                 else changed.Add(rows[i].Module);
             }
+            rows.Clear();
+            bytes = sizeof(int);
         }
-        if (invalidOwner is not null)
-            throw new InvalidDataException("invalid frozen state owner: " + invalidOwner);
     }
 
-    private static void WriteFile(BinaryWriter writer, RepositoryFile? file)
+    private static void WriteFile(BinaryWriter writer, RepositoryFile? file, bool includeBody)
     {
-        writer.Write(file?.RawBytes.Length ?? -1);
-        if (file is not null) writer.Write(file.RawBytes.AsSpan());
+        if (file is null)
+        {
+            writer.Write(-1);
+            return;
+        }
+        writer.Write(includeBody ? file.RawBytes.Length : 0);
+        if (includeBody) writer.Write(file.RawBytes.AsSpan());
     }
 
     private static void WriteRecord(BinaryWriter writer, FrozenStateRecord record)
