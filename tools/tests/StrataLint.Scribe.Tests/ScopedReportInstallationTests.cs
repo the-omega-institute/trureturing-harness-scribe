@@ -3,6 +3,7 @@ using static StrataLint.Scribe.ScopedReportInput.Route;
 
 namespace StrataLint.Scribe.Tests;
 
+[Collection("Scoped Report selection")]
 public sealed class ScopedReportInstallationTests
 {
     [Fact]
@@ -52,6 +53,9 @@ public sealed class ScopedReportInstallationTests
                     }
                 }
                 var refusal = (2, "", "Could not load the scoped Report decision library." + Environment.NewLine);
+                using var missingRows = new ScopedReportInput.Rows();
+                Assert.Equal(refusal.Item3, Assert.Throws<InvalidDataException>(
+                    () => missingRows.Bind(default)).Message + Environment.NewLine);
                 Assert.Equal(refusal, Run("", ""));
                 Assert.Equal(refusal, Run("D5/Selected.lean\0", "", report: true));
                 return;
@@ -59,6 +63,8 @@ public sealed class ScopedReportInstallationTests
 
             Assert.Equal("paired", installation);
             CheckNativeRoutes(library);
+            using var rows = new ScopedReportInput.Rows();
+            SelectedEmissionTests.CheckPublishedModule(rows);
             const string broken = missing + "\0" + selected + "\0";
             Assert.Equal((2, "", "nonempty Lean targets require --report" + Environment.NewLine),
                 Run("D5/Selected.lean\0", broken));

@@ -6,12 +6,15 @@ on:
       - Directory.Build.props
       - Directory.Packages.props
       - global.json
+      - verification/bytes.rs
       - verification/scoped_report.rs
+      - tools/StrataLint.Engine/Snapshot/RawLeanReportArtifact.cs
       - tools/StrataLint.Scribe/Emission/PullRequestLeanChecks.cs
       - tools/StrataLint.Scribe/Emission/ScopedReportInput.cs
       - tools/StrataLint.Scribe/Emission/ScribeCli.cs
       - tools/StrataLint.Scribe/StrataLint.Scribe.csproj
       - tools/tests/StrataLint.Scribe.Tests/ScopedReportInstallationTests.cs
+      - tools/tests/StrataLint.Scribe.Tests/SelectedEmissionTests.cs
       - tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj
   pull_request:
     paths: *inputs
