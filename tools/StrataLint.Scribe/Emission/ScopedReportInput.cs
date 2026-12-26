@@ -17,7 +17,7 @@ internal static class ScopedReportInput
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate Route Decide(uint targets, [MarshalAs(UnmanagedType.I1)] bool report,
+    private delegate Route Decide(uint targets, [MarshalAs(UnmanagedType.I1)] bool report,
         [MarshalAs(UnmanagedType.I1)] bool ready, [MarshalAs(UnmanagedType.I1)] bool failed, uint paths);
 
     private static Decide Load(ref nint library)
@@ -35,12 +35,12 @@ internal static class ScopedReportInput
         }
     }
 
-    internal static Route Resolve(uint targets, bool report, Func<ScribeDefinitionSelection> select, Decide? decide)
+    internal static Route Resolve(uint targets, bool report, Func<ScribeDefinitionSelection> select)
     {
         nint library = 0;
         try
         {
-            decide ??= Load(ref library);
+            var decide = Load(ref library);
             var route = decide(targets, report, false, false, 0);
             switch (route)
             {

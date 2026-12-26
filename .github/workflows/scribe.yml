@@ -24,7 +24,8 @@ jobs:
           mkdir "$consumer/Blueprint"
           cd "$consumer"
           status=0
-          printf 'README.md\0' | "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs --paths-from - > modules || status=$?
+          printf 'README.md\0' > paths
+          "$GITHUB_WORKSPACE/bin/trureturing-scribe" lean-inputs --paths-from paths > modules || status=$?
           test "$status" -eq 2
           test ! -s modules
           status=0
