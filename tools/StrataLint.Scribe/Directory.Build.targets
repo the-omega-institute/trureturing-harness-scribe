@@ -1,0 +1,7 @@
+<Project>
+  <!-- The project file itself is a registered historical producer input.
+       Refresh the packaged reader even when an installation reuses timestamps. -->
+  <ItemGroup>
+    <None Update="../../libexec/tools-release-members-*" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+  </ItemGroup>
+</Project>

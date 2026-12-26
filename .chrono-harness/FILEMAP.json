@@ -2327,6 +2327,18 @@
       ]
     },
     {
+      "path": "tools/StrataLint.Scribe/Directory.Build.targets",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:scribe-tests"
+        }
+      ]
+    },
+    {
       "path": "tools/StrataLint.Scribe/Emission/DocumentDefinitions.cs",
       "owner": "scribe",
       "surface": "product",
