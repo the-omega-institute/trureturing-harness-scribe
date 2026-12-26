@@ -99,15 +99,55 @@ internal static class RetiredToolsInventory
         };
     }
 
-    internal static byte[] FrozenSelection(string operation, int count, Action<BinaryWriter> write)
+    // Keep the wire format contiguous on stdin, without allocating a single
+    // array large enough for both snapshots. File contents borrow immutable bytes.
+    internal sealed class FrozenFrame
+    {
+        private readonly List<ReadOnlyMemory<byte>> segments = [];
+        private System.Buffers.ArrayBufferWriter<byte> buffer = new();
+
+        internal void Write(int value)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(buffer.GetSpan(sizeof(int)), value);
+            buffer.Advance(sizeof(int));
+        }
+
+        internal void Write(ReadOnlyMemory<byte> bytes)
+        {
+            if (bytes.Length >= 64 * 1024)
+            {
+                Flush();
+                segments.Add(bytes);
+                return;
+            }
+            bytes.Span.CopyTo(buffer.GetSpan(bytes.Length));
+            buffer.Advance(bytes.Length);
+            if (buffer.WrittenCount >= 64 * 1024) Flush();
+        }
+
+        private void Flush()
+        {
+            if (buffer.WrittenCount == 0) return;
+            segments.Add(buffer.WrittenMemory);
+            buffer = new();
+        }
+
+        internal IReadOnlyList<ReadOnlyMemory<byte>> Finish()
+        {
+            Flush();
+            return segments;
+        }
+    }
+
+    internal static byte[] FrozenSelection(string operation, int count, Action<FrozenFrame> write)
     {
         if (count == 0) return [];
-        using var input = new MemoryStream();
-        using var writer = new BinaryWriter(input, Encoding.UTF8, leaveOpen: true);
-        writer.Write(count);
-        write(writer);
-        var result = Run(AppContext.BaseDirectory, [operation],
-            input.GetBuffer().AsMemory(0, checked((int)input.Length)), Math.Max(4 * 1024 * 1024, count));
+        var frame = new FrozenFrame();
+        write(frame);
+        var prefix = new byte[sizeof(int)];
+        BinaryPrimitives.WriteInt32LittleEndian(prefix, count);
+        var result = Run(AppContext.BaseDirectory, [operation], prefix,
+            Math.Max(4 * 1024 * 1024, count), frame.Finish());
         if (result is not { ExitCode: 0, StandardError.Length: 0, StandardOutput: var reply }
             || reply.Length != count || reply.AsSpan().ContainsAnyExceptInRange((byte)0, (byte)1))
             throw new InvalidDataException("invalid frozen selection response");
@@ -206,7 +246,8 @@ internal static class RetiredToolsInventory
     }
 
     private static ProcessOutput? Run(string root, IReadOnlyList<string> arguments,
-        ReadOnlyMemory<byte> standardInput = default, int maximumOutputBytes = 4 * 1024 * 1024)
+        ReadOnlyMemory<byte> standardInput = default, int maximumOutputBytes = 4 * 1024 * 1024,
+        IReadOnlyList<ReadOnlyMemory<byte>>? inputSegments = null)
     {
         var platform = (OperatingSystem.IsLinux(), OperatingSystem.IsMacOS(), RuntimeInformation.ProcessArchitecture) switch
         {
@@ -221,7 +262,7 @@ internal static class RetiredToolsInventory
         try
         {
             return BoundedProcessRunner.Run(executable, arguments,
-                root, TimeSpan.FromSeconds(15), maximumOutputBytes, standardInput);
+                root, TimeSpan.FromSeconds(15), maximumOutputBytes, standardInput, inputSegments: inputSegments);
         }
         catch (Exception exception) when (exception is Win32Exception or TimeoutException)
         {

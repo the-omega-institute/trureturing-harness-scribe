@@ -27,13 +27,14 @@ internal static class BoundedProcessRunner
         Stream? standardOutput = null,
         Stream? standardError = null,
         CancellationToken cancellationToken = default,
-        Action<Process>? interruptBeforeKill = null)
+        Action<Process>? interruptBeforeKill = null,
+        IReadOnlyList<ReadOnlyMemory<byte>>? inputSegments = null)
     {
         var observations = new CompletionObservations();
         var result = RunStreaming(observations, fileName, arguments, workingDirectory, timeout, maximumOutputBytes,
             (stream, cancellation) => ReadLimitedAsync(stream, maximumOutputBytes, cancellation, standardOutput,
                 observations, "stdout"),
-            standardInput, environment, standardError, cancellationToken, interruptBeforeKill);
+            standardInput, environment, standardError, cancellationToken, interruptBeforeKill, inputSegments);
         return new ProcessOutput(result.ExitCode, result.StandardOutput, result.StandardError);
     }
 
@@ -65,7 +66,8 @@ internal static class BoundedProcessRunner
         IReadOnlyDictionary<string, string>? environment,
         Stream? standardError,
         CancellationToken cancellationToken,
-        Action<Process>? interruptBeforeKill)
+        Action<Process>? interruptBeforeKill,
+        IReadOnlyList<ReadOnlyMemory<byte>>? inputSegments = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var startInfo = new ProcessStartInfo
@@ -75,7 +77,7 @@ internal static class BoundedProcessRunner
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            RedirectStandardInput = !standardInput.IsEmpty,
+            RedirectStandardInput = !standardInput.IsEmpty || inputSegments is { Count: > 0 },
             CreateNoWindow = true,
         };
         if (environment is not null)
@@ -136,13 +138,13 @@ internal static class BoundedProcessRunner
             stderr = errors;
             stderrObservation = observations.ObserveCompletion(errors, "stderr.complete");
             operation = "stdin.start";
-            stdin = standardInput.IsEmpty
+            stdin = !startInfo.RedirectStandardInput
                 ? Task.CompletedTask
                 : WriteInputAsync(
                     process.StandardInput.BaseStream,
-                    standardInput,
+                    standardInput, inputSegments,
                     ioCancellation, observations);
-            if (standardInput.IsEmpty) observations.Record("stdin", "not-redirected");
+            if (!startInfo.RedirectStandardInput) observations.Record("stdin", "not-redirected");
             operation = "exit-wait.start";
             exitWait = process.WaitForExitAsync(cancellation.Token);
             exitObservation = observations.ObserveCompletion(exitWait, "exit-wait.complete");
@@ -217,7 +219,7 @@ internal static class BoundedProcessRunner
 
     private static async Task WriteInputAsync(
         Stream stream,
-        ReadOnlyMemory<byte> bytes,
+        ReadOnlyMemory<byte> bytes, IReadOnlyList<ReadOnlyMemory<byte>>? inputSegments,
         CancellationToken cancellationToken,
         CompletionObservations observations)
     {
@@ -225,7 +227,16 @@ internal static class BoundedProcessRunner
         try
         {
             await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
-            observations.Record(operation, $"completed(bytes={bytes.Length})");
+            long total = bytes.Length;
+            if (inputSegments is not null)
+            {
+                foreach (var segment in inputSegments)
+                {
+                    await stream.WriteAsync(segment, cancellationToken).ConfigureAwait(false);
+                    total += segment.Length;
+                }
+            }
+            observations.Record(operation, $"completed(bytes={total})");
             operation = "stdin.flush";
             await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
             observations.Record(operation, "completed");

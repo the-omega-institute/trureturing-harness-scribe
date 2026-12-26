@@ -206,7 +206,7 @@ internal static class PullRequestLeanChecks
         }
     }
 
-    private static void WriteFile(BinaryWriter writer, RepositoryFile? file, bool includeBody)
+    private static void WriteFile(RetiredToolsInventory.FrozenFrame writer, RepositoryFile? file, bool includeBody)
     {
         if (file is null)
         {
@@ -214,10 +214,10 @@ internal static class PullRequestLeanChecks
             return;
         }
         writer.Write(includeBody ? file.RawBytes.Length : 0);
-        if (includeBody) writer.Write(file.RawBytes.AsSpan());
+        if (includeBody) writer.Write(file.RawBytes.AsMemory());
     }
 
-    private static void WriteRecord(BinaryWriter writer, FrozenStateRecord record)
+    private static void WriteRecord(RetiredToolsInventory.FrozenFrame writer, FrozenStateRecord record)
     {
         void Text(string value)
         {
