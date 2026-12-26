@@ -21,8 +21,6 @@ public static class ScribeCli
         {
             if (arguments is ["lean-inputs", "--projection-affected", "--snapshot-from", "-"])
                 return ProjectionSnapshotCommand.Run(Console.In, output);
-            if (arguments is ["emit-selected"])
-                return SelectedEmission.Run(FindRepositoryRoot(workingDirectory), error);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var manifest, "--base", var revision])
                 return PullRequestLeanChecks.Plan(FindRepositoryRoot(workingDirectory), File.ReadAllText(manifest), output, revision);
             if (arguments is ["lean-inputs", "--affected", "--paths-from", var changed])
@@ -71,38 +69,6 @@ public static class ScribeCli
                 () => FindRepositoryRoot(workingDirectory), output, error);
         }
 
-        if (arguments is ["emit", "--paths-from", var sourceFile, "--scoped"]
-            && !string.IsNullOrWhiteSpace(sourceFile))
-        {
-            try
-            {
-                var repositoryRoot = FindRepositoryRoot(workingDirectory);
-                var paths = ReadPaths(sourceFile);
-                var scopedInputs = ScribeLeanInputs.Select(repositoryRoot, paths);
-                if (paths.IsEmpty)
-                {
-                    output.WriteLine("emitted: 0 changed blueprint(s)");
-                    return 0;
-                }
-                return ScribeEmitter.EmitPaths(
-                    repositoryRoot,
-                    paths,
-                    check: false,
-                    output,
-                    error,
-                    () => LeanCompiledArtifactReports.ReadScopedRepositoryFiles(repositoryRoot,
-                        scopedInputs
-                            .Select(static module => module.Replace('.', '/') + ".lean")));
-            }
-            catch (Exception exception) when (
-                exception is IOException or UnauthorizedAccessException or ArgumentException
-                    or FormatException or InvalidOperationException or InvalidDataException)
-            {
-                error.WriteLine(exception.Message);
-                return 2;
-            }
-        }
-
         if (arguments is not (["filemap"] or ["filemap", "--check"]))
         {
             error.WriteLine(Usage);
@@ -123,7 +89,7 @@ public static class ScribeCli
 
     private const string Usage =
         "usage: dotnet run --project tools/StrataLint.Scribe -- "
-        + "emit-selected | filemap [--check] | lean-inputs [--affected] --paths-from <file> [--base <revision>] | emit --paths-from <file> --scoped "
+        + "filemap [--check] | lean-inputs [--affected] --paths-from <file> [--base <revision>] "
         + "| content-check --scoped [--report <file>] --targets-from <file> --paths-from <file> "
         + "| resources pack --out <file> | resources verify --pack <file> "
         + "| resources release --out <directory> "

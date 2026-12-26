@@ -49,7 +49,7 @@ internal static class ScribeContentChecks
                 .ToHashSet(StringComparer.Ordinal);
             foreach (var path in scope.Paths.Except(selectedMarkdown, StringComparer.Ordinal))
                 scope.InspectCommitted(path);
-            return ScribeEmitter.CheckMarkdown(root, output, error, report, scope, definitions, scoped: true);
+            return ScribeEmitter.CheckMarkdown(root, output, error, report, scope, definitions);
         });
     }
 }

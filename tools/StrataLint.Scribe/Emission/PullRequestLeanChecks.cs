@@ -316,7 +316,7 @@ internal static class PullRequestLeanChecks
         var findings = RepositoryRules.FrozenStates(scope.SourceSnapshot, lean, frozen).AddRange(ProofFindings(report));
         foreach (var finding in findings) error.WriteLine(finding.Path + ": " + finding.Message);
         if (!findings.IsEmpty) return 1;
-        var emitted = ScribeEmitter.EmitPaths(root, paths, true, output, error, report);
+        var emitted = ScribeEmitter.CheckPaths(root, paths, output, error, report);
         return emitted != 0 ? emitted : ScribeContentChecks.Run(root, paths, report, output, error);
     }
 }
