@@ -775,13 +775,6 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Admission.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.FrozenState.cs",
       "owner": "scribe",
       "surface": "product",
@@ -790,13 +783,6 @@
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Helpers.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Structure.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -1049,6 +1035,13 @@
     },
     {
       "path": "tools/StrataLint.Scribe/Emission/DocumentDefinitions.cs",
+      "owner": "scribe",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
+      "path": "tools/StrataLint.Scribe/Emission/ProofRows.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -1358,6 +1351,13 @@
     {
       "path": "verification/bytes.rs",
       "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
+      "path": "verification/proof.rs",
+      "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
       "edges": []

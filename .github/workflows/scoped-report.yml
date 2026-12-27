@@ -7,6 +7,7 @@ on:
       - Directory.Packages.props
       - global.json
       - verification/bytes.rs
+      - verification/proof.rs
       - verification/scoped_report.rs
       - LICENSE
       - bin/trureturing-scribe
@@ -126,6 +127,25 @@ jobs:
         with:
           name: scoped-library-${{ matrix.rid }}
           path: ${{ runner.temp }}/reference
+      - name: Read the Rust rule provider selected by host Admission
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: the-omega-institute/trureturing-harness-ci
+          ref: 535149eb4cebfbe8c0e74d8b1f7fc3bd356bcc2f
+          persist-credentials: false
+          sparse-checkout: ci-detect
+          path: provider
+      - name: Build the Admission rule library without the managed CLI
+        working-directory: provider/ci-detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo rustc --locked --release --lib --crate-type cdylib --target-dir "$RUNNER_TEMP/rust-provider"
+          suffix=so
+          if [[ "$RUNNER_OS" == macOS ]]; then suffix=dylib; fi
+          mkdir -p "$RUNNER_TEMP/admission/managed"
+          cp "$RUNNER_TEMP/rust-provider/release/libtrureturing_ci_detect.$suffix" "$RUNNER_TEMP/admission/managed/trureturing-engineering"
+          echo "TRURETURING_ADMISSION=$RUNNER_TEMP/admission/trureturing-admission" >> "$GITHUB_ENV"
       - name: Check installed bytes, nonempty CLI, withdrawal and recovery
         shell: bash
         run: |
@@ -173,6 +193,29 @@ jobs:
             test ! -s output
             grep -F "$1" error
           }
+          judge="$RUNNER_TEMP/admission/managed/trureturing-engineering"
+          mv "$judge" "$RUNNER_TEMP/withdrawn-judge"
+          require_refusal 'Could not load the installed Rust proof rules.'
+          mv "$RUNNER_TEMP/withdrawn-judge" "$judge"
+          run_reader
+          # A well-formed material with two independent forbidden facts.
+          mv report.json clean.json
+          mv report.json.materials.zip clean.zip
+          material=863ec3c21b6af8d8fa0ebd99ac4f58a3b4e31c557ed8cb0321d034a2899dc996
+          mkdir sha256
+          printf %s 'Sample type' > "sha256/$material"
+          zip -q report.json.materials.zip "sha256/$material"
+          declaration='{"axioms": ["sorryAx", "unregistered"], "include_in_statement": true, "kind": "def", "name": "sample", "name_key": "sample", "statement_id": "sha256:c63355aabddb433fe45bda21a126f045e7b38d6f70ca98b0af928677790e60b0", "type_sha256": "sha256:863ec3c21b6af8d8fa0ebd99ac4f58a3b4e31c557ed8cb0321d034a2899dc996"}'
+          sed "s|\"declarations\": \[\]|\"declarations\": [$declaration]|" clean.json > report.json
+          code=0
+          run_reader > output 2> error || code=$?
+          test "$code" = 1
+          test ! -s output
+          grep -F 'sorryAx occurs in declaration closure: sample' error
+          grep -F 'unregistered transitive axiom closure: unregistered' error
+          mv clean.json report.json
+          mv clean.zip report.json.materials.zip
+          run_reader
           cp "$src" saved
           printf '%s\n' '-- Changed' >> "$src"
           require_refusal 'source hash does not match'

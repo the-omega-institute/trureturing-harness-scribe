@@ -1,6 +1,6 @@
 # Scribe content checks
 
-The host selects this component through `Meta/scribe-content/mise.toml`. Run the installed command in the host Git checkout.
+The host selects this component through `Meta/scribe-content/mise.toml`. Run the installed command in the host Git checkout. For a scoped Report both plan readers supply `TRURETURING_ADMISSION`, the absolute path of the selected Admission executable. Its installation supplies the Rust library `managed/trureturing-engineering`. Missing or incompatible providers stop the scoped check with exit 2. The Inspector query requires neither this variable nor the library.
 
 ```sh
 trureturing-scribe content-check --scoped --report report.json --targets-from roots --paths-from documents
@@ -28,6 +28,6 @@ dotnet build "$project" --no-restore -c Release
 verus --no-cheating --no-external-by-default --edition=2021 --crate-type=lib verification/scoped_report.rs
 ```
 
-Rust decides whether a batch can enter the reader and checks each module's path, source hash and selected protected digest. The Verus contracts cover those decisions on supplied observations. Argument parsing, source discovery, measurement, library identity, interop, Report parsing, document loading and rendering remain outside the proof.
+Rust decides whether a batch can enter the reader and checks each module's path, source hash and selected protected digest. The batch uses the [Admission proof rules](https://github.com/the-omega-institute/trureturing-harness-ci/blob/535149eb4cebfbe8c0e74d8b1f7fc3bd356bcc2f/ci-detect/src/lean_closure/findings.rs) on the bound rows before document work. Rust selects the batch's axiom owner and requests SL-002 before SL-020. Frozen-state findings precede both. The [provider proofs](https://github.com/the-omega-institute/trureturing-harness-ci/blob/535149eb4cebfbe8c0e74d8b1f7fc3bd356bcc2f/ci-detect/src/lean_closure_policy.rs) cover the frontier exception, membership decision and finding order on supplied observations. The host authenticates and selects the two installations. Argument parsing, source discovery, measurement, library identity, interop, Report parsing, document loading and rendering remain outside the proof.
 
 The SDK projects and analyzer resources derive from [trureturing-tools](https://github.com/the-omega-institute/trureturing-tools/tree/5a17078b4607192c1d45da7fd22163f6f5ab818f/tools). The [KaTeX license](tools/StrataLint.Scribe/Vendor/Katex/LICENSE) accompanies its embedded parser. See [Chrono Harness maintenance](.chrono-harness/USAGE.md) for repository setup.
