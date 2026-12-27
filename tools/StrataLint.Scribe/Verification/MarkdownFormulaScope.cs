@@ -15,7 +15,6 @@ internal sealed class MarkdownFormulaScope
 
     private readonly string repositoryRoot;
     private readonly ImmutableHashSet<string> paths;
-    private readonly Func<KatexParser> loadParser;
     private readonly ImmutableArray<string>.Builder findings = ImmutableArray.CreateBuilder<string>();
     private readonly HashSet<string> claimed = new(StringComparer.Ordinal);
     private KatexParser? parser;
@@ -26,13 +25,11 @@ internal sealed class MarkdownFormulaScope
     /// </summary>
     internal MarkdownFormulaScope(
         string repositoryRoot,
-        IEnumerable<string> changedPaths,
-        Func<KatexParser>? loadParser = null)
+        IEnumerable<string> changedPaths)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
         ArgumentNullException.ThrowIfNull(changedPaths);
         this.repositoryRoot = repositoryRoot;
-        this.loadParser = loadParser ?? KatexParser.Create;
         paths = changedPaths
             .Select(MarkdownPathOf)
             .OfType<string>()
@@ -174,7 +171,7 @@ internal sealed class MarkdownFormulaScope
             }
 
             Formulas++;
-            parser ??= loadParser();
+            parser ??= KatexParser.Create();
             if (parser.Reject(formula.Tex, formula.Display) is not { } rejection)
             {
                 continue;

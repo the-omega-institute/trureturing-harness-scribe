@@ -6,8 +6,6 @@ namespace StrataLint.Scribe;
 
 internal static class ScribeSnapshotCommands
 {
-    private sealed record ProjectionRequest(Dictionary<string, byte[]?> Files, string[] Changes);
-
     private sealed record DependencyRequest(Dictionary<string, byte[]?> Files);
 
     private static readonly JsonSerializerOptions Options = new()
@@ -18,33 +16,9 @@ internal static class ScribeSnapshotCommands
         RespectRequiredConstructorParameters = true,
     };
 
-    internal static int WriteProjectionAffected(TextReader input, TextWriter output)
-    {
-        var request = Read<ProjectionRequest>(input, "projection");
-        if (request?.Files is null || request.Changes is null)
-            throw new InvalidDataException("The projection snapshot requires files and changes.");
-
-        var entries = request.Files.Select(file =>
-        {
-            // These are the only documents whose contents the producer registration reads.
-            // All other entries still participate in glob, project and change selection.
-            if (file.Value is null && (file.Key == ReportProducerScope.InputManifest
-                || file.Key == ReportProducerScope.EngineeringManifest
-                || file.Key.StartsWith("Meta/ReportProducers/", StringComparison.Ordinal)))
-                throw new InvalidDataException("Missing projection snapshot contents: " + file.Key);
-            return new RawRepositoryEntry(file.Key, file.Value is null ? [] : [.. file.Value], ContentWasRead: file.Value is not null);
-        });
-        var snapshot = Decode(entries);
-        var changes = RawChangeSet.Create(request.Changes);
-        var lean = PublishedLeanProject.Read(snapshot, Environment.GetEnvironmentVariable(PublishedLeanProject.EnvironmentKey));
-        var affected = StatementProjectionReconciliation.IsAffectedBy(snapshot, changes, lean);
-        output.WriteLine(affected ? "true" : "false");
-        return 0;
-    }
-
     internal static int WriteContentDependencies(TextReader input, TextWriter output)
     {
-        var request = Read<DependencyRequest>(input, "dependency");
+        var request = Read(input);
         string[] required = [ReportProducerScope.InputManifest, PublishedLeanProject.InspectorModulesManifest, PublishedLeanProject.ProfilePath];
         if (request?.Files is null || request.Files.Count != required.Length)
             throw new InvalidDataException("The dependency snapshot requires the report inputs, Inspector registration and runtime profile.");
@@ -61,15 +35,15 @@ internal static class ScribeSnapshotCommands
         return 0;
     }
 
-    private static T? Read<T>(TextReader input, string subject)
+    private static DependencyRequest? Read(TextReader input)
     {
         try
         {
-            return JsonSerializer.Deserialize<T>(input.ReadToEnd(), Options);
+            return JsonSerializer.Deserialize<DependencyRequest>(input.ReadToEnd(), Options);
         }
         catch (JsonException exception)
         {
-            throw new InvalidDataException($"Invalid {subject} snapshot: {exception.Message}", exception);
+            throw new InvalidDataException($"Invalid dependency snapshot: {exception.Message}", exception);
         }
     }
 

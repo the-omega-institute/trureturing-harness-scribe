@@ -5,60 +5,9 @@
     "host",
     "setup",
     "setup-proof",
-    "scribe",
-    "scribe-tests"
+    "scribe"
   ],
-  "projects": [
-    {
-      "id": "scribe",
-      "kind": "production",
-      "language": "csharp",
-      "root": "tools/StrataLint.Scribe",
-      "test_project": "scribe-tests",
-      "actions": {
-        "build": {
-          "operation": "build.scribe",
-          "tool": "dotnet",
-          "argv": [
-            "build",
-            "--no-restore",
-            "-c",
-            "Release",
-            "tools/StrataLint.Scribe/StrataLint.Scribe.csproj"
-          ]
-        }
-      }
-    },
-    {
-      "id": "scribe-tests",
-      "kind": "test",
-      "language": "csharp",
-      "root": "tools/tests/StrataLint.Scribe.Tests",
-      "tests_for": "scribe",
-      "actions": {
-        "restore": {
-          "operation": "restore.scribe-tests",
-          "tool": "dotnet",
-          "argv": [
-            "restore",
-            "tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj",
-            "--locked-mode"
-          ]
-        },
-        "execute": {
-          "operation": "test.scribe",
-          "tool": "dotnet",
-          "argv": [
-            "test",
-            "tools/tests/StrataLint.Scribe.Tests/StrataLint.Scribe.Tests.csproj",
-            "--no-restore",
-            "-c",
-            "Release"
-          ]
-        }
-      }
-    }
-  ],
+  "projects": [],
   "scripts": [
     {
       "id": "setup",

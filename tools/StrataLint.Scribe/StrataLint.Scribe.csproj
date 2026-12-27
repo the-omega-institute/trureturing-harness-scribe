@@ -6,7 +6,6 @@
     <DebugType>embedded</DebugType>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../verification/NativeArtifactManifest.cs" Link="Verification/NativeArtifactManifest.cs" />
     <ProjectReference Include="../StrataLint.Engine/StrataLint.Engine.csproj" />
     <ProjectReference Include="../Trureturing.Truth/Trureturing.Truth.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" GeneratePathProperty="true" />
@@ -18,12 +17,8 @@
     <None Include="../Architecture/ScribeScriptAllowlist.txt" Link="Scripting/ScribeScriptAllowlist.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../libexec/scribe-scoped-report-*" Link="%(Filename)%(Extension)"
           CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
-    <EmbeddedResource Include="../../verification/resource-manifest.rs" LogicalName="resource-manifest.rs" />
-    <EmbeddedResource Include="$(MSBuildProjectFullPath)" LogicalName="scribe-build-project.xml" ProducerSource="tools/StrataLint.Scribe/$(MSBuildProjectFile)" />
-    <EmbeddedResource Include="packages.lock.json" LogicalName="scribe-packages.lock.json" ProducerSource="tools/StrataLint.Scribe/packages.lock.json" />
-    <EmbeddedResource Include="Vendor/Katex/katex.min.js" LogicalName="katex.min.js" ProducerSource="tools/StrataLint.Scribe/Vendor/Katex/katex.min.js" />
+    <EmbeddedResource Include="Vendor/Katex/katex.min.js" LogicalName="katex.min.js" />
     <PackageReference Include="Jint" />
-    <PackageReference Include="QuestPDF" />
     <AdditionalFiles Include="../Architecture/BannedSymbols.txt" />
     <AdditionalFiles Include="../Architecture/BannedSymbols.Determinism.txt" />
     <AdditionalFiles Include="../Architecture/BannedSymbols.Guid.txt" />
@@ -33,8 +28,6 @@
     <Error Condition="'$(DefineConstants)' == ''"
            Text="Scribe DefineConstants are unavailable." />
     <ItemGroup>
-      <AssemblyMetadata Include="ScribeProducerSource:%(EmbeddedResource.ProducerSource)" Value="%(EmbeddedResource.LogicalName)"
-                        Condition="'%(EmbeddedResource.ProducerSource)' != ''" />
       <AssemblyMetadata Include="ScribeScriptDefineConstants" Value="$(DefineConstants)" />
       <AssemblyMetadata Include="ScribeSdkPackageAnalyzers" Value="@(ResolvedAnalyzers->'%(FullPath)')" />
     </ItemGroup>
