@@ -326,18 +326,6 @@
       "owner": "scribe",
       "kind": "build-output",
       "tracked": false
-    },
-    {
-      "path": "tools/tests/StrataLint.Scribe.Tests/bin/",
-      "owner": "scribe-tests",
-      "kind": "build-output",
-      "tracked": false
-    },
-    {
-      "path": "tools/tests/StrataLint.Scribe.Tests/obj/",
-      "owner": "scribe-tests",
-      "kind": "build-output",
-      "tracked": false
     }
   ]
 }

@@ -1,68 +1,42 @@
 #!/usr/bin/env bash
 # Installed in bin/ with the locked producer source at the archive root.
 set -euo pipefail
-component=$(cd "$(dirname "$0")/.." && pwd -P)
-case "${1:-}" in
-  emit|filemap|release|lean-inputs|content-check)
-    root=$(git rev-parse --show-toplevel)
-    project="$component/tools/StrataLint.Scribe/StrataLint.Scribe.csproj"
-    case "$(pwd -P)" in "$root") ;; *) cd "$root" ;; esac
-    cli="$component/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll"
-    if [[ "$1" == emit ]]; then
-      dotnet restore "$project" --locked-mode --verbosity quiet
-      dotnet build "$project" --no-restore -c Release --nologo --verbosity quiet
-      exec dotnet "$cli" emit-selected
-    fi
-    build_cli() {
-      dotnet restore "$project" --locked-mode && dotnet build "$project" --no-restore -c Release
-    }
-    if [[ "$1" == content-check ]]; then
-      if [[ "${2:-}" == --dependency-sources ]]; then
-        build_log=$(build_cli 2>&1) || {
-          printf '%s\n' "$build_log" >&2
-          exit 2
-        }
-      else
-        build_cli >&2
-      fi
-      if [[ "${2:-}" == --dependency-sources || ( "${3:-}" == --report && -f "$root/Meta/ReportProducers/inspector-planning-sources.json" ) ]]; then
-        runtime=$(mise -q -C "$root" exec http:trureturing-compiled-judge-runtime -- /bin/sh -c 'command -v trureturing-compiled-judge-runtime')
-        export TRURETURING_LEAN_MANAGED_RUNTIME="${runtime%/*}"
-      fi
-      exec dotnet "$cli" "$@"
-    fi
-    if [[ "$1" == lean-inputs ]]; then
-      if [[ "${2:-}" == --projection-affected ]]; then
-        # The admission caller forwards stderr as the refusal for this snapshot.
-        build_log=$(build_cli 2>&1) || {
-          printf '%s\n' "$build_log" >&2
-          exit 2
-        }
-      else
-        build_cli >&2
-      fi
-      if [[ -f "$root/Meta/ReportProducers/lean-managed-project.json" ]]; then
-        runtime=$(mise -q -C "$root" exec http:trureturing-compiled-judge-runtime -- /bin/sh -c 'command -v trureturing-compiled-judge-runtime')
-        export TRURETURING_LEAN_MANAGED_RUNTIME="${runtime%/*}"
-      fi
-      if [[ -f "$root/Meta/ReportProducers/report-shell-inputs.json" ]]; then
-        workspace=$(mise -q -C "$root/Meta/frozen-workspace" exec http:trureturing-compiled-judge-runtime -- /bin/sh -c 'command -v trureturing-compiled-judge-runtime')
-        export TRURETURING_SCRIBE_REPORT_WORKSPACE="${workspace%/*}"
-      fi
-      exec dotnet "$cli" "$@"
-    fi
-    build_cli
-    if [[ "$1" == filemap ]]; then
-      if [[ -f "$root/Meta/ReportProducers/report-shell-inputs.json" ]]; then
-        workspace=$(mise -q -C "$root/Meta/frozen-workspace" exec http:trureturing-compiled-judge-runtime -- /bin/sh -c 'command -v trureturing-compiled-judge-runtime')
-        export TRURETURING_SCRIBE_REPORT_WORKSPACE="${workspace%/*}"
-      fi
-      exec dotnet "$cli" "$@"
-    fi
-    output="$root/Generated/scribe-release"
-    rm -rf -- "$output"
-    dotnet "$cli" resources release --out "$output"
-    dotnet "$cli" resources verify-release --dir "$output"
-    printf 'SCRIBE_RELEASE verified %s\n' "$output" ;;
-  *) echo 'Usage: trureturing-scribe emit|release|filemap [--check]|lean-inputs --paths-from FILE|content-check --scoped [--report FILE] --targets-from FILE --paths-from FILE' >&2; exit 2 ;;
+
+usage() {
+  printf '%s\n' \
+    'Usage: trureturing-scribe content-check --scoped --report FILE --targets-from FILE --paths-from FILE' \
+    '       trureturing-scribe content-check --dependency-sources --snapshot-from -' >&2
+  exit 2
+}
+
+[[ ${1:-} == content-check ]] || usage
+case "${2:-}" in
+  --dependency-sources)
+    [[ $# == 4 && $3 == --snapshot-from && $4 == - ]] || usage ;;
+  --scoped)
+    [[ $# == 8 && $3 == --report && -n $4 && $5 == --targets-from && -n $6 && $7 == --paths-from && -n $8 ]] || usage ;;
+  *) usage ;;
 esac
+
+component=$(cd "$(dirname "$0")/.." && pwd -P)
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+project="$component/tools/StrataLint.Scribe/StrataLint.Scribe.csproj"
+cli="$component/tools/StrataLint.Scribe/bin/Release/net10.0/StrataLint.Scribe.dll"
+build_cli() {
+  dotnet restore "$project" --locked-mode && dotnet build "$project" --no-restore -c Release
+}
+
+if [[ $2 == --dependency-sources ]]; then
+  build_log=$(build_cli 2>&1) || {
+    printf '%s\n' "$build_log" >&2
+    exit 2
+  }
+else
+  build_cli >&2
+fi
+if [[ $2 == --dependency-sources || -f "$root/Meta/ReportProducers/inspector-planning-sources.json" ]]; then
+  runtime=$(mise -q -C "$root" exec http:trureturing-compiled-judge-runtime -- /bin/sh -c 'command -v trureturing-compiled-judge-runtime')
+  export TRURETURING_LEAN_MANAGED_RUNTIME="${runtime%/*}"
+fi
+exec dotnet "$cli" "$@"
