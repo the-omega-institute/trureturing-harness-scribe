@@ -11,3 +11,7 @@ sha2 = "0.10"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)"] }
+
+[[bin]]
+name = "truth-admit"
+path = "../../verification/publication.rs"
