@@ -39,7 +39,7 @@ Run `bin/trureturing-scribe filemap --actor-bindings` to read the compiled imple
 
 `bin/trureturing-scribe lean-inputs --paths-from FILE` runs the C# selector in a consumer checkout and writes one dotted Lean module per line. Build and restore diagnostics go to stderr. SDK admission reads the fork’s architecture rules when that directory is present and otherwise uses the three rule files shipped with the renderer.
 
-The `actions/admit-truth-publication` action checks the downloaded record before the host uses its publishing credentials. The workflow passes the record SHA-256 from the build or the attested public archive. The workflow supplies the report source commit and producer pin independently. The production Rust decision also consumes the protected-dev, repository and workflow-run observations. For a workflow completion event it requires success in the same repository. Scheduled and manual runs use the existing protected-branch conditions. An ineligible record exits 1. Invalid arguments exit 2.
+The `actions/admit-truth-publication` action runs `truth-admit` for a successful Report workflow in the same repository on protected `dev`. It hashes and reads the source and producer from the same publication record bytes. Before signing, the build supplies the record digest and the workflow supplies the source and pinned producer. On public readback the attested archive supplies the original producer and record digest, including on a retry. A mismatch exits 1. Invalid inputs and unreadable records exit 2.
 
 The [Rust issuer](https://github.com/the-omega-institute/trureturing-harness-truth) consumes the Scribe resource ZIP. Scribe keeps the document model, rendering and canonical encodings used by the host.
 

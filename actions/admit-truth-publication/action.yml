@@ -29,9 +29,6 @@ runs:
         workspace=$(mktemp -d "$RUNNER_TEMP/truth-publication.XXXXXXXX")
         trap 'rm -rf "$workspace"' EXIT
         rustup toolchain install 1.95.0 --profile minimal
-        rustup run 1.95.0 rustc --edition=2021 "$GITHUB_ACTION_PATH/../../verification/publication.rs" -o "$workspace/admit"
-        record="$ASSETS/truth-release-publication.v1.json"
-        observed=$(sha256sum "$record")
-        "$workspace/admit" "$GITHUB_REPOSITORY" "$GITHUB_REF" "$GITHUB_REF_PROTECTED" \
-          "$GITHUB_EVENT_NAME" "$UPSTREAM_REPO" "$CONCLUSION" "$SOURCE" "$PRODUCER" "$VERIFIED_RECORD" \
-          "$(jq -er .source_commit "$record")" "$(jq -er .producer_commit "$record")" "${observed%% *}"
+        cargo +1.95.0 build --locked --release --manifest-path "$GITHUB_ACTION_PATH/../../tools/truth-export/Cargo.toml" \
+          --bin truth-admit --target-dir "$workspace"
+        "$workspace/release/truth-admit"
