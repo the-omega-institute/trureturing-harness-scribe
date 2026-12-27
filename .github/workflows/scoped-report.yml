@@ -1,0 +1,227 @@
+name: Scoped Report admission
+on:
+  push:
+    paths: &inputs
+      - .github/workflows/scoped-report.yml
+      - Directory.Build.props
+      - Directory.Packages.props
+      - global.json
+      - verification/bytes.rs
+      - verification/proof.rs
+      - verification/scoped_report.rs
+      - LICENSE
+      - bin/trureturing-scribe
+      - tools/**
+  pull_request:
+    paths: *inputs
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy: &platforms
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            rid: linux-x64
+          - runner: ubuntu-24.04-arm
+            rid: linux-arm64
+          - runner: macos-26
+            rid: osx-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      RID: ${{ matrix.rid }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Verify the production entry with Verus
+        if: matrix.rid == 'linux-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL 'https://github.com/verus-lang/verus/releases/download/release/0.2026.04.24.f8e1704/verus-0.2026.04.24.f8e1704-x86-linux.zip' -o "$RUNNER_TEMP/verus.zip"
+          echo "36b3268ed3a70d948d0d7cb59a5397c54c52e519fc4a644311dadec02d240ce9  $RUNNER_TEMP/verus.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/verus.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/verus-x86-linux/verus" --no-cheating --no-external-by-default --edition=2021 --crate-type=lib verification/scoped_report.rs -o "$RUNNER_TEMP/libscoped_report.rlib"
+      - name: Test and build the native entry
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_file=verification/scoped_report.rs
+          rustup run 1.95.0 rustc --edition=2021 -Dwarnings --test "$source_file" -o "$RUNNER_TEMP/routes"
+          "$RUNNER_TEMP/routes"
+          mkdir -p "$RUNNER_TEMP/native"
+          rustup run 1.95.0 rustc --edition=2021 -Dwarnings --crate-type=cdylib -C opt-level=2 -C strip=symbols \
+            "$source_file" -o "$RUNNER_TEMP/native/scribe-scoped-report-$RID"
+          cd "$RUNNER_TEMP/native"
+          shasum -a 256 "scribe-scoped-report-$RID" > "$RID.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: scoped-library-${{ matrix.rid }}
+          path: ${{ runner.temp }}/native/
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    needs: native
+    runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.bundle.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: scoped-library-*
+          path: ${{ runner.temp }}/native
+          merge-multiple: true
+      - name: Assemble one source installation for all three platforms
+        id: bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          git archive --format=tar --prefix=trureturing-scribe/ "$GITHUB_SHA" -- \
+            LICENSE Directory.Build.props Directory.Packages.props global.json bin/trureturing-scribe tools \
+            | tar -xf - -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          mkdir trureturing-scribe/libexec
+          for rid in linux-x64 linux-arm64 osx-arm64; do
+            (cd native && sha256sum -c "$rid.sha256")
+            cp "native/scribe-scoped-report-$rid" trureturing-scribe/libexec/
+          done
+          tar -czf trureturing-scribe.tar.gz trureturing-scribe
+          echo "digest=$(sha256sum trureturing-scribe.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: scoped-installation
+          path: ${{ runner.temp }}/trureturing-scribe.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  installed:
+    needs: package
+    strategy: *platforms
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      RID: ${{ matrix.rid }}
+      DIGEST: ${{ needs.package.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: global.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: scoped-installation
+          path: ${{ runner.temp }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: scoped-library-${{ matrix.rid }}
+          path: ${{ runner.temp }}/reference
+      - name: Read the Rust rule provider selected by host Admission
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: the-omega-institute/trureturing-harness-ci
+          ref: 535149eb4cebfbe8c0e74d8b1f7fc3bd356bcc2f
+          persist-credentials: false
+          sparse-checkout: ci-detect
+          path: provider
+      - name: Build the Admission rule library without the managed CLI
+        working-directory: provider/ci-detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo rustc --locked --release --lib --crate-type cdylib --target-dir "$RUNNER_TEMP/rust-provider"
+          suffix=so
+          if [[ "$RUNNER_OS" == macOS ]]; then suffix=dylib; fi
+          mkdir -p "$RUNNER_TEMP/admission/managed"
+          cp "$RUNNER_TEMP/rust-provider/release/libtrureturing_ci_detect.$suffix" "$RUNNER_TEMP/admission/managed/trureturing-engineering"
+          echo "TRURETURING_ADMISSION=$RUNNER_TEMP/admission/trureturing-admission" >> "$GITHUB_ENV"
+      - name: Check installed bytes, nonempty CLI, withdrawal and recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          echo "$DIGEST  trureturing-scribe.tar.gz" | shasum -a 256 -c -
+          mkdir installed
+          tar -xzf trureturing-scribe.tar.gz -C installed --strip-components=1
+          cd installed
+          library="scribe-scoped-report-$RID"
+          test -x bin/trureturing-scribe
+          project=tools/StrataLint.Scribe/StrataLint.Scribe.csproj
+          cli="$PWD/tools/StrataLint.Scribe/bin/Release/net10.0"
+          test "$(dotnet msbuild "$project" -getProperty:NETCoreSdkRuntimeIdentifier)" = "$RID"
+          (cd "$RUNNER_TEMP/reference" && shasum -a 256 -c "$RID.sha256")
+          cmp "$RUNNER_TEMP/reference/$library" "libexec/$library"
+          dotnet restore "$project" --locked-mode
+          dotnet build "$project" -c Release --no-restore
+          cmp "libexec/$library" "$cli/$library"
+
+          # Exercise the installed reader in a separate Git checkout.
+          root="$RUNNER_TEMP/consumer"
+          git init -q "$root"
+          cp global.json "$root"
+          launcher="$PWD/bin/trureturing-scribe"
+          cd "$root"
+          mkdir -p D5/S0/Carrier Blueprint
+          src=D5/S0/Carrier/Sample.lean
+          printf '%s\n' '-- Scoped content' > "$src"
+          git add global.json "$src"
+          digest=$(shasum -a 256 "$src" | cut -d' ' -f1)
+          printf '%s\0' "$src" > targets
+          : > paths
+          printf '{"modules": [{"declarations": [], "imports": ["Init"], "module": "D5.S0.Carrier.Sample", "source_path": "%s", "source_sha256": "sha256:%s"}], "schema": "stratalint-scoped-lean-report-v2"}\n' "$src" "$digest" > report.json
+          { printf 'PK\005\006'; dd if=/dev/zero bs=18 count=1 2>/dev/null; } > report.json.materials.zip
+          args=(content-check --scoped --report report.json --targets-from targets --paths-from paths)
+          "$launcher" "${args[@]}"
+          run_reader() {
+            dotnet "$cli/StrataLint.Scribe.dll" "${args[@]}"
+          }
+          require_refusal() {
+            local code=0
+            run_reader > output 2> error || code=$?
+            test "$code" = 2
+            test ! -s output
+            grep -F "$1" error
+          }
+          judge="$RUNNER_TEMP/admission/managed/trureturing-engineering"
+          mv "$judge" "$RUNNER_TEMP/withdrawn-judge"
+          require_refusal 'Could not load the installed Rust proof rules.'
+          mv "$RUNNER_TEMP/withdrawn-judge" "$judge"
+          run_reader
+          # A well-formed material with two independent forbidden facts.
+          mv report.json clean.json
+          mv report.json.materials.zip clean.zip
+          material=863ec3c21b6af8d8fa0ebd99ac4f58a3b4e31c557ed8cb0321d034a2899dc996
+          mkdir sha256
+          printf %s 'Sample type' > "sha256/$material"
+          zip -q report.json.materials.zip "sha256/$material"
+          declaration='{"axioms": ["sorryAx", "unregistered"], "include_in_statement": true, "kind": "def", "name": "sample", "name_key": "sample", "statement_id": "sha256:c63355aabddb433fe45bda21a126f045e7b38d6f70ca98b0af928677790e60b0", "type_sha256": "sha256:863ec3c21b6af8d8fa0ebd99ac4f58a3b4e31c557ed8cb0321d034a2899dc996"}'
+          sed "s|\"declarations\": \[\]|\"declarations\": [$declaration]|" clean.json > report.json
+          code=0
+          run_reader > output 2> error || code=$?
+          test "$code" = 1
+          test ! -s output
+          grep -F 'sorryAx occurs in declaration closure: sample' error
+          grep -F 'unregistered transitive axiom closure: unregistered' error
+          mv clean.json report.json
+          mv clean.zip report.json.materials.zip
+          run_reader
+          cp "$src" saved
+          printf '%s\n' '-- Changed' >> "$src"
+          require_refusal 'source hash does not match'
+          mv saved "$src"
+          run_reader
+          mv "$cli/$library" "$RUNNER_TEMP/withdrawn"
+          require_refusal 'Could not load the scoped Report decision library.'
+          mv "$RUNNER_TEMP/withdrawn" "$cli/$library"
+          run_reader

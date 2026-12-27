@@ -8,29 +8,11 @@ namespace StrataLint.Engine;
 public sealed record RawRepositoryEntry(
     string Path,
     ImmutableArray<byte> Bytes,
-    string? GitBlobOid = null,
-    bool ContentWasRead = true)
-{
-    public static RawRepositoryEntry FromText(string path, string text) =>
-        new(path, ImmutableArray.CreateRange(new UTF8Encoding(false, true).GetBytes(text)));
-}
-
-// Effective working inventory includes indexed-but-absent paths. Regular bodies
-// and index blob identities are deliberately absent from this projection.
-internal sealed record RepositoryPathInventoryEntry(string Path, string? IndexMode,
-    string State, string? EffectiveMode, string? LinkTarget);
+    bool ContentWasRead = true);
 
 public sealed class RawRepositorySnapshot
 {
-    private RawRepositorySnapshot(ImmutableArray<RawRepositoryEntry> entries,
-        ImmutableArray<RepositoryPathInventoryEntry> pathInventory = default)
-    { Entries = entries; PathInventory = pathInventory; }
-
-    internal ImmutableArray<RepositoryPathInventoryEntry> PathInventory { get; }
-
-    internal static RawRepositorySnapshot Create(IEnumerable<RawRepositoryEntry> entries,
-        ImmutableArray<RepositoryPathInventoryEntry> pathInventory) => new(entries.ToImmutableArray(), pathInventory);
-
+    private RawRepositorySnapshot(ImmutableArray<RawRepositoryEntry> entries) => Entries = entries;
     public ImmutableArray<RawRepositoryEntry> Entries { get; }
 
     public static RawRepositorySnapshot Create(IEnumerable<RawRepositoryEntry> entries)
@@ -48,64 +30,12 @@ public sealed class RepositoryFile
     internal RepositoryFile(
         RepoPath path,
         ImmutableArray<byte> rawBytes,
-        string text,
-        bool isOpaque = false,
-        string? gitBlobOid = null,
         bool contentWasRead = true)
     {
         Path = path;
         RawBytes = rawBytes;
-        this.text = new(() => text);
-        IsOpaque = isOpaque;
-        GitBlobOid = gitBlobOid;
         ContentWasRead = contentWasRead;
-        HasBom = text.StartsWith('\uFEFF');
-        HasCarriageReturn = text.Contains('\r');
-        HasTrailingWhitespace = ContainsTrailingWhitespace(text.AsSpan());
-    }
-
-    // SnapshotDecoder validates UTF-8 eagerly; consumers materialize text only when needed.
-    internal RepositoryFile(
-        RepoPath path,
-        ImmutableArray<byte> rawBytes,
-        bool isOpaque,
-        string? gitBlobOid,
-        bool contentWasRead = true)
-    {
-        Path = path;
-        RawBytes = rawBytes;
-        IsOpaque = isOpaque;
-        GitBlobOid = gitBlobOid;
-        ContentWasRead = contentWasRead;
-        text = new(() => IsOpaque ? string.Empty : StrictUtf8.GetString(RawBytes.AsSpan()));
-        TextIsRawUtf8 = !isOpaque;
-        var bytes = isOpaque ? ReadOnlySpan<byte>.Empty : rawBytes.AsSpan();
-        HasBom = bytes.Length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf;
-        HasCarriageReturn = bytes.Contains((byte)'\r');
-        while (true)
-        {
-            var newline = bytes.IndexOf((byte)'\n');
-            var length = newline < 0 ? bytes.Length : newline;
-            if (length > 0 && bytes[length - 1] is (byte)' ' or (byte)'\t' or (byte)'\r')
-            {
-                HasTrailingWhitespace = true;
-                break;
-            }
-            if (newline < 0) break;
-            bytes = bytes[(newline + 1)..];
-        }
-    }
-
-    private static bool ContainsTrailingWhitespace(ReadOnlySpan<char> remaining)
-    {
-        while (true)
-        {
-            var newline = remaining.IndexOf('\n');
-            var length = newline < 0 ? remaining.Length : newline;
-            if (length > 0 && remaining[length - 1] is ' ' or '\t' or '\r') return true;
-            if (newline < 0) return false;
-            remaining = remaining[(newline + 1)..];
-        }
+        text = new(() => StrictUtf8.GetString(RawBytes.AsSpan()));
     }
 
     public RepoPath Path { get; }
@@ -115,33 +45,15 @@ public sealed class RepositoryFile
     internal bool ContentWasRead { get; }
 
     public string Text => text.Value;
-
-    // Only byte-backed, nonopaque text is guaranteed to be the UTF-8 decoding of RawBytes.
-    internal bool TextIsRawUtf8 { get; }
-
-    public bool IsOpaque { get; }
-
-    public string? GitBlobOid { get; }
-
-    public bool HasBom { get; }
-
-    public bool HasCarriageReturn { get; }
-
-    public bool HasTrailingWhitespace { get; }
 }
 
 public sealed class RepositorySnapshot
 {
-    private RepositorySnapshot(ImmutableDictionary<RepoPath, RepositoryFile> files,
-        ImmutableArray<RepositoryPathInventoryEntry> pathInventory)
-    { Files = files; PathInventory = pathInventory; }
-
-    internal ImmutableArray<RepositoryPathInventoryEntry> PathInventory { get; }
+    private RepositorySnapshot(ImmutableDictionary<RepoPath, RepositoryFile> files) => Files = files;
 
     public ImmutableDictionary<RepoPath, RepositoryFile> Files { get; }
 
-    internal static RepositorySnapshot Create(ImmutableDictionary<RepoPath, RepositoryFile> files,
-        ImmutableArray<RepositoryPathInventoryEntry> pathInventory = default) => new(files, pathInventory);
+    internal static RepositorySnapshot Create(ImmutableDictionary<RepoPath, RepositoryFile> files) => new(files);
 
     public bool TryGetFile(string path, [NotNullWhen(true)] out RepositoryFile? file)
     {
@@ -186,36 +98,23 @@ public static class SnapshotDecoder
                     throw new FormatException($"Repository path is duplicated or case-colliding: {path.Value}.");
                 }
 
-                var isOpaque = HistoricalTheoryPaths.IsOpaque(path);
-                if (!isOpaque)
+                try
                 {
-                    try
-                    {
-                        _ = StrictUtf8.GetCharCount(entry.Bytes.AsSpan());
-                    }
-                    catch (DecoderFallbackException exception)
-                    {
-                        throw new FormatException(
-                            $"Repository file must be strict UTF-8: {path.Value}.",
-                            exception);
-                    }
+                    _ = StrictUtf8.GetCharCount(entry.Bytes.AsSpan());
                 }
-
-                if (entry.GitBlobOid is not null && !FrozenHashSyntax.IsGitOid(entry.GitBlobOid))
+                catch (DecoderFallbackException exception)
                 {
                     throw new FormatException(
-                        $"Repository file has an invalid trusted Git blob identity: {path.Value}.");
+                        $"Repository file must be strict UTF-8: {path.Value}.",
+                        exception);
                 }
-
                 builder.Add(path, new RepositoryFile(
                     path,
                     entry.Bytes,
-                    isOpaque,
-                    entry.GitBlobOid,
                     entry.ContentWasRead));
             }
 
-            return new SnapshotDecodeOutcome.Decoded(RepositorySnapshot.Create(builder.ToImmutable(), raw.PathInventory));
+            return new SnapshotDecodeOutcome.Decoded(RepositorySnapshot.Create(builder.ToImmutable()));
         }
         catch (FormatException exception)
         {

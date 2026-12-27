@@ -81,20 +81,11 @@ public sealed record LeanFileReport(
 
 public sealed class LeanAxiomReport
 {
-    private LeanAxiomReport(ImmutableDictionary<RepoPath, LeanFileReport> files, bool isScoped)
-    {
-        Files = files;
-        IsScoped = isScoped;
-    }
+    private LeanAxiomReport(ImmutableDictionary<RepoPath, LeanFileReport> files) => Files = files;
 
     public ImmutableDictionary<RepoPath, LeanFileReport> Files { get; }
 
-    // Scoped reports are accepted only by consumers that supplied an explicit
-    // target scope.  The marker is set by the strict artifact reader, never by
-    // callers constructing an in-memory full report for tests.
-    internal bool IsScoped { get; }
-
-    public static LeanAxiomReport Create(IReadOnlyDictionary<string, LeanFileReport> reports)
+    internal static LeanAxiomReport CreateScoped(IReadOnlyDictionary<string, LeanFileReport> reports)
     {
         ArgumentNullException.ThrowIfNull(reports);
         var builder = ImmutableDictionary.CreateBuilder<RepoPath, LeanFileReport>();
@@ -106,13 +97,7 @@ public sealed class LeanAxiomReport
             }
         }
 
-        return new LeanAxiomReport(builder.ToImmutable(), isScoped: false);
-    }
-
-    internal static LeanAxiomReport CreateScoped(IReadOnlyDictionary<string, LeanFileReport> reports)
-    {
-        var report = Create(reports);
-        return new LeanAxiomReport(report.Files, isScoped: true);
+        return new LeanAxiomReport(builder.ToImmutable());
     }
 }
 
@@ -123,10 +108,6 @@ public sealed class AcceptedLeanClosure
     internal LeanAxiomReport Report { get; }
 
     internal static AcceptedLeanClosure Create(LeanAxiomReport report) => new(report);
-
-    // Header-only rules can run without a report; Lean-dependent rules must use Create.
-    internal static AcceptedLeanClosure CreateWithoutReport() =>
-        new(LeanAxiomReport.Create(new Dictionary<string, LeanFileReport>(StringComparer.Ordinal)));
 }
 
 [Union(EnableImplicitConversions = false)]
@@ -149,9 +130,7 @@ public static class LeanClosureValidator
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(report);
-        var paths = report.IsScoped
-            ? report.Files.Keys.Select(path => (Path: path, File: snapshot.Files.TryGetValue(path, out var source) ? source : null))
-            : snapshot.Files.Select(static item => (Path: item.Key, File: (RepositoryFile?)item.Value));
+        var paths = report.Files.Keys.Select(path => (Path: path, File: snapshot.Files.TryGetValue(path, out var source) ? source : null));
         foreach (var (path, file) in paths)
         {
             if (!IsReportLean(path.Value))
@@ -190,8 +169,6 @@ public static class LeanClosureValidator
                 return new LeanValidationOutcome.InfrastructureFailure(
                     $"Lean environment report is malformed for {path.Value}.");
             }
-
-            // Axiom allowlisting is admission semantics and is stamped as SL-020 by RuleCatalog.
         }
 
         return new LeanValidationOutcome.Accepted(AcceptedLeanClosure.Create(report));
