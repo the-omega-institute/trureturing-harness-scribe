@@ -9,23 +9,6 @@ internal static class GitIndexRepositoryFiles
     private const int MaximumDiagnosticBytes = 64 * 1024 * 1024;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    internal static IReadOnlyList<(string RelativePath, string FullPath)> Enumerate(
-        string repositoryRoot) => EnumerateTracked(repositoryRoot)
-        .Select(entry => (
-            RelativePath: entry.RelativePath,
-            FullPath: Path.Combine(
-                repositoryRoot,
-                entry.RelativePath.Replace('/', Path.DirectorySeparatorChar))))
-        .Where(static file => File.Exists(file.FullPath))
-        .ToArray();
-
-    internal static IReadOnlyList<(string RelativePath, string Mode)> EnumerateTracked(
-        string repositoryRoot) => Read(repositoryRoot)
-        .Select(static pair => (RelativePath: pair.Key, Mode: pair.Value.Mode))
-        .Concat(ToolsRelease.Current(repositoryRoot)?.Files.Select(static pair => (RelativePath: pair.Key, Mode: pair.Value.Mode)) ?? [])
-        .OrderBy(static pair => pair.RelativePath, StringComparer.Ordinal)
-        .ToArray();
-
     internal static Dictionary<string, GitIndexEntry> Read(string repositoryRoot,
         IReadOnlyList<string>? pathspecs = null) => Read(pathspecs ?? [],
         (arguments, maximumErrorBytes, input, readOutput) => BoundedProcessRunner.RunStreaming(
