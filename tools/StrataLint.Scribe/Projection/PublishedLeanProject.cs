@@ -65,7 +65,7 @@ internal static class PublishedLeanProject
         return SnapshotDecoder.Decode(RawRepositorySnapshot.Create(missing)) switch
         {
             SnapshotDecodeOutcome.Decoded decoded =>
-                RepositorySnapshot.Create(snapshot.Files.AddRange(decoded.Snapshot.Files), snapshot.PathInventory),
+                RepositorySnapshot.Create(snapshot.Files.AddRange(decoded.Snapshot.Files)),
             SnapshotDecodeOutcome.InfrastructureFailure failure => throw new InvalidDataException(failure.Message),
         };
     }

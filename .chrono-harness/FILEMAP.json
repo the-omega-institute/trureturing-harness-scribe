@@ -600,42 +600,7 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Engine/Admission/Admission.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Admission/BootstrapGate.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Admission/BootstrapProtectionPolicy.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Engine/Admission/LeanModels.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Admission/RegManifestAgreement.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Admission/ValidationProfile.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -670,13 +635,6 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Engine/Authorization/HeartsAuthorizationLedger.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Engine/Coordinates/Doi.cs",
       "owner": "scribe",
       "surface": "product",
@@ -705,48 +663,6 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Engine/Coordinates/RepositoryPathPolicy.ExperimentalMaterials.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Coordinates/RepositoryPathPolicy.Paths.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Coordinates/RepositoryPathPolicy.Reg.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Coordinates/RepositoryPathPolicy.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Coordinates/RepositoryPolicy.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Coordinates/Routing.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Engine/Coordinates/Target.cs",
       "owner": "scribe",
       "surface": "product",
@@ -754,35 +670,7 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Engine/Coverage/CiWorkflowDocument.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Engine/Coverage/ScribeDescribeContract.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Coverage/TowerManifest.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Coverage/TowerManifestParser.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Dag/LeanImportAdjacency.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -804,20 +692,6 @@
     },
     {
       "path": "tools/StrataLint.Engine/FrozenState/FrozenStateRecord.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/FrozenState/FrozenStateWriter.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Ledger/Admission/FrozenLedgerDeltaPredicate.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -859,28 +733,7 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Engine/Metadata/GeneratedArtifactInventory.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Engine/RepositoryIo/AdmissionPlanePolicy.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/RepositoryIo/EngineeringProjectRegistry.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/RepositoryIo/FileMapCanonicalWriter.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -894,21 +747,7 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Engine/RepositoryIo/FileMapEvidence.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Engine/RepositoryIo/FileMapGlob.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/RepositoryIo/FileMapManifest.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -922,49 +761,7 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Engine/RepositoryIo/InformationTemplateDefinitionReference.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/RepositoryIo/InformationTemplateEvidence.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/RepositoryIo/InformationTemplateJson.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/RepositoryIo/InformationTemplateSelection.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/RepositoryIo/InformationTemplateTheoremSelection.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Engine/RepositoryIo/LeanReportDependencySources.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/RepositoryIo/RegisteredCheckMaterials.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -978,77 +775,7 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Engine/RepositoryIo/TestProjectTopologyPolicy.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/Anchors/AnchorReferenceRule.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/Capacity/RepositoryCapacityAudit.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/Capacity/RepositoryRules.LibraryCapacity.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/CurrentCapacity.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/ModuleStateGateRule.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/RegImplementationBoundary.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Admission.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Applicability.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Content.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Formulas.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -1063,27 +790,6 @@
     },
     {
       "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Helpers.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Ledger.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/RepositoryRules.Projections.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/RepositoryRules.RegManifest.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -1111,20 +817,6 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Engine/Rules/RuleCatalog.Source.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/RuleCatalog.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Engine/Rules/RuleEngine.cs",
       "owner": "scribe",
       "surface": "product",
@@ -1132,77 +824,7 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Engine/Rules/Scoping/RepositoryRules.Affected.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/Scoping/StrataLintEngineBuildInputs.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/ScribeBudget/RepositoryRules.ScribeBudget.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/ScribeBudget/ScribeLegacyConstructorScanner.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/ScribeNarrative/RepositoryRules.ScribeNarrative.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Engine/Rules/ScribeNarrative/ScribeEmissionAttestation.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/ScribeNarrative/ScribeNarrativeScanner.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/TheoryGeneration/DeclaredTemplateBindingRule.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/TheoryGeneration/DuplicateStatementAdvisory.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/TheoryGeneration/LeanDeclarationSourceNames.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/TheoryGeneration/UtilityAdmissionRule.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -1223,84 +845,7 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Engine/Rules/Trust/JudgeSurfaceGitArguments.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/Trust/JudgeSurfaceGitOptionTables.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/Trust/JudgeSurfaceGitOptions.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/Trust/JudgeSurfaceRevisionScanner.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/Trust/JudgeSurfaceShellLexer.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Rules/Trust/RepositoryRules.JudgeSurface.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Engine/Runtime/GitRepositorySnapshotReader.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Runtime/GitRepositoryTreeStream.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Runtime/LeanCompiledArtifactReports.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Runtime/MaintenanceLogAdapter.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Runtime/SelfTestGovernancePolicy.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Snapshot/CanonicalSnapshot.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -1315,13 +860,6 @@
     },
     {
       "path": "tools/StrataLint.Engine/Snapshot/GitIndexRepositoryFiles.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engine/Snapshot/HistoricalTheoryPaths.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",
@@ -1349,13 +887,6 @@
       "edges": []
     },
     {
-      "path": "tools/StrataLint.Engine/Snapshot/ToolsRelease.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
       "path": "tools/StrataLint.Engine/StrataLint.Engine.csproj",
       "owner": "scribe",
       "surface": "product",
@@ -1371,27 +902,6 @@
     },
     {
       "path": "tools/StrataLint.Engineering/AssemblyInfo.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engineering/EngineeringProjectDeclaration.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engineering/EngineeringProjectSchema.cs",
-      "owner": "scribe",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": []
-    },
-    {
-      "path": "tools/StrataLint.Engineering/EngineeringTestIdentity.cs",
       "owner": "scribe",
       "surface": "product",
       "cost": "unmeasured",

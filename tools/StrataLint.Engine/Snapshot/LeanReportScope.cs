@@ -106,7 +106,7 @@ internal sealed class LeanReportScope
         }
 
         var loadedSnapshot = loadedSources is null ? sourceSnapshot
-            : RepositorySnapshot.Create(loadedSources.ToImmutable(), sourceSnapshot.PathInventory);
+            : RepositorySnapshot.Create(loadedSources.ToImmutable());
         return new LeanReportScope(loadedSnapshot, roots, paths.ToImmutable());
     }
 

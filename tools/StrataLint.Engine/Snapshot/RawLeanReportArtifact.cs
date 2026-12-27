@@ -9,48 +9,13 @@ using Trureturing.Truth;
 
 namespace StrataLint.Engine;
 
-internal static partial class RawLeanReportArtifact
+internal static class RawLeanReportArtifact
 {
     internal const string Schema = "stratalint-raw-lean-report-v4";
     internal const string ScopedSchema = "stratalint-scoped-lean-report-v2";
     internal const string ScopedFactSchema = "stratalint-scoped-lean-report-facts-v1";
-    internal static readonly AsyncLocal<Action?> Reading = new();
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
-    internal static LeanAxiomReport ReadFile(string path, RepositorySnapshot snapshot, bool validateMaterials = false)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var fullPath = Path.GetFullPath(path);
-        var bytes = File.ReadAllBytes(fullPath);
-        return Read(bytes, snapshot, MaterialsPath(fullPath), validateMaterials, scope: null);
-    }
-
-    /// Reads the report once and returns the exact bytes that were validated.
-    internal static LeanAxiomReport ReadFile(string path, RepositorySnapshot snapshot, out ImmutableArray<byte> bytes)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var fullPath = Path.GetFullPath(path);
-        var read = File.ReadAllBytes(fullPath);
-        bytes = ImmutableCollectionsMarshal.AsImmutableArray(read);
-        return Read(read, snapshot, MaterialsPath(fullPath), validateMaterials: false, scope: null);
-    }
-
-    internal static LeanAxiomReport ReadFile(
-        string path,
-        RepositorySnapshot snapshot,
-        out ImmutableArray<byte> bytes,
-        bool validateMaterials = false)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var fullPath = Path.GetFullPath(path);
-        var read = File.ReadAllBytes(fullPath);
-        bytes = ImmutableCollectionsMarshal.AsImmutableArray(read);
-        return Read(read, snapshot, MaterialsPath(fullPath), validateMaterials, scope: null);
-    }
-
-    internal static LeanAxiomReport Read(ReadOnlySpan<byte> bytes, RepositorySnapshot snapshot)
-        => Read(bytes, snapshot, materialPath: null, validateMaterials: false, scope: null);
-
     internal enum Binding
     {
         UnknownModule = 1,
@@ -75,27 +40,10 @@ internal static partial class RawLeanReportArtifact
             var singleton = "{\"modules\": [" + Element.GetRawText() + "], \"schema\": \"" + Schema + "\"}\n";
             return Convert.ToHexStringLower(SHA256.HashData(StrictUtf8.GetBytes(singleton)));
         }
-
-        // The independent Engine readers have no Scribe installation.
-        internal Binding BindStandalone()
-        {
-            if (Source is null) return Binding.UnknownModule;
-            if (!StringComparer.Ordinal.Equals(ExpectedPath, Path)) return Binding.UnexpectedPath;
-            if (!StringComparer.Ordinal.Equals(ClaimedHash, SourceHash)) return Binding.StaleSource;
-            if (Selected is null) return Binding.Ordinary;
-            return StringComparer.Ordinal.Equals(Selected, SingletonHash())
-                ? Binding.Protected : Binding.ProtectedMismatch;
-        }
     }
 
     internal static LeanAxiomReport ReadFileForScope(
-        string path,
-        LeanReportScope scope,
-        bool validateMaterials = false) =>
-        ReadFileForScope(path, scope, static row => row.BindStandalone(), validateMaterials);
-
-    internal static LeanAxiomReport ReadFileForScope(
-        string path, LeanReportScope scope, Func<ModuleRow, Binding> bind, bool validateMaterials)
+        string path, LeanReportScope scope, Func<ModuleRow, Binding> bind)
     {
         ArgumentNullException.ThrowIfNull(bind);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -105,16 +53,7 @@ internal static partial class RawLeanReportArtifact
             File.ReadAllBytes(fullPath),
             scope.SourceSnapshot,
             MaterialsPath(fullPath),
-            validateMaterials,
             scope, bind);
-    }
-
-    internal static LeanAxiomReport ReadForScope(
-        ReadOnlySpan<byte> bytes,
-        LeanReportScope scope)
-    {
-        ArgumentNullException.ThrowIfNull(scope);
-        return Read(bytes, scope.SourceSnapshot, materialPath: null, validateMaterials: false, scope);
     }
 
     private static JsonDocument ReadCanonicalDocument(ReadOnlySpan<byte> bytes)
@@ -145,41 +84,34 @@ internal static partial class RawLeanReportArtifact
     private static LeanAxiomReport Read(
         ReadOnlySpan<byte> bytes,
         RepositorySnapshot snapshot,
-        string? materialPath,
-        bool validateMaterials,
-        LeanReportScope? scope,
-        Func<ModuleRow, Binding>? bind = null)
+        string materialPath,
+        LeanReportScope scope,
+        Func<ModuleRow, Binding> bind)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        Reading.Value?.Invoke();
         using var document = ReadCanonicalDocument(bytes);
         var root = document.RootElement;
-        RequireProperties(root, ["modules", "schema"], scope is null ? "raw Lean report" : "scoped Lean report");
-        var expectedSchema = scope is null ? Schema : ScopedSchema;
+        RequireProperties(root, ["modules", "schema"], "scoped Lean report");
+        var expectedSchema = ScopedSchema;
         var schema = RequiredString(root, "schema");
-        var protectedRows = scope is not null && schema == ScopedFactSchema ? ReadProtectedRows() : null;
+        var protectedRows = schema == ScopedFactSchema ? ReadProtectedRows() : null;
         var verifiedPaths = new HashSet<string>(StringComparer.Ordinal);
         if (schema != expectedSchema && protectedRows is null)
         {
             throw new FormatException($"Lean report schema must be {expectedSchema}.");
         }
 
-        var expected = scope is null
-            ? ExpectedModules(snapshot)
-            : ExpectedModules(snapshot).Where(item => scope.Paths.Contains(item.Value.Path))
-                .ToDictionary(static item => item.Key, static item => item.Value, StringComparer.Ordinal);
-        bind ??= static row => row.BindStandalone();
+        var expected = ExpectedModules(snapshot).Where(item => scope.Paths.Contains(item.Value.Path))
+            .ToDictionary(static item => item.Key, static item => item.Value, StringComparer.Ordinal);
         var reports = new Dictionary<string, LeanFileReport>(StringComparer.Ordinal);
-        var materialArchive = materialPath is null
-            ? null
-            : StatementMaterialArchive.Open(
-                materialPath,
-                () => reports.Values
-                    .SelectMany(static report => report.Declarations)
-                    .Select(static declaration => declaration.StatementTypeAddress),
-                protectedRows is null ? null : () => reports
-                    .Where(entry => !verifiedPaths.Contains(entry.Key) || scope!.Targets.Contains(RepoPath.CreateKnown(entry.Key)))
-                    .SelectMany(entry => entry.Value.Declarations).Select(decl => decl.StatementTypeAddress));
+        var materialArchive = StatementMaterialArchive.Open(
+            materialPath,
+            () => reports.Values
+                .SelectMany(static report => report.Declarations)
+                .Select(static declaration => declaration.StatementTypeAddress),
+            protectedRows is null ? null : () => reports
+                .Where(entry => !verifiedPaths.Contains(entry.Key) || scope.Targets.Contains(RepoPath.CreateKnown(entry.Key)))
+                .SelectMany(entry => entry.Value.Declarations).Select(decl => decl.StatementTypeAddress));
         string? previousModule = null;
         foreach (var moduleElement in RequiredArray(root, "modules").EnumerateArray())
         {
@@ -214,7 +146,7 @@ internal static partial class RawLeanReportArtifact
                     throw new InvalidDataException("Invalid scoped Report binding.");
             }
             var imports = ReadSortedStrings(RequiredArray(moduleElement, "imports"), "imports");
-            if (scope is not null) ValidateScopedImports(source.File, imports);
+            ValidateScopedImports(source.File, imports);
             var declarations = ReadDeclarations(
                 RequiredArray(moduleElement, "declarations"),
                 materialArchive);
@@ -243,14 +175,8 @@ internal static partial class RawLeanReportArtifact
                 "Raw Lean report is missing modules: " + string.Join(", ", missing));
         }
 
-        if (validateMaterials)
-        {
-            if (scope is null) materialArchive!.ValidateAll();
-            else materialArchive!.ValidateScopedStatementIdentities(reports.Where(row => !verifiedPaths.Contains(row.Key)));
-        }
-        return scope is null
-            ? LeanAxiomReport.Create(reports)
-            : LeanAxiomReport.CreateScoped(reports);
+        materialArchive.ValidateScopedStatementIdentities(reports.Where(row => !verifiedPaths.Contains(row.Key)));
+        return LeanAxiomReport.CreateScoped(reports);
     }
 
     private static Dictionary<string, string>? ReadProtectedRows()
@@ -273,70 +199,6 @@ internal static partial class RawLeanReportArtifact
             .Order(StringComparer.Ordinal).ToImmutableArray();
         if (!imports.SequenceEqual(sourceImports))
             throw new FormatException($"Scoped Lean report imports do not match source for {source.Path.Value}.");
-    }
-
-    internal static ImmutableArray<byte> Write(RepositorySnapshot snapshot, LeanAxiomReport report)
-    {
-        ArgumentNullException.ThrowIfNull(snapshot);
-        ArgumentNullException.ThrowIfNull(report);
-        var expected = ExpectedModules(snapshot);
-        var material = JsonSerializer.SerializeToElement(new
-        {
-            modules = expected
-                .OrderBy(static item => item.Key, StringComparer.Ordinal)
-                .Select(item =>
-                {
-                    if (!report.Files.TryGetValue(item.Value.Path, out var fileReport))
-                    {
-                        throw new FormatException(
-                            $"Lean report is missing {item.Value.Path.Value}.");
-                    }
-
-                    var claimSource = fileReport.Refutation is { } refutation
-                        ? RefutationClaimSource(snapshot, refutation.ClaimGid)
-                        : null;
-                    return new
-                    {
-                        declarations = fileReport.Declarations
-                            .OrderBy(static declaration => declaration.NameKey, StringComparer.Ordinal)
-                            .ThenBy(static declaration => declaration.Kind, StringComparer.Ordinal)
-                            .ThenBy(static declaration => declaration.Name, StringComparer.Ordinal)
-                            .Select(declaration => new
-                            {
-                                axioms = declaration.Axioms
-                                    .Distinct(StringComparer.Ordinal)
-                                    .Order(StringComparer.Ordinal),
-                                include_in_statement = declaration.IncludeInStatement,
-                                kind = declaration.Kind,
-                                name = declaration.Name,
-                                name_key = declaration.NameKey,
-                                statement_id = DeclarationStatementId(item.Value.Path, declaration),
-                                type_sha256 = declaration.StatementTypeAddress,
-                            }),
-                        imports = fileReport.Imports
-                            .Distinct(StringComparer.Ordinal)
-                            .Order(StringComparer.Ordinal),
-                        information_registration_errors = fileReport.InformationRegistrationErrors,
-                        information_templates = fileReport.InformationTemplates,
-                        module = item.Key,
-                        source_path = item.Value.Path.Value,
-                        source_sha256 = Sha256(item.Value.File.RawBytes.AsSpan()),
-                        utility_refutation = fileReport.Refutation is { } evidence ? new
-                        {
-                            claim_gid = evidence.ClaimGid,
-                            claim_source_path = claimSource!.Path.Value,
-                            claim_source_sha256 = Sha256(claimSource.RawBytes.AsSpan()),
-                            result_gid = evidence.ResultGid,
-                            is_closed_negation = evidence.IsClosedNegation,
-                        } : null,
-                    };
-                }),
-            schema = Schema,
-        }, new JsonSerializerOptions
-        {
-            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-        });
-        return StructuredCanonicalWriter.WriteJson(material);
     }
 
     private static LeanRefutationEvidence? ReadRefutation(
@@ -373,87 +235,12 @@ internal static partial class RawLeanReportArtifact
         return source;
     }
 
-    internal static void WriteFile(
-        string path,
-        RepositorySnapshot snapshot,
-        LeanAxiomReport report)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var fullPath = Path.GetFullPath(path);
-        var materials = MaterialsPath(fullPath);
-        if (Directory.Exists(materials))
-        {
-            Directory.Delete(materials, recursive: true);
-        }
-        if (File.Exists(materials))
-        {
-            File.Delete(materials);
-        }
-
-        var materialByAddress = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (var declaration in report.Files.Values
-                     .SelectMany(static file => file.Declarations))
-        {
-            var value = declaration.LoadTypeRepresentation();
-            var address = StatementTypeAddress(value);
-            if (!string.Equals(address, declaration.StatementTypeAddress, StringComparison.Ordinal))
-            {
-                throw new InvalidDataException(
-                    $"Lean declaration {declaration.Name} statement material hash does not match its address.");
-            }
-
-            if (materialByAddress.TryGetValue(address, out var previous))
-            {
-                if (!string.Equals(previous, value, StringComparison.Ordinal))
-                {
-                    throw new InvalidDataException(
-                        $"Lean statement material address collision for {address}.");
-                }
-            }
-            else
-            {
-                materialByAddress.Add(address, value);
-            }
-        }
-
-        Directory.CreateDirectory(
-            Path.GetDirectoryName(fullPath)
-                ?? throw new InvalidOperationException("Raw Lean report path has no parent."));
-        using (var stream = File.Create(materials))
-        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: false))
-        {
-            foreach (var (address, value) in materialByAddress)
-            {
-                var entry = archive.CreateEntry(
-                    StatementMaterialArchive.EntryName(address),
-                    CompressionLevel.SmallestSize);
-                entry.LastWriteTime = StatementMaterialArchive.CanonicalTimestamp;
-                using var destination = entry.Open();
-                destination.Write(StrictUtf8.GetBytes(value));
-            }
-        }
-        File.WriteAllBytes(fullPath, Write(snapshot, report).AsSpan());
-    }
-
     internal static string MaterialsPath(string reportPath) =>
         Path.GetFullPath(reportPath) + ".materials.zip";
 
-    internal static string ContentAddress(ReadOnlySpan<byte> canonicalBytes) =>
-        "sha256:" + Convert.ToHexStringLower(SHA256.HashData(canonicalBytes));
-
-    internal static Func<string, string> OpenStatementMaterialSource(
-        string reportPath,
-        IEnumerable<string> addresses)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reportPath);
-        ArgumentNullException.ThrowIfNull(addresses);
-        var archive = StatementMaterialArchive.Open(MaterialsPath(reportPath), addresses);
-        return archive.Read;
-    }
-
     private static ImmutableArray<LeanDeclaration> ReadDeclarations(
         JsonElement declarations,
-        StatementMaterialArchive? materialArchive)
+        StatementMaterialArchive materialArchive)
     {
         var builder = ImmutableArray.CreateBuilder<LeanDeclaration>();
         string? previousNameKey = null;
@@ -484,10 +271,7 @@ internal static partial class RawLeanReportArtifact
                 statementTypeAddress,
                 statementId,
                 ReadSortedStrings(RequiredArray(declarationElement, "axioms"), "axioms"),
-                materialArchive is null
-                    ? () => throw new InvalidDataException(
-                        "Lean declaration has no statement material source; read the report from its file path.")
-                    : () => materialArchive.Read(statementTypeAddress))
+                () => materialArchive.Read(statementTypeAddress))
             {
                 IncludeInStatement = RequiredBoolean(declarationElement, "include_in_statement"),
                 NameKey = nameKey,
@@ -520,14 +304,6 @@ internal static partial class RawLeanReportArtifact
                 },
                 LazyThreadSafetyMode.ExecutionAndPublication);
         }
-
-        internal static DateTimeOffset CanonicalTimestamp { get; } =
-            new(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
-
-        internal static StatementMaterialArchive Open(
-            string path,
-            IEnumerable<string> expectedAddresses) =>
-            new(path, () => expectedAddresses);
 
         internal static StatementMaterialArchive Open(
             string path,
@@ -627,17 +403,8 @@ internal static partial class RawLeanReportArtifact
             return material.GetOrAdd(
                 address,
                 value => new Lazy<string>(
-                    () => ReadCore(value, materialize: true)!,
+                    () => ReadCore(value),
                     LazyThreadSafetyMode.ExecutionAndPublication)).Value;
-        }
-
-        internal void ValidateAll()
-        {
-            _ = addressesValidated.Value;
-            // Validate every entry without retaining expanded strings in the
-            // demand-read cache for the lifetime of the report.
-            foreach (var name in contents.Value.Entries.Keys)
-                _ = ReadCore("sha256:" + name[EntryPrefix.Length..], materialize: false);
         }
 
         internal void ValidateScopedStatementIdentities(IEnumerable<KeyValuePair<string, LeanFileReport>> reports)
@@ -711,7 +478,7 @@ internal static partial class RawLeanReportArtifact
             return entry;
         }
 
-        private string? ReadCore(string address, bool materialize)
+        private string ReadCore(string address)
         {
             var archive = contents.Value;
             var entry = GetEntry(archive, address);
@@ -722,11 +489,10 @@ internal static partial class RawLeanReportArtifact
                 stream.ReadExactly(bytes);
             }
 
-            string? value = null;
+            string value;
             try
             {
-                if (materialize) value = StrictUtf8.GetString(bytes);
-                else _ = StrictUtf8.GetCharCount(bytes);
+                value = StrictUtf8.GetString(bytes);
             }
             catch (DecoderFallbackException exception)
             {
@@ -758,12 +524,6 @@ internal static partial class RawLeanReportArtifact
             internal ImmutableDictionary<string, ZipArchiveEntry> Entries { get; } = entries;
         }
     }
-
-    private static string DeclarationStatementId(RepoPath path, LeanDeclaration declaration) =>
-        CanonicalStatementWriter.DeclarationStatementId(path, declaration);
-
-    private static string StatementTypeAddress(string value) =>
-        FrozenContentHash.Compute(FrozenHashDomains.Statement, StrictUtf8.GetBytes(value));
 
     private static ImmutableArray<string> ReadSortedStrings(JsonElement array, string context)
     {

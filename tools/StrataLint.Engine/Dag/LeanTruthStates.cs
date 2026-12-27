@@ -32,10 +32,7 @@ public static class LeanTruthStates
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(lean);
 
-        var paths = lean.Report.IsScoped
-            ? lean.Report.Files.Keys
-            : snapshot.Files.Keys.Where(static path => LeanClosureValidator.IsManagedLean(path.Value));
-        return paths
+        return lean.Report.Files.Keys
             .Where(static path => LeanClosureValidator.IsManagedLean(path.Value))
             .ToImmutableDictionary(
                 static path => path,

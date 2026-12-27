@@ -57,16 +57,6 @@ internal sealed class FileMapGlob
         return GetOrCompile(pattern);
     }
 
-    internal static FileMapGlob CreateForAdmissionPlane(string pattern)
-    {
-        if (pattern.Contains('?'))
-        {
-            throw new FileMapPatternException(pattern);
-        }
-
-        return GetOrCompile(pattern);
-    }
-
     internal static ImmutableArray<string> ParseExclusions(TomlTable table, string location)
     {
         if (!table.TryGetValue("exclude", out var raw)) return [];

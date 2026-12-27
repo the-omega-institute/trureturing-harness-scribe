@@ -207,7 +207,7 @@ internal static class ScribeEmitter
             return 1;
 
         // Construction validates the emission paths, declaration references and Describe records.
-        _ = VerifiedScribeEmissions.Create(attestations, declarationReferences, describeLatexRecords);
+        ScribeEmissionAttestation.Validate(attestations, declarationReferences, describeLatexRecords);
         output.WriteLine($"verified: {definitions.Count} current blueprint render(s)");
         return 0;
     }

@@ -40,7 +40,7 @@ internal static class PullRequestLeanChecks
         var snapshot = PublishedLeanProject.ContentDependencySources(Sources(root),
             Environment.GetEnvironmentVariable(PublishedLeanProject.EnvironmentKey));
         var scope = LeanReportScope.Create(snapshot, targets.Select(RepoPath.CreateKnown));
-        var report = RawLeanReportArtifact.ReadFileForScope(artifact, scope, validateMaterials: true, bind: rows.Bind);
+        var report = RawLeanReportArtifact.ReadFileForScope(artifact, scope, bind: rows.Bind);
         var lean = LeanClosureValidator.Validate(scope.SourceSnapshot, report) switch
         {
             LeanValidationOutcome.Accepted accepted => accepted.Capability,
