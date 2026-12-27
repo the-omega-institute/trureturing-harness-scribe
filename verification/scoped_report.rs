@@ -17,6 +17,7 @@ pub extern "C" fn scoped_report_targets_v1(targets: u32) -> i32 {
 }
 
 mod bytes;
+mod proof;
 
 #[repr(i32)]
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]

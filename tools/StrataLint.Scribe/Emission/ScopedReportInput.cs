@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using StrataLint.Engine;
 using System.Runtime.InteropServices;
 using static StrataLint.Engine.RawLeanReportArtifact;
 
@@ -55,6 +57,9 @@ internal static class ScopedReportInput
 
             static InvalidDataException InvalidReply() => new("Invalid scoped Report binding.");
         }
+
+        internal ImmutableArray<RuleFinding> ProofFindings(LeanAxiomReport report) =>
+            ProofRows.Read(report, Load<ProofRows.Decide>(ref library, "scoped_report_proof_v1"));
 
         public void Dispose()
         {

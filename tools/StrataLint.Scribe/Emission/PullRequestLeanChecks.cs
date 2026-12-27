@@ -29,9 +29,6 @@ internal static class PullRequestLeanChecks
         };
     }
 
-    internal static ImmutableArray<RuleFinding> ProofFindings(LeanAxiomReport report) =>
-        RepositoryRules.Sorry(report).AddRange(RepositoryRules.Axioms(report));
-
     internal static int Check(string root, string artifact, ImmutableArray<string> targets,
         ImmutableArray<string> paths, TextWriter output, TextWriter error)
     {
@@ -48,7 +45,7 @@ internal static class PullRequestLeanChecks
         };
         var frozen = snapshot.Files.Values.Where(file => FrozenStatePath.TryToModulePath(file.Path.Value, out var owner)
             && scope.Paths.Contains(owner));
-        var findings = RepositoryRules.FrozenStates(scope.SourceSnapshot, lean, frozen).AddRange(ProofFindings(report));
+        var findings = RepositoryRules.FrozenStates(scope.SourceSnapshot, lean, frozen).AddRange(rows.ProofFindings(report));
         foreach (var finding in findings) error.WriteLine(finding.Path + ": " + finding.Message);
         if (!findings.IsEmpty) return 1;
         var freshness = ScribeEmitter.CheckPaths(root, paths, output, error, report);
